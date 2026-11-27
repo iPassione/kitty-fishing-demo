@@ -1,0 +1,213 @@
+// @ts-check
+/**
+ * 猫猫鱼绘本图鉴抽屉（2 列网格卡片、虚拟裁剪、零 Emoji、支持贴图与手绘双轨缩略图）
+ * 对齐 docs/UI_SPEC.md 7.3 节。
+ */
+import { CATFISH_SPECIES, RARITY_META, getBiomeById } from '../core/catfishData.js';
+import { getWeatherById } from '../core/weatherSystem.js';
+import { drawCatfish } from '../render/catfishDraw.js';
+import { THEME, font } from './theme.js';
+import {
+  drawDashedLine,
+  drawDashedRect,
+  drawStickerRect,
+  fitText,
+  measureTextWidth,
+  roundRectPath,
+  wrapText,
+} from './canvasUtils.js';
+import { drawUiIcon } from './icons.js';
+import { drawRarityBadge } from './widgets.js';
+
+const HEADER_H = 44;
+const CARD_H = 198;
+const GRID_GAP = 8;
+
+/** @param {import('../core/catfishData.js').CatfishSpecies} sp */
+function speciesBiomeWeatherText(sp) {
+  const biomes = Array.isArray(sp.biomes)
+    ? sp.biomes.map((id) => getBiomeById(id)?.name || id).join('、')
+    : '全部海域';
+  if (!Array.isArray(sp.preferredWeathers) || sp.preferredWeathers.length === 0) {
+    return `出没：${biomes}`;
+  }
+  const weathers = sp.preferredWeathers
+    .map((id) => getWeatherById(id)?.name || id)
+    .join('、');
+  return `出没：${biomes} · 偏好 ${weathers}`;
+}
+
+/**
+ * 绘制图鉴抽屉
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{
+ *   state: import('../core/gameState.js').GameState,
+ *   layout: import('./layout.js').UiLayout,
+ *   scrollView: import('./scrollView.js').ScrollView,
+ *   totalTime: number,
+ *   paint?: boolean,
+ * }} opts
+ */
+export function drawBookDrawer(ctx, opts) {
+  const { state, layout, scrollView, totalTime, paint = true } = opts;
+  const d = layout.drawerRect;
+  const pad = 14;
+  const viewportRect = {
+    x: d.x + pad,
+    y: d.y + HEADER_H + 6,
+    w: d.w - pad * 2,
+    h: Math.max(40, d.h - HEADER_H - 16),
+  };
+
+  const totalRows = Math.ceil(CATFISH_SPECIES.length / 2);
+  const contentH = totalRows > 0 ? totalRows * CARD_H + (totalRows - 1) * GRID_GAP + 6 : 0;
+  scrollView.setMetrics(viewportRect.h, contentH);
+
+  if (!paint) {
+    return { drawerRect: d, viewportRect };
+  }
+
+  drawStickerRect(ctx, {
+    x: d.x,
+    y: d.y,
+    w: d.w,
+    h: d.h,
+    r: 18,
+    fill: THEME.paperDrawer,
+    stroke: THEME.ink,
+    lineWidth: 2,
+    shadowOffset: 3,
+  });
+
+  // 吸顶标题栏
+  const headCy = d.y + HEADER_H * 0.5 + 2;
+  drawUiIcon(ctx, 'tab_book', d.x + pad + 10, headCy, 20);
+  const titleText = `猫猫鱼绘本图鉴 (${state.getDiscoveredCount()}/${state.getTotalSpeciesCount()})`;
+  ctx.font = font(16, 700);
+  ctx.fillStyle = THEME.ink;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(fitText(ctx, titleText, d.w - pad * 2 - 28, 16), d.x + pad + 26, headCy + THEME.textYOffset);
+  drawDashedLine(ctx, d.x + pad, d.y + HEADER_H, d.x + d.w - pad, d.y + HEADER_H, THEME.divider, 1.5);
+
+  // 可裁剪滚动区域 + 虚拟行裁剪
+  ctx.save();
+  roundRectPath(ctx, viewportRect.x - 2, viewportRect.y, viewportRect.w + 4, viewportRect.h, 10);
+  ctx.clip();
+
+  const colW = (viewportRect.w - GRID_GAP) * 0.5;
+  const stepY = CARD_H + GRID_GAP;
+  const startRow = Math.max(0, Math.floor(scrollView.offset / stepY));
+  const endRow = Math.min(totalRows - 1, Math.floor((scrollView.offset + viewportRect.h) / stepY));
+
+  for (let row = startRow; row <= endRow; row++) {
+    for (let col = 0; col < 2; col++) {
+      const idx = row * 2 + col;
+      if (idx >= CATFISH_SPECIES.length) break;
+      const sp = CATFISH_SPECIES[idx];
+      const rec = state.encyclopedia[sp.id];
+      const meta = RARITY_META[sp.rarity] || RARITY_META.common;
+
+      const cx = viewportRect.x + col * (colW + GRID_GAP);
+      const cy = viewportRect.y + row * stepY - scrollView.offset;
+      const cardPad = 8;
+      const innerW = colW - cardPad * 2;
+
+      ctx.save();
+      if (!rec) ctx.globalAlpha = 0.78;
+      roundRectPath(ctx, cx, cy, colW, CARD_H, 12);
+      ctx.fillStyle = rec ? THEME.cardBg : THEME.cardLockedBg;
+      ctx.fill();
+      ctx.strokeStyle = THEME.borderSubtle;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 缩略图区域（74px 高）
+      const thumbX = cx + cardPad;
+      const thumbY = cy + cardPad;
+      const thumbW = innerW;
+      const thumbH = 74;
+
+      if (rec) {
+        ctx.save();
+        roundRectPath(ctx, thumbX, thumbY, thumbW, thumbH, 9);
+        ctx.fillStyle = meta.bg;
+        ctx.fill();
+        ctx.clip();
+
+        // 柔和底水带 + 阴影椭圆
+        ctx.fillStyle = 'rgba(105, 177, 173, 0.16)';
+        ctx.fillRect(thumbX, thumbY + thumbH * 0.52, thumbW, thumbH * 0.48);
+        ctx.fillStyle = 'rgba(92, 70, 54, 0.08)';
+        ctx.beginPath();
+        ctx.ellipse(thumbX + thumbW * 0.5, thumbY + thumbH * 0.82, thumbW * 0.24, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        drawCatfish(ctx, sp, thumbX + thumbW * 0.5, thumbY + thumbH * 0.52, 0.94, totalTime, 1);
+        ctx.restore();
+
+        roundRectPath(ctx, thumbX, thumbY, thumbW, thumbH, 9);
+        ctx.strokeStyle = '#eadcc8';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      } else {
+        drawDashedRect(ctx, thumbX, thumbY, thumbW, thumbH, 9, THEME.borderSubtle, '#efe6d5', 1.8, [4, 4]);
+        ctx.font = font(22, 700);
+        ctx.fillStyle = '#bfb099';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('？', thumbX + thumbW * 0.5, thumbY + thumbH * 0.5 + THEME.textYOffset);
+      }
+
+      // 顶部信息行：左稀有度星级徽章 + 右最大体长/未遇见
+      const infoY = thumbY + thumbH + 6;
+      const compactBadge = innerW < 145;
+      const badgeSize = drawRarityBadge(ctx, thumbX, infoY, sp.rarity, { compact: compactBadge });
+      const rightLabel = rec ? `最大 ${rec.maxCm}cm` : '未遇见';
+      ctx.font = font(11, 600);
+      ctx.fillStyle = THEME.inkSoft;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      const rightMaxW = Math.max(24, innerW - badgeSize.w - 4);
+      ctx.fillText(
+        fitText(ctx, rightLabel, rightMaxW, 11),
+        thumbX + innerW,
+        infoY + badgeSize.h * 0.5 + THEME.textYOffset
+      );
+
+      // 鱼名（14px 700）
+      const nameY = infoY + badgeSize.h + 11;
+      ctx.font = font(14, 700);
+      ctx.fillStyle = THEME.ink;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(fitText(ctx, rec ? sp.name : '？？？', innerW, 14), thumbX, nameY + THEME.textYOffset);
+
+      // 语录（最多 2 行 11px）
+      const quoteY = nameY + 14;
+      ctx.font = font(11, 500);
+      ctx.fillStyle = THEME.inkSoft;
+      const quoteText = rec ? sp.quote : '去水边甩毛线球碰碰运气吧~';
+      const quoteLines = wrapText(ctx, quoteText, innerW, 2, 11);
+      for (let q = 0; q < quoteLines.length; q++) {
+        ctx.fillText(quoteLines[q], thumbX, quoteY + q * 14 + THEME.textYOffset);
+      }
+
+      // 出没海域 / 偏好天气（最多 2 行 10.5px）
+      const bioY = quoteY + 30;
+      ctx.font = font(10.5, 600);
+      ctx.fillStyle = THEME.inkMuted;
+      const bioLines = wrapText(ctx, speciesBiomeWeatherText(sp), innerW, 2, 10.5);
+      for (let b = 0; b < bioLines.length; b++) {
+        ctx.fillText(bioLines[b], thumbX, bioY + b * 13 + THEME.textYOffset);
+      }
+
+      ctx.restore();
+    }
+  }
+
+  ctx.restore();
+  scrollView.drawScrollbar(ctx, { x: d.x, y: viewportRect.y, w: d.w, h: viewportRect.h });
+
+  return { drawerRect: d, viewportRect };
+}

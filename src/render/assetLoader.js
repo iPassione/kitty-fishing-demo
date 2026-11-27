@@ -1,0 +1,384 @@
+// @ts-check
+/**
+ * 静态美术资源按需异步加载与缓存模块
+ * - 不在模块导入时全量预加载，首次绘制某鱼或进入某海域时才触发加载，减少无意义的 404 请求。
+ * - 所有图片加载均不阻塞游戏启动；未加载完成或 404 时同步查询安全返回 null，由渲染层回退到程序化绘制。
+ * - 加载失败会保留在缓存中，后续查询不会重复请求同一张缺失图片。
+ * - OPT-01：场景图优先用 JPG（`assets/scenes/*.jpg`），缺失时回退到旧 PNG；鱼图需要透明通道，始终用 PNG。
+ */
+
+/** 图片加载成功时派发的全局事件名，供界面刷新缩略图等轻量重绘 */
+export const ASSET_LOADED_EVENT = 'kitty:asset-loaded';
+
+export const SCENE_ASSET_PATHS = {
+  bg_dandelion_creek: 'assets/scenes/bg_dandelion_creek.jpg',
+  bg_sakura_lake: 'assets/scenes/bg_sakura_lake.jpg',
+  bg_starlight_sea: 'assets/scenes/bg_starlight_sea.jpg',
+  bg_aquarium: 'assets/scenes/bg_aquarium.jpg',
+};
+
+/**
+ * OPT-01 之前的 PNG 场景图。JPG 还没生成（压缩脚本未跑）时按顺序回退，
+ * 这样切路径和跑 `tools/optimize_assets.py` 的先后顺序不影响游戏可用性。
+ */
+const SCENE_FALLBACK_PATHS = {
+  bg_dandelion_creek: 'assets/scenes/bg_dandelion_creek.png',
+  bg_sakura_lake: 'assets/scenes/bg_sakura_lake.png',
+  bg_starlight_sea: 'assets/scenes/bg_starlight_sea.png',
+  bg_aquarium: 'assets/scenes/bg_aquarium.png',
+};
+
+/**
+ * 场景图的加载候选列表：JPG 优先，PNG 兜底。
+ * @param {keyof typeof SCENE_ASSET_PATHS} sceneKey
+ * @returns {string[]}
+ */
+function buildSceneCandidates(sceneKey) {
+  const primary = SCENE_ASSET_PATHS[sceneKey];
+  if (!primary) return [];
+  const fallback = SCENE_FALLBACK_PATHS[sceneKey];
+  return fallback && fallback !== primary ? [primary, fallback] : [primary];
+}
+
+/**
+ * @typedef {{ status: 'loading' | 'loaded' | 'error', image: HTMLImageElement | null, url: string }} AssetEntry
+ */
+
+/** @type {Map<string, AssetEntry>} */
+const cache = new Map();
+
+/** @type {(() => any) | null} */
+let customImageFactory = null;
+
+/**
+ * 注入自定义图片构造器（供抖音 tt.createImage / 微信 wx.createImage 或测试使用）
+ * @param {(() => any) | null} factory
+ */
+export function setImageFactory(factory) {
+  customImageFactory = typeof factory === 'function' ? factory : null;
+}
+
+/** 创建跨平台图片对象：优先注入工厂，其次浏览器 Image，再次 tt/wx.createImage */
+function createPlatformImage() {
+  if (customImageFactory) return customImageFactory();
+  const g = /** @type {any} */ (globalThis);
+  const miniApi = g.tt || g.wx || null;
+  if (miniApi && typeof miniApi.createImage === 'function') {
+    return miniApi.createImage();
+  }
+  if (typeof Image !== 'undefined') {
+    return new Image();
+  }
+  return null;
+}
+
+/**
+ * 通知界面某张图片已就绪（非浏览器环境静默跳过）
+ * @param {string} key
+ */
+function notifyAssetLoaded(key) {
+  const g = /** @type {any} */ (globalThis);
+  if (typeof g.dispatchEvent !== 'function' || typeof CustomEvent === 'undefined') return;
+  try {
+    g.dispatchEvent(new CustomEvent(ASSET_LOADED_EVENT, { detail: { key } }));
+  } catch {
+    // 自定义事件不可用时忽略，不影响贴图缓存本身
+  }
+}
+
+/**
+ * 生成猫猫鱼立绘缓存键
+ * @param {string} speciesId
+ */
+export function getCatfishAssetKey(speciesId) {
+  return `catfish:${speciesId}`;
+}
+
+/**
+ * 生成猫猫鱼立绘相对路径
+ * @param {string} speciesId
+ */
+export function getCatfishAssetUrl(speciesId) {
+  return `assets/catfish/${speciesId}.png`;
+}
+
+/**
+ * 异步预加载单张图片并缓存（幂等，永不抛出异常）
+ * @param {string} key
+ * @param {string | string[]} url 单个地址，或按优先级排列的候选地址列表
+ */
+export function preloadImage(key, url) {
+  const candidates = Array.isArray(url) ? url.filter(Boolean) : url ? [url] : [];
+  if (!key || candidates.length === 0 || cache.has(key)) return;
+  const g = /** @type {any} */ (globalThis);
+  const miniApi = g.tt || g.wx || null;
+  const canCreate =
+    Boolean(customImageFactory) ||
+    typeof Image !== 'undefined' ||
+    Boolean(miniApi && typeof miniApi.createImage === 'function');
+  if (!canCreate) {
+    cache.set(key, { status: 'error', image: null, url: candidates[0] });
+    return;
+  }
+
+  /** @type {AssetEntry} */
+  const entry = { status: 'loading', image: null, url: candidates[0] };
+  cache.set(key, entry);
+
+  let index = 0;
+  const tryNext = () => {
+    if (index >= candidates.length) {
+      entry.status = 'error';
+      entry.image = null;
+      return;
+    }
+    const candidate = candidates[index];
+    index += 1;
+    entry.url = candidate;
+    try {
+      const img = createPlatformImage();
+      if (!img) {
+        tryNext();
+        return;
+      }
+      if ('decoding' in img) img.decoding = 'async';
+      img.onload = () => {
+        const w = img.naturalWidth ?? img.width ?? 0;
+        const h = img.naturalHeight ?? img.height ?? 0;
+        if (w > 0 && h > 0) {
+          entry.status = 'loaded';
+          entry.image = img;
+          notifyAssetLoaded(key);
+        } else {
+          tryNext();
+        }
+      };
+      img.onerror = () => tryNext();
+      img.src = candidate;
+    } catch {
+      tryNext();
+    }
+  };
+  tryNext();
+}
+
+/**
+ * 同步查询已加载完成的图片；未就绪或加载失败时返回 null
+ * @param {string} key
+ * @returns {HTMLImageElement | null}
+ */
+export function getLoadedImage(key) {
+  const entry = cache.get(key);
+  if (!entry || entry.status !== 'loaded' || !entry.image) return null;
+  const img = /** @type {any} */ (entry.image);
+  const w = img.naturalWidth ?? img.width ?? 0;
+  if (('complete' in img && !img.complete) || w <= 0) return null;
+  return entry.image;
+}
+
+/**
+ * 查询猫猫鱼立绘贴图（若未预加载会自动触发异步加载）
+ * @param {string} speciesId
+ * @returns {HTMLImageElement | null}
+ */
+export function getCatfishImage(speciesId) {
+  if (!speciesId) return null;
+  const key = getCatfishAssetKey(speciesId);
+  if (!cache.has(key)) {
+    preloadImage(key, getCatfishAssetUrl(speciesId));
+  }
+  return getLoadedImage(key);
+}
+
+/**
+ * 查询场景背景贴图（若未预加载会自动触发异步加载）
+ * @param {keyof typeof SCENE_ASSET_PATHS} sceneKey
+ * @returns {HTMLImageElement | null}
+ */
+export function getSceneImage(sceneKey) {
+  const candidates = buildSceneCandidates(sceneKey);
+  if (candidates.length === 0) return null;
+  if (!cache.has(sceneKey)) {
+    preloadImage(sceneKey, candidates);
+  }
+  return getLoadedImage(sceneKey);
+}
+
+/** 生态缸摆件贴图路径（透明 PNG） */
+export const DECOR_ASSET_PATHS = {
+  lotus: 'assets/decor/lotus.png',
+  paper_lantern: 'assets/decor/paper_lantern.png',
+  shell_castle: 'assets/decor/shell_castle.png',
+};
+
+/** 绘本风 UI 图标与标题字标路径（供 DOM 与后续纯 Canvas UI 复用） */
+export const UI_ASSET_PATHS = {
+  icon_shell: 'assets/ui/icon_shell.png',
+  icon_purr: 'assets/ui/icon_purr.png',
+  tab_fishing: 'assets/ui/tab_fishing.png',
+  tab_aquarium: 'assets/ui/tab_aquarium.png',
+  tab_book: 'assets/ui/tab_book.png',
+  tab_shop: 'assets/ui/tab_shop.png',
+  icon_yarn: 'assets/ui/icon_yarn.png',
+  icon_map: 'assets/ui/icon_map.png',
+  icon_fish_food: 'assets/ui/icon_fish_food.png',
+  title_logo: 'assets/ui/title_logo.png',
+};
+
+/**
+ * 按海域 id 查询对应背景贴图（首次调用触发按需异步加载）
+ * @param {string} biomeId
+ * @returns {HTMLImageElement | null}
+ */
+export function getSceneImageForBiome(biomeId) {
+  if (!biomeId) return null;
+  const sceneKey = `bg_${biomeId}`;
+  if (!(sceneKey in SCENE_ASSET_PATHS)) return null;
+  return getSceneImage(/** @type {keyof typeof SCENE_ASSET_PATHS} */ (sceneKey));
+}
+
+/**
+ * 查询生态缸摆件贴图（首次调用触发按需异步加载）
+ * @param {string | null | undefined} decorId
+ * @returns {HTMLImageElement | null}
+ */
+export function getDecorImage(decorId) {
+  if (!decorId || !(decorId in DECOR_ASSET_PATHS)) return null;
+  const key = `decor:${decorId}`;
+  if (!cache.has(key)) {
+    preloadImage(key, DECOR_ASSET_PATHS[/** @type {keyof typeof DECOR_ASSET_PATHS} */ (decorId)]);
+  }
+  return getLoadedImage(key);
+}
+
+/**
+ * 查询绘本风 UI 图标 / 字标贴图（首次调用触发按需异步加载）
+ * @param {keyof typeof UI_ASSET_PATHS} uiKey
+ * @returns {HTMLImageElement | null}
+ */
+export function getUiImage(uiKey) {
+  if (!uiKey || !(uiKey in UI_ASSET_PATHS)) return null;
+  const key = `ui:${uiKey}`;
+  if (!cache.has(key)) {
+    preloadImage(key, UI_ASSET_PATHS[uiKey]);
+  }
+  return getLoadedImage(key);
+}
+
+// ---------- M3 / DEV-03：钓鱼小猫分层贴图、浮漂与天气天空图 ----------
+// 以下资源全部按需加载：贴图缺失时渲染层逐层回退到手绘，不影响游戏启动与测试。
+
+/** 钓鱼小猫皮肤贴图（256×256 透明底，居中坐姿） */
+export const KITTY_SKIN_PATHS = {
+  orange_tabby: 'assets/kitty/skin_orange_tabby.png',
+  calico: 'assets/kitty/skin_calico.png',
+  tuxedo: 'assets/kitty/skin_tuxedo.png',
+  black_cat: 'assets/kitty/skin_black_cat.png',
+};
+
+/** 小猫帽子分层贴图（128×128 透明底，锚点约定为贴图底部中心） */
+export const KITTY_HAT_PATHS = {
+  straw: 'assets/kitty/hat_straw.png',
+  sailor: 'assets/kitty/hat_sailor.png',
+  frog: 'assets/kitty/hat_frog.png',
+  beret: 'assets/kitty/hat_beret.png',
+  star_nightcap: 'assets/kitty/hat_star_nightcap.png',
+};
+
+/** 围巾 / 颈饰分层贴图（128×128 透明底，锚点约定为贴图中心） */
+export const KITTY_SCARF_PATHS = {
+  red_plaid: 'assets/kitty/scarf_red_plaid.png',
+  bell_ribbon: 'assets/kitty/scarf_bell_ribbon.png',
+  fish_pendant: 'assets/kitty/scarf_fish_pendant.png',
+};
+
+/** 浮漂贴图（与鱼饵 id 一一对应，96×96 透明底） */
+export const BOBBER_ASSET_PATHS = {
+  yarn_ball: 'assets/gear/bobber_yarn_ball.png',
+  catnip_bell: 'assets/gear/bobber_catnip_bell.png',
+  starlight_feather: 'assets/gear/bobber_starlight_feather.png',
+};
+
+/** 天气天空分层图（720×640 JPEG，与海域背景上半部融合；sunny 沿用原背景） */
+export const WEATHER_SKY_PATHS = {
+  rainy: 'assets/scenes/sky_rainy.jpg',
+  sunset: 'assets/scenes/sky_sunset.jpg',
+  starry: 'assets/scenes/sky_starry.jpg',
+};
+
+/**
+ * 通用按需加载查询：首次查询触发异步加载，未就绪或失败时返回 null。
+ * 失败结果会留在缓存里，后续查询不会重复请求同一张缺失图片。
+ * @param {string} key
+ * @param {string} url
+ * @returns {HTMLImageElement | null}
+ */
+function getLazyImage(key, url) {
+  if (!key || !url) return null;
+  if (!cache.has(key)) preloadImage(key, url);
+  return getLoadedImage(key);
+}
+
+/**
+ * 小猫皮肤贴图（未就绪时返回 null，由 catfishDraw 回退手绘配色）
+ * @param {string | null | undefined} skinId
+ * @returns {HTMLImageElement | null}
+ */
+export function getKittySkinImage(skinId) {
+  if (!skinId || !(skinId in KITTY_SKIN_PATHS)) return null;
+  return getLazyImage(`kitty_skin:${skinId}`, KITTY_SKIN_PATHS[/** @type {keyof typeof KITTY_SKIN_PATHS} */ (skinId)]);
+}
+
+/**
+ * 小猫帽子分层贴图
+ * @param {string | null | undefined} hatId
+ * @returns {HTMLImageElement | null}
+ */
+export function getKittyHatImage(hatId) {
+  if (!hatId || !(hatId in KITTY_HAT_PATHS)) return null;
+  return getLazyImage(`kitty_hat:${hatId}`, KITTY_HAT_PATHS[/** @type {keyof typeof KITTY_HAT_PATHS} */ (hatId)]);
+}
+
+/**
+ * 小猫围巾 / 颈饰分层贴图
+ * @param {string | null | undefined} scarfId
+ * @returns {HTMLImageElement | null}
+ */
+export function getKittyScarfImage(scarfId) {
+  if (!scarfId || !(scarfId in KITTY_SCARF_PATHS)) return null;
+  return getLazyImage(`kitty_scarf:${scarfId}`, KITTY_SCARF_PATHS[/** @type {keyof typeof KITTY_SCARF_PATHS} */ (scarfId)]);
+}
+
+/**
+ * ART-06 绘本风木质码头贴图（约 320×160 RGBA 透明底，靠左延伸）。
+ * 垂钓场景在岸线处叠加这张图，替换旧版纯色扁平矩形码头。
+ */
+export const PIER_ASSET_PATH = 'assets/scenes/pier_wood.png';
+
+/**
+ * 木码头贴图（未就绪时返回 null，由 sceneRenderer 回退到带木纹的手绘码头）
+ * @returns {HTMLImageElement | null}
+ */
+export function getPierImage() {
+  return getLazyImage('scene:pier_wood', PIER_ASSET_PATH);
+}
+
+/**
+ * 浮漂贴图（按鱼饵 id）
+ * @param {string | null | undefined} baitId
+ * @returns {HTMLImageElement | null}
+ */
+export function getBobberImage(baitId) {
+  if (!baitId || !(baitId in BOBBER_ASSET_PATHS)) return null;
+  return getLazyImage(`bobber:${baitId}`, BOBBER_ASSET_PATHS[/** @type {keyof typeof BOBBER_ASSET_PATHS} */ (baitId)]);
+}
+
+/**
+ * 天气天空分层图（仅 rainy / sunset / starry 有独立天空图）
+ * @param {string | null | undefined} weatherId
+ * @returns {HTMLImageElement | null}
+ */
+export function getWeatherSkyImage(weatherId) {
+  if (!weatherId || !(weatherId in WEATHER_SKY_PATHS)) return null;
+  return getLazyImage(`weather_sky:${weatherId}`, WEATHER_SKY_PATHS[/** @type {keyof typeof WEATHER_SKY_PATHS} */ (weatherId)]);
+}

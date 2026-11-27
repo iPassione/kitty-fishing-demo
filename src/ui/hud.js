@@ -1,0 +1,460 @@
+// @ts-check
+/**
+ * 顶部 HUD（货币/静音/待领咕噜币）、次级垂钓信息条、垂钓提示条、底部 4 Tab 导航栏
+ * 严格遵循 docs/UI_SPEC.md 第 4.2 & 5 节的胶囊避让与零 Emoji 约束。
+ */
+import { THEME, font } from './theme.js';
+import {
+  drawStickerRect,
+  expandHitRect,
+  fitText,
+  fmtCountdown,
+  fmtNum,
+  measureTextWidth,
+} from './canvasUtils.js';
+import { drawUiIcon } from './icons.js';
+
+/** @typedef {'fishing'|'aquarium'|'book'|'shop'} TabId */
+
+const TABS = /** @type {const} */ ([
+  { id: 'fishing', label: '垂钓', icon: 'tab_fishing' },
+  { id: 'aquarium', label: '生态缸', icon: 'tab_aquarium' },
+  { id: 'book', label: '图鉴', icon: 'tab_book' },
+  { id: 'shop', label: '工坊', icon: 'tab_shop' },
+]);
+
+/** @type {Record<string, string>} */
+const PHASE_HINTS = {
+  idle: '按住画面蓄力 · 甩出毛线球',
+  charging: '松手抛竿！（金色区稀有概率 UP）',
+  casting: '毛线球飞出去了~',
+  waiting: '嘘…等贪玩的喵鱼过来试探',
+  biting: '快点击屏幕提竿！',
+  reeling: '按住收线 / 松手放线 · 保持在绿区内',
+  caught: '太棒啦！哄起一只猫猫鱼！',
+  escaped: '点击屏幕重新甩竿',
+};
+
+/**
+ * 绘制顶部货币胶囊
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x
+ * @param {number} y
+ * @param {number} h
+ * @param {string} iconId
+ * @param {string} text
+ * @param {number} padX
+ * @param {boolean} paint
+ */
+function drawCurrencyPill(ctx, x, y, h, iconId, text, padX, paint) {
+  ctx.font = font(13, 700);
+  const iconSize = 18;
+  const gap = 4;
+  const tw = measureTextWidth(ctx, text, 13);
+  const w = Math.ceil(padX * 2 + iconSize + gap + tw);
+
+  if (paint) {
+    const oy = drawStickerRect(ctx, {
+      x,
+      y,
+      w,
+      h,
+      r: h * 0.5,
+      fill: THEME.paperAlpha,
+      stroke: THEME.ink,
+      lineWidth: 2,
+      shadowOffset: 2,
+    });
+    const cy = oy + h * 0.5;
+    drawUiIcon(ctx, iconId, x + padX + iconSize * 0.5, cy, iconSize);
+    ctx.font = font(13, 700);
+    ctx.fillStyle = THEME.ink;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + padX + iconSize + gap, cy + THEME.textYOffset);
+  }
+  return w;
+}
+
+/**
+ * 计算并可选绘制 HUD 与底部 Tab 栏
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{
+ *   state: import('../core/gameState.js').GameState,
+ *   engine: import('../core/fishingEngine.js').FishingEngine,
+ *   layout: import('./layout.js').UiLayout,
+ *   activeTab: TabId,
+ *   audioEnabled: boolean,
+ *   totalTime: number,
+ *   pressedId: string | null,
+ *   paint?: boolean,
+ *   actions: {
+ *     onToggleMute: () => void,
+ *     onCollectPurr: () => void,
+ *     onSelectTab: (tab: TabId) => void,
+ *     onOpenShopFromLoadout: () => void,
+ *     onTapWeather?: (info: any) => void,
+ *   }
+ * }} opts
+ */
+export function drawHudAndBars(ctx, opts) {
+  const {
+    state,
+    engine,
+    layout,
+    activeTab,
+    audioEnabled,
+    totalTime,
+    pressedId,
+    paint = true,
+    actions,
+  } = opts;
+
+  /** @type {Array<{ id: string, rect: { x: number, y: number, w: number, h: number }, visualRect: { x: number, y: number, w: number, h: number }, onClick: () => void }>} */
+  const hitTargets = [];
+
+  const menuBtn = layout.menuButton;
+  const row1H = 32;
+  const row1Y = layout.hudTopY + (layout.hudRowH - row1H) * 0.5;
+
+  // 右侧静音按钮：抖音端严格避让 menuButton.left - 8 禁区
+  const muteRight = menuBtn
+    ? Math.min(layout.innerX + layout.innerW, menuBtn.left - 8)
+    : layout.innerX + layout.innerW;
+  const muteRect = { x: muteRight - 32, y: row1Y, w: 32, h: row1H };
+  const muteClamp = {
+    x: 0,
+    y: 0,
+    w: menuBtn ? Math.max(0, menuBtn.left - 8) : layout.width,
+    h: layout.height,
+  };
+  const muteHit = expandHitRect(muteRect, 40, muteClamp);
+
+  if (paint) {
+    const oy = drawStickerRect(ctx, {
+      x: muteRect.x,
+      y: muteRect.y,
+      w: muteRect.w,
+      h: muteRect.h,
+      r: 16,
+      fill: THEME.paperAlpha,
+      stroke: THEME.ink,
+      lineWidth: 2,
+      shadowOffset: 2,
+      pressed: pressedId === 'hud:mute',
+    });
+    drawUiIcon(
+      ctx,
+      audioEnabled ? 'sound_on' : 'sound_off',
+      muteRect.x + muteRect.w * 0.5,
+      oy + muteRect.h * 0.5,
+      18
+    );
+  }
+  hitTargets.push({
+    id: 'hud:mute',
+    rect: muteHit,
+    visualRect: muteRect,
+    onClick: actions.onToggleMute,
+  });
+
+  // 待领咕噜币胶囊
+  const pending = Math.floor(state.pendingPurr);
+  const showCollectOnDouyin = activeTab === 'fishing' || activeTab === 'aquarium';
+  const showCollect = pending > 0 && (!menuBtn || showCollectOnDouyin);
+  let collectWebLeft = muteRect.x;
+
+  if (showCollect) {
+    const isOffline = state.offlineEarned > 0;
+    const label = isOffline ? `离线 +${fmtNum(pending)}` : `领 +${fmtNum(pending)}`;
+    const iconId = isOffline ? 'sparkle' : 'icon_purr';
+    const iconSize = 16;
+    const cPadX = 10;
+    ctx.font = font(12, 700);
+    const cW = Math.ceil(cPadX * 2 + iconSize + 4 + measureTextWidth(ctx, label, 12));
+    const cH = menuBtn ? 30 : 32;
+
+    let cx;
+    let cy;
+    if (!menuBtn) {
+      cx = muteRect.x - 6 - cW;
+      cy = row1Y;
+      collectWebLeft = cx;
+    } else if (activeTab === 'fishing') {
+      cx = layout.innerX + layout.innerW - cW;
+      cy = layout.subBarY + layout.subBarH + 8;
+    } else {
+      cx = layout.innerX;
+      cy = layout.hudTopY + layout.hudRowH + 8;
+    }
+
+    const cRect = { x: cx, y: cy, w: cW, h: cH };
+    // 网页端在第一行需避让胶囊禁区；抖音端已下移到第二行，仅需避开胶囊下缘以上区域
+    const cClamp = !menuBtn
+      ? muteClamp
+      : {
+          x: 0,
+          y: menuBtn.bottom + 2,
+          w: layout.width,
+          h: Math.max(0, layout.height - (menuBtn.bottom + 2)),
+        };
+    const cHit = expandHitRect(cRect, 40, cClamp);
+
+    if (paint) {
+      // 轻柔呼吸缩放（纯视觉缩放，不改变点击热区）
+      const pulse = 1 + 0.032 * (0.5 + 0.5 * Math.sin((totalTime * Math.PI * 2) / 1.6));
+      const midX = cRect.x + cRect.w * 0.5;
+      const midY = cRect.y + cRect.h * 0.5;
+      ctx.save();
+      ctx.translate(midX, midY);
+      ctx.scale(pulse, pulse);
+      ctx.translate(-midX, -midY);
+
+      const oy = drawStickerRect(ctx, {
+        x: cRect.x,
+        y: cRect.y,
+        w: cRect.w,
+        h: cRect.h,
+        r: cH * 0.5,
+        fill: pressedId === 'hud:collect' ? THEME.accentGoldPress : THEME.accentGold,
+        stroke: THEME.ink,
+        lineWidth: 2,
+        shadowOffset: 2,
+        pressed: pressedId === 'hud:collect',
+      });
+      const iconY = oy + cH * 0.5;
+      drawUiIcon(ctx, iconId, cRect.x + cPadX + iconSize * 0.5, iconY, iconSize);
+      ctx.font = font(12, 700);
+      ctx.fillStyle = THEME.ink;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, cRect.x + cPadX + iconSize + 4, iconY + THEME.textYOffset);
+      ctx.restore();
+    }
+
+    hitTargets.push({
+      id: 'hud:collect',
+      rect: cHit,
+      visualRect: cRect,
+      onClick: actions.onCollectPurr,
+    });
+  }
+
+  // 左侧双货币胶囊（超窄屏自动收紧内边距避免与右侧按钮碰撞）
+  const shellText = fmtNum(state.shells);
+  const purrText = fmtNum(state.purrCoins);
+  const availLeftW = Math.max(120, collectWebLeft - 6 - layout.innerX);
+  ctx.font = font(13, 700);
+  const roughTotalW =
+    18 * 2 + 4 * 2 + measureTextWidth(ctx, shellText, 13) + measureTextWidth(ctx, purrText, 13) + 6 + 40;
+  const currencyPad = roughTotalW > availLeftW ? 7 : 10;
+  const shellW = drawCurrencyPill(ctx, layout.innerX, row1Y, row1H, 'icon_shell', shellText, currencyPad, paint);
+  drawCurrencyPill(
+    ctx,
+    layout.innerX + shellW + 6,
+    row1Y,
+    row1H,
+    'icon_purr',
+    purrText,
+    currencyPad,
+    paint
+  );
+
+  // 垂钓页次级信息条（海域+鱼饵胶囊、天气+倒计时胶囊）
+  if (activeTab === 'fishing') {
+    const subY = layout.subBarY;
+    const subH = layout.subBarH;
+    const wInfo = state.getCurrentWeatherInfo();
+    const wText = `${wInfo.weather.name} ${fmtCountdown(wInfo.secondsUntilNext)}`;
+    ctx.font = font(11, 600);
+    const wIconSize = 15;
+    const wPadX = 9;
+    const wPillW = Math.ceil(wPadX * 2 + wIconSize + 4 + measureTextWidth(ctx, wText, 11));
+    const wRect = {
+      x: layout.innerX + layout.innerW - wPillW,
+      y: subY,
+      w: wPillW,
+      h: subH,
+    };
+
+    if (paint) {
+      const oy = drawStickerRect(ctx, {
+        x: wRect.x,
+        y: wRect.y,
+        w: wRect.w,
+        h: wRect.h,
+        r: subH * 0.5,
+        fill: THEME.paperSoft,
+        stroke: THEME.ink,
+        lineWidth: 2,
+        shadowOffset: 1.5,
+        pressed: pressedId === 'fishing:weather',
+      });
+      const cy = oy + subH * 0.5;
+      drawUiIcon(ctx, wInfo.weather.id, wRect.x + wPadX + wIconSize * 0.5, cy, wIconSize);
+      ctx.font = font(11, 600);
+      ctx.fillStyle = THEME.ink;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(wText, wRect.x + wPadX + wIconSize + 4, cy + THEME.textYOffset);
+    }
+
+    // 左侧：海域 + 鱼饵胶囊（maxW 58% 且避免贴上天气胶囊）
+    const bait = state.getSelectedBait();
+    const baitCount = state.getBaitCount(bait.id);
+    const biomeName = state.getCurrentBiome().name;
+    const baitStr = `${bait.name}${bait.consumable ? ` ×${baitCount}` : ''}`;
+    const maxLoadoutW = Math.min(layout.innerW * 0.58, Math.max(100, wRect.x - 6 - layout.innerX));
+    const lPadX = 9;
+    const lIconSize = 14;
+    ctx.font = font(11, 600);
+    const fixedPartsW = lPadX * 2 + lIconSize * 2 + 4 * 2 + measureTextWidth(ctx, ' · ', 11);
+    const biomeW = measureTextWidth(ctx, biomeName, 11);
+    const baitFit = fitText(ctx, baitStr, Math.max(24, maxLoadoutW - fixedPartsW - biomeW), 11);
+    const finalLoadoutW = Math.min(
+      maxLoadoutW,
+      Math.ceil(fixedPartsW + biomeW + measureTextWidth(ctx, baitFit, 11))
+    );
+    const lRect = { x: layout.innerX, y: subY, w: finalLoadoutW, h: subH };
+
+    if (paint) {
+      const oy = drawStickerRect(ctx, {
+        x: lRect.x,
+        y: lRect.y,
+        w: lRect.w,
+        h: lRect.h,
+        r: subH * 0.5,
+        fill: THEME.paperSoft,
+        stroke: THEME.ink,
+        lineWidth: 2,
+        shadowOffset: 1.5,
+        pressed: pressedId === 'fishing:loadout',
+      });
+      const cy = oy + subH * 0.5;
+      let cursor = lRect.x + lPadX;
+      drawUiIcon(ctx, 'icon_map', cursor + lIconSize * 0.5, cy, lIconSize);
+      cursor += lIconSize + 4;
+      ctx.font = font(11, 600);
+      ctx.fillStyle = THEME.ink;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const sepText = `${biomeName} · `;
+      ctx.fillText(sepText, cursor, cy + THEME.textYOffset);
+      cursor += measureTextWidth(ctx, sepText, 11);
+      drawUiIcon(ctx, 'icon_yarn', cursor + lIconSize * 0.5, cy, lIconSize);
+      cursor += lIconSize + 4;
+      const remW = Math.max(12, lRect.x + lRect.w - lPadX - cursor);
+      ctx.fillText(fitText(ctx, baitStr, remW, 11), cursor, cy + THEME.textYOffset);
+    }
+
+    const minSubTop = Math.max(row1Y + row1H + 2, menuBtn ? menuBtn.bottom + 2 : 0);
+    const subClamp = { x: 0, y: minSubTop, w: layout.width, h: Math.max(0, layout.height - minSubTop) };
+    hitTargets.push({
+      id: 'fishing:loadout',
+      rect: expandHitRect(lRect, 40, subClamp),
+      visualRect: lRect,
+      onClick: actions.onOpenShopFromLoadout,
+    });
+    hitTargets.push({
+      id: 'fishing:weather',
+      rect: expandHitRect(wRect, 40, subClamp),
+      visualRect: wRect,
+      onClick: () => actions.onTapWeather?.(wInfo),
+    });
+
+    // 底部垂钓提示条
+    const hintText = PHASE_HINTS[engine.phase] || '';
+    if (hintText && paint) {
+      const isBiting = engine.phase === 'biting';
+      ctx.font = font(13, 600);
+      const iconSpace = isBiting ? 20 : 0;
+      const hintMaxW = layout.innerW;
+      const displayHint = fitText(ctx, hintText, hintMaxW - 32 - iconSpace, 13);
+      const hintW = Math.min(
+        hintMaxW,
+        Math.ceil(32 + iconSpace + measureTextWidth(ctx, displayHint, 13))
+      );
+      const hintX = layout.contentX + (layout.contentW - hintW) * 0.5;
+      const oy = drawStickerRect(ctx, {
+        x: hintX,
+        y: layout.hintY,
+        w: hintW,
+        h: layout.hintH,
+        r: layout.hintH * 0.5,
+        fill: THEME.paperAlpha,
+        stroke: THEME.ink,
+        lineWidth: 2,
+        shadowOffset: 2,
+      });
+      const cy = oy + layout.hintH * 0.5;
+      let tx = hintX + 16;
+      if (isBiting) {
+        drawUiIcon(ctx, 'exclamation', tx + 7, cy, 15);
+        tx += iconSpace;
+      }
+      ctx.font = font(13, 600);
+      ctx.fillStyle = THEME.ink;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(displayHint, tx, cy + THEME.textYOffset);
+    }
+  }
+
+  // 底部 4 Tab 导航栏（上图标 22×22 + 下文字 11px 700）
+  const tabGap = 6;
+  const tabW = (layout.innerW - tabGap * 3) / 4;
+  for (let i = 0; i < TABS.length; i++) {
+    const tab = TABS[i];
+    const tx = layout.innerX + i * (tabW + tabGap);
+    const isActive = activeTab === tab.id;
+    const isPressed = pressedId === `tab:${tab.id}`;
+    const visualY = isActive ? layout.tabBarY - 2 : layout.tabBarY;
+    const tRect = { x: tx, y: layout.tabBarY, w: tabW, h: layout.tabBarH };
+
+    if (paint) {
+      const oy = drawStickerRect(ctx, {
+        x: tx,
+        y: visualY,
+        w: tabW,
+        h: layout.tabBarH,
+        r: 14,
+        fill: isActive ? (isPressed ? THEME.accentOrangePress : THEME.accentOrange) : THEME.paperAlpha,
+        stroke: THEME.ink,
+        lineWidth: 2,
+        shadowOffset: 2.5,
+        pressed: isPressed && !isActive,
+      });
+      const centerX = tx + tabW * 0.5;
+      const iconCy = oy + 19;
+      drawUiIcon(ctx, tab.icon, centerX, iconCy, 22, { active: isActive });
+
+      // 生态缸有待领咕噜币时在图标右上角显示金色提示圆点（UI_SPEC 4.2）
+      if (tab.id === 'aquarium' && pending > 0) {
+        ctx.save();
+        ctx.fillStyle = THEME.accentGold;
+        ctx.strokeStyle = THEME.ink;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(centerX + 12, iconCy - 9, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.font = font(11, 700);
+      ctx.fillStyle = isActive ? THEME.btnTextLight : THEME.ink;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tab.label, centerX, oy + 41 + THEME.textYOffset);
+    }
+
+    hitTargets.push({
+      id: `tab:${tab.id}`,
+      rect: tRect,
+      visualRect: tRect,
+      onClick: () => actions.onSelectTab(tab.id),
+    });
+  }
+
+  return { hitTargets, muteClamp };
+}

@@ -1,0 +1,259 @@
+// @ts-check
+/**
+ * 钓起结算弹窗（全屏暖棕色遮罩 + 居中绘本卡片 + 实时鱼类动态预览 + 放入生态缸/温柔放生双按钮）
+ * 对齐 docs/UI_SPEC.md 7.2 节。
+ */
+import { getBiomeById } from '../core/catfishData.js';
+import { drawCatfish } from '../render/catfishDraw.js';
+import { THEME, font } from './theme.js';
+import {
+  drawDashedRect,
+  drawStickerRect,
+  fitText,
+  roundRectPath,
+  wrapText,
+} from './canvasUtils.js';
+import { drawUiIcon } from './icons.js';
+import { drawBadge, drawButton, drawRarityBadge } from './widgets.js';
+
+/**
+ * 绘制钓起结算弹窗
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{
+ *   state: import('../core/gameState.js').GameState,
+ *   engine: import('../core/fishingEngine.js').FishingEngine,
+ *   layout: import('./layout.js').UiLayout,
+ *   totalTime: number,
+ *   pressedId: string | null,
+ *   paint?: boolean,
+ *   actions: {
+ *     onKeepTank: () => void,
+ *     onReleaseShells: () => void,
+ *   }
+ * }} opts
+ */
+export function drawCatchModal(ctx, opts) {
+  const { state, engine, layout, totalTime, pressedId, paint = true, actions } = opts;
+  const res = engine.caughtResult;
+  if (engine.phase !== 'caught' || !res) {
+    return { active: false, modalRect: null, hitTargets: [] };
+  }
+
+  const sp = res.species;
+  const cardW = Math.min(layout.contentW - 36, 340);
+  const pad = 16;
+  const innerW = cardW - pad * 2;
+  const previewW = Math.min(200, innerW);
+  const previewH = 120;
+
+  ctx.font = font(13, 500);
+  const quoteLines = wrapText(ctx, sp.quote, innerW, 2, 13);
+
+  const hasNewBiome = Array.isArray(res.newlyUnlockedBiomes) && res.newlyUnlockedBiomes.length > 0;
+  let biomeLines = [];
+  if (hasNewBiome) {
+    const names = res.newlyUnlockedBiomes.map((id) => getBiomeById(id)?.name || id).join('、');
+    ctx.font = font(11, 600);
+    biomeLines = wrapText(ctx, `解锁新海域：${names}（去工坊切换）`, innerW - 34, 2, 11);
+  }
+  const biomeBannerH = hasNewBiome ? 14 + biomeLines.length * 15 : 0;
+
+  // 自上而下精准测量卡片总高度
+  const cardH =
+    pad +
+    previewH +
+    12 +
+    20 + // 徽章行
+    10 +
+    24 + // 鱼名 H1
+    6 +
+    18 + // 数据行
+    8 +
+    quoteLines.length * 18 +
+    (hasNewBiome ? 10 + biomeBannerH : 0) +
+    14 +
+    42 + // 按钮行
+    pad;
+
+  const cardX = layout.contentX + (layout.contentW - cardW) * 0.5;
+  const cardY = Math.max(18, (layout.height - cardH) * 0.5);
+  const modalRect = { x: cardX, y: cardY, w: cardW, h: cardH };
+
+  if (paint) {
+    // 暖棕色全屏遮罩
+    ctx.save();
+    ctx.fillStyle = THEME.scrim;
+    ctx.fillRect(0, 0, layout.width, layout.height);
+
+    drawStickerRect(ctx, {
+      x: cardX,
+      y: cardY,
+      w: cardW,
+      h: cardH,
+      r: 20,
+      fill: THEME.paper,
+      stroke: THEME.ink,
+      lineWidth: 2.5,
+      shadowOffset: 4,
+    });
+
+    // 1. 鱼预览画布区（200×120，实时呼吸摆尾）
+    const pvX = cardX + (cardW - previewW) * 0.5;
+    const pvY = cardY + pad;
+    drawDashedRect(
+      ctx,
+      pvX,
+      pvY,
+      previewW,
+      previewH,
+      14,
+      THEME.previewWaterBorder,
+      THEME.previewWaterBg,
+      2,
+      [6, 4]
+    );
+    ctx.save();
+    roundRectPath(ctx, pvX + 2, pvY + 2, previewW - 4, previewH - 4, 12);
+    ctx.clip();
+    drawCatfish(ctx, sp, pvX + previewW * 0.5, pvY + previewH * 0.5, 1.55, totalTime, 1);
+    ctx.restore();
+
+    // 2. 徽章行（居中横排，间距 6px）
+    let cy = pvY + previewH + 12;
+    /** @type {Array<{ kind: 'rarity' | 'new' | 'rec', w: number }>} */
+    const badges = [
+      { kind: 'rarity', w: drawRarityBadge(ctx, 0, 0, sp.rarity, { paint: false }).w },
+    ];
+    if (res.isNew) {
+      badges.push({ kind: 'new', w: drawBadge(ctx, 0, 0, 'NEW 图鉴!', { paint: false }).w });
+    }
+    if (res.isRecord) {
+      badges.push({
+        kind: 'rec',
+        w: drawBadge(ctx, 0, 0, '破纪录!', { bg: THEME.badgeRecBg, color: THEME.badgeRecText, paint: false }).w,
+      });
+    }
+    const badgesW = badges.reduce((s, b) => s + b.w, 0) + Math.max(0, badges.length - 1) * 6;
+    let bx = cardX + (cardW - badgesW) * 0.5;
+    for (const b of badges) {
+      if (b.kind === 'rarity') {
+        drawRarityBadge(ctx, bx, cy, sp.rarity);
+      } else if (b.kind === 'new') {
+        drawBadge(ctx, bx, cy, 'NEW 图鉴!', { bg: THEME.badgeNewBg, color: THEME.badgeNewText });
+      } else {
+        drawBadge(ctx, bx, cy, '破纪录!', { bg: THEME.badgeRecBg, color: THEME.badgeRecText });
+      }
+      bx += b.w + 6;
+    }
+
+    // 3. 喵鱼名（20px 700）
+    cy += 20 + 22;
+    ctx.font = font(20, 700);
+    ctx.fillStyle = THEME.ink;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(fitText(ctx, sp.name, innerW, 20), cardX + cardW * 0.5, cy + THEME.textYOffset);
+
+    // 4. 数据行（13px 600）
+    cy += 21;
+    ctx.font = font(13, 600);
+    ctx.fillStyle = THEME.ink;
+    ctx.fillText(
+      fitText(ctx, `体长 ${res.cm} cm · 生态缸产出 ${sp.purrPerMin}/分`, innerW, 13),
+      cardX + cardW * 0.5,
+      cy + THEME.textYOffset
+    );
+
+    // 5. 绘本语录（最多 2 行居中）
+    cy += 20;
+    ctx.font = font(13, 500);
+    ctx.fillStyle = THEME.inkSoft;
+    for (let i = 0; i < quoteLines.length; i++) {
+      ctx.fillText(quoteLines[i], cardX + cardW * 0.5, cy + i * 18 + THEME.textYOffset);
+    }
+    cy += quoteLines.length * 18;
+
+    // 6. 新海域解锁提示条
+    if (hasNewBiome) {
+      cy += 6;
+      roundRectPath(ctx, cardX + pad, cy, innerW, biomeBannerH, 10);
+      ctx.fillStyle = THEME.cardHighlightBg;
+      ctx.fill();
+      ctx.strokeStyle = THEME.borderSubtle;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      drawUiIcon(ctx, 'icon_map', cardX + pad + 16, cy + biomeBannerH * 0.5, 16);
+      ctx.font = font(11, 600);
+      ctx.fillStyle = THEME.ink;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < biomeLines.length; i++) {
+        ctx.fillText(biomeLines[i], cardX + pad + 28, cy + 12 + i * 15 + THEME.textYOffset);
+      }
+      cy += biomeBannerH;
+    }
+    ctx.restore();
+  }
+
+  // 7. 双操作按钮（等宽 2 列，间距 10px，高 42px）
+  const btnY = cardY + cardH - pad - 42;
+  const btnGap = 10;
+  const btnW = (innerW - btnGap) * 0.5;
+  const keepRect = { x: cardX + pad, y: btnY, w: btnW, h: 42 };
+  const releaseRect = { x: cardX + pad + btnW + btnGap, y: btnY, w: btnW, h: 42 };
+
+  // M3-01：容量按存档动态变化（新玩家 4 格，可扩到 8 格；老存档保留 6 格）
+  const capacity = Math.max(1, Math.floor(Number(state.getAquariumCapacity?.()) || 6));
+  const tankFull = state.aquarium.length >= capacity;
+  const keepLabel = tankFull
+    ? `生态缸已满 (${capacity}/${capacity})`
+    : `放进生态缸 (${state.aquarium.length}/${capacity})`;
+  const foodValue = Math.max(0, Math.floor(Number(res.foodValue) || 0));
+
+  /** @type {import('./canvasUtils.js').InlinePart[]} */
+  // 窄屏按钮宽度不足时省略“温柔”二字，保证贝壳与鱼粮数字不溢出
+  const releaseVerb = btnW < 130 ? '放生' : '温柔放生';
+  const releaseContent = [
+    { type: 'text', text: `${releaseVerb} +${res.shellValue}` },
+    { type: 'icon', id: 'icon_shell', size: 12 },
+  ];
+  if (foodValue > 0) {
+    releaseContent.push({ type: 'text', text: ` +${foodValue}` }, { type: 'icon', id: 'icon_fish_food', size: 12 });
+  }
+
+  if (paint) {
+    drawButton(ctx, keepRect, keepLabel, {
+      variant: 'green',
+      pressed: pressedId === 'modal:keep',
+      disabled: tankFull,
+      radius: 12,
+      fontSize: 11,
+    });
+    drawButton(ctx, releaseRect, releaseContent, {
+      variant: 'orange',
+      pressed: pressedId === 'modal:release',
+      radius: 12,
+      fontSize: 11,
+    });
+  }
+
+  /** @type {Array<{ id: string, rect: { x: number, y: number, w: number, h: number }, visualRect: { x: number, y: number, w: number, h: number }, onClick: () => void }>} */
+  const hitTargets = [];
+  if (!tankFull) {
+    hitTargets.push({
+      id: 'modal:keep',
+      rect: keepRect,
+      visualRect: keepRect,
+      onClick: actions.onKeepTank,
+    });
+  }
+  hitTargets.push({
+    id: 'modal:release',
+    rect: releaseRect,
+    visualRect: releaseRect,
+    onClick: actions.onReleaseShells,
+  });
+
+  return { active: true, modalRect, hitTargets };
+}
