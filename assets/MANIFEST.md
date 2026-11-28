@@ -81,10 +81,22 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 
 ## 管线自动清单（tools/asset_pipeline）
 
-> 共 33 个文件 / 0.62 MB ｜ DS-04 与 DS-05 两次运行的结果，集成时手工合并 ｜ 手改会被下次运行覆盖
+> 共 46 个文件 / 2.07 MB ｜ 生成时间 2026-11-28 13:46 ｜ 手改会被下次运行覆盖
 
 | 文件 | 组 | 尺寸 | 体积 | 来源 |
 | --- | --- | --- | --- | --- |
+| `assets/catfish/aurora_leopard_ray.png` | catfish | 448×448 | 174.1 KB | IMG-03 |
+| `assets/catfish/bengal_catfish.png` | catfish | 320×320 | 84.8 KB | IMG-03 |
+| `assets/catfish/british_pomfret.png` | catfish | 320×320 | 93.7 KB | IMG-03 |
+| `assets/catfish/chinchilla_butterfly.png` | catfish | 320×320 | 125.0 KB | IMG-03 |
+| `assets/catfish/chinchilla_sturgeon.png` | catfish | 384×384 | 98.2 KB | IMG-03 |
+| `assets/catfish/devon_seahorse.png` | catfish | 320×320 | 101.6 KB | IMG-03 |
+| `assets/catfish/forest_pike.png` | catfish | 320×320 | 103.1 KB | IMG-03 |
+| `assets/catfish/mandarin_tabby.png` | catfish | 320×320 | 103.7 KB | IMG-03 |
+| `assets/catfish/ninelives_dragon.png` | catfish | 448×448 | 171.5 KB | IMG-03 |
+| `assets/catfish/silver_minnow.png` | catfish | 320×320 | 57.1 KB | IMG-03 |
+| `assets/catfish/tabby_loach.png` | catfish | 320×320 | 53.8 KB | IMG-03 |
+| `assets/catfish/van_arowana.png` | catfish | 384×384 | 114.2 KB | IMG-03 |
 | `assets/gear/bobber_golden_lure.png` | gear | 96×96 | 11.5 KB | DS-04 |
 | `assets/kitty/rig/accessories/hat_beret.png` | kitty | 256×256 | 11.8 KB | DS-05 |
 | `assets/kitty/rig/accessories/hat_frog.png` | kitty | 256×256 | 28.3 KB | DS-05 |
@@ -112,6 +124,7 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 | `assets/kitty/rig/tuxedo/tail.png` | kitty | 256×256 | 9.3 KB | DS-05 |
 | `assets/misc/fx_gold_sparkle.png` | misc | 128×128 | 5.4 KB | DS-04 |
 | `assets/misc/showcase_cabinet.png` | misc | 384×384 | 139.8 KB | DS-04 |
+| `assets/scenes/bg_misty_pool.jpg` | scenes | 941×1672 | 202.2 KB | IMG-03 |
 | `assets/ui/food_pellet.png` | ui | 32×32 | 2.2 KB | DS-04 |
 | `assets/ui/icon_camera.png` | ui | 64×64 | 7.5 KB | DS-04 |
 | `assets/ui/mark_caught.png` | ui | 64×64 | 3.9 KB | DS-04 |

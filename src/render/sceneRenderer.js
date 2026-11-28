@@ -134,6 +134,8 @@ export class SceneRenderer {
     this.shadowBiomeId = '';
     /** 剪影离屏缓存：key=`${speciesId}:${tint}` -> { canvas, hasSprite } @type {Map<string, { canvas: HTMLCanvasElement | null, hasSprite: boolean }>} */
     this.silhouetteCache = new Map();
+    /** 天空羽化离屏缓存（GEM-05）：key=`${weatherId}:${w}:${destH}` -> { canvas, img } @type {Map<string, { canvas: HTMLCanvasElement | null, img: any }>} */
+    this.weatherSkyCache = new Map();
     // 生态缸互动视觉粒子与触控波纹（GEM-02：位置与行为统一由 core/aquariumLife 驱动）
     this.fallbackAquariumLife = null;
     /** @type {Array<{ kind: string, x: number, y: number, vx: number, vy: number, life: number, maxLife: number, size: number, text?: string }>} */
@@ -1505,7 +1507,65 @@ export class SceneRenderer {
   }
 
   /**
-   * GEM-01 生态缸收藏陈列柜：优先绘制 IMG-04 showcase_cabinet.png，缺失时程序绘制木框 3 层玻璃展示架。
+   * 计算生态缸收藏陈列柜的外框与三层鱼位布局（GEM-05）：
+   * - 贴图模式：保持原图宽高比（不拉伸正方形贴图），鱼严格摆在玻璃内腔三层隔板上方（避开顶部约 30% 的贝壳屋顶）。
+   * - 程序化兜底模式：保持原有 144×152 布局。
+   * @param {number} w
+   * @param {number} h
+   * @param {HTMLImageElement | null} [img]
+   */
+  getShowcaseCabinetLayout(w, h, img = null) {
+    if (img) {
+      const raw = /** @type {any} */ (img);
+      const iw = raw.naturalWidth || raw.width || 1;
+      const ih = raw.naturalHeight || raw.height || 1;
+      const cabW = Math.min(156, Math.max(120, Math.round(w * 0.38)));
+      const cabH = Math.round(cabW * (ih / Math.max(1, iw)));
+      const cabX = w - cabW - 8;
+      const cabY = Math.min(h - cabH - 88, 108);
+      const inX = cabX + cabW * 0.255;
+      const inY = cabY + cabH * 0.30;
+      const inW = cabW * 0.43;
+      const inH = cabH * 0.46;
+      return {
+        textured: true,
+        cabX,
+        cabY,
+        cabW,
+        cabH,
+        inX,
+        inY,
+        inW,
+        inH,
+        shelfYs: [cabY + cabH * 0.37, cabY + cabH * 0.51, cabY + cabH * 0.65],
+      };
+    }
+
+    const cabW = Math.min(144, Math.max(112, w * 0.36));
+    const cabH = 152;
+    const cabX = w - cabW - 10;
+    const cabY = Math.min(h - 240, 108);
+    const inX = cabX + 8;
+    const inY = cabY + 19;
+    const inW = cabW - 16;
+    const inH = cabH - 27;
+    const shelfH = inH / 3;
+    return {
+      textured: false,
+      cabX,
+      cabY,
+      cabW,
+      cabH,
+      inX,
+      inY,
+      inW,
+      inH,
+      shelfYs: [inY + shelfH * 0.54, inY + shelfH * 1.54, inY + shelfH * 2.54],
+    };
+  }
+
+  /**
+   * GEM-01 / GEM-05 生态缸收藏陈列柜：优先绘制 IMG-04 showcase_cabinet.png，缺失时程序绘制木框 3 层玻璃展示架。
    * 展出的鱼按 3 层隔板缩小排列，轻轻摆动，金色个体带暖金闪光。
    * @param {import('../core/gameState.js').GameState} state
    * @param {number} time
@@ -1518,13 +1578,11 @@ export class SceneRenderer {
     if (slots <= 0) return;
 
     const { ctx } = this;
-    const cabW = Math.min(144, Math.max(112, w * 0.36));
-    const cabH = 152;
-    const cabX = w - cabW - 10;
-    const cabY = Math.min(h - 240, 108);
+    const img = getMiscImage('showcase_cabinet');
+    const lay = this.getShowcaseCabinetLayout(w, h, img);
+    const { cabX, cabY, cabW, cabH, inX, inY, inW, shelfYs } = lay;
 
     ctx.save();
-    const img = getMiscImage('showcase_cabinet');
     if (img) {
       ctx.drawImage(img, cabX, cabY, cabW, cabH);
     } else {
@@ -1547,15 +1605,15 @@ export class SceneRenderer {
 
       // 玻璃内腔
       const pad = 7;
-      const inX = cabX + pad;
-      const inY = cabY + 18;
-      const inW = cabW - pad * 2;
-      const inH = cabH - 25;
-      const glassGrad = ctx.createLinearGradient(inX, inY, inX, inY + inH);
+      const pInX = cabX + pad;
+      const pInY = cabY + 18;
+      const pInW = cabW - pad * 2;
+      const pInH = cabH - 25;
+      const glassGrad = ctx.createLinearGradient(pInX, pInY, pInX, pInY + pInH);
       glassGrad.addColorStop(0, 'rgba(232, 248, 246, 0.86)');
       glassGrad.addColorStop(1, 'rgba(196, 228, 226, 0.78)');
       ctx.fillStyle = glassGrad;
-      roundRectPath(ctx, inX, inY, inW, inH, 7);
+      roundRectPath(ctx, pInX, pInY, pInW, pInH, 7);
       ctx.fill();
       ctx.strokeStyle = 'rgba(92, 70, 54, 0.45)';
       ctx.lineWidth = 1.2;
@@ -1569,13 +1627,13 @@ export class SceneRenderer {
       ctx.fillText(`陈列柜 ${showcase.length}/${slots}`, cabX + cabW * 0.5, cabY + 10);
 
       // 3 层木隔板
-      const shelfH = inH / 3;
+      const shelfH = pInH / 3;
       ctx.fillStyle = '#b98657';
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1.2;
       for (let row = 1; row <= 2; row++) {
-        const sy = inY + shelfH * row - 2;
-        roundRectPath(ctx, inX - 1, sy, inW + 2, 4.5, 2);
+        const sy = pInY + shelfH * row - 2;
+        roundRectPath(ctx, pInX - 1, sy, pInW + 2, 4.5, 2);
         ctx.fill();
         ctx.stroke();
       }
@@ -1584,19 +1642,14 @@ export class SceneRenderer {
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(inX + 8, inY + 14);
-      ctx.lineTo(inX + 22, inY + 4);
-      ctx.moveTo(inX + 8, inY + 28);
-      ctx.lineTo(inX + 34, inY + 4);
+      ctx.moveTo(pInX + 8, pInY + 14);
+      ctx.lineTo(pInX + 22, pInY + 4);
+      ctx.moveTo(pInX + 8, pInY + 28);
+      ctx.lineTo(pInX + 34, pInY + 4);
       ctx.stroke();
     }
 
     // 把展出的鱼分布到 3 层隔板上（最多 10 条：每层 3~4 条）
-    const inX = cabX + 8;
-    const inY = cabY + 19;
-    const inW = cabW - 16;
-    const inH = cabH - 27;
-    const shelfH = inH / 3;
     const rowCaps = showcase.length > 9 ? [4, 3, 3] : [3, 3, 4];
     let idx = 0;
     for (let row = 0; row < 3 && idx < showcase.length; row++) {
@@ -1605,13 +1658,13 @@ export class SceneRenderer {
       idx += rowItems.length;
       const count = rowItems.length;
       const cellW = inW / Math.max(1, count);
-      const baseY = inY + shelfH * (row + 0.54);
+      const baseY = shelfYs[row];
       for (let col = 0; col < count; col++) {
         const fish = rowItems[col];
         const sp = getSpeciesById(fish.speciesId);
         const fx = inX + cellW * (col + 0.5);
-        const bob = Math.sin(time * 2.4 + row * 1.7 + col * 1.1) * 1.8;
-        const fishScale = count >= 4 ? 0.34 : 0.4;
+        const bob = Math.sin(time * 2.4 + row * 1.7 + col * 1.1) * (lay.textured ? 1.2 : 1.8);
+        const fishScale = lay.textured ? (count >= 4 ? 0.24 : 0.29) : (count >= 4 ? 0.34 : 0.4);
         drawCatfish(ctx, sp, fx, baseY + bob, fishScale, time + col * 0.7, col % 2 === 0 ? 1 : -1, {
           golden: Boolean(fish.golden),
         });
@@ -1760,8 +1813,64 @@ export class SceneRenderer {
   }
 
   /**
-   * 天气天空分层：把 sky_<weather>.jpg 以垂直多带羽化叠到 0 ~ waterTop 天空区。
-   * 上段接近不透明，底部 38% 渐隐到原背景，再补一层海平线轻霭柔化接缝。
+   * 获取（或离屏生成并缓存）单次渐变羽化后的天气天空画布（GEM-05）。
+   * 用 destination-in 线性渐变遮罩替代旧的 18 条横带切片，彻底消除横向条纹，并按“天气 + 尺寸”缓存。
+   * @param {'rainy'|'sunset'|'starry'} weatherId
+   * @param {HTMLImageElement} img
+   * @param {number} w
+   * @param {number} destH
+   * @returns {HTMLCanvasElement | null}
+   */
+  getWeatherSkyCanvas(weatherId, img, w, destH) {
+    const cw = Math.max(1, Math.round(w));
+    const ch = Math.max(1, Math.round(destH));
+    const key = `${weatherId}:${cw}:${ch}`;
+    const cached = this.weatherSkyCache.get(key);
+    if (cached && cached.img === img) {
+      return cached.canvas;
+    }
+
+    const raw = /** @type {any} */ (img);
+    const iw = raw.naturalWidth ?? raw.width ?? 0;
+    const ih = raw.naturalHeight ?? raw.height ?? 0;
+    if (iw <= 0 || ih <= 0) return null;
+
+    const off = createOffscreenCanvas(cw, ch);
+    if (!off) {
+      this.weatherSkyCache.set(key, { canvas: null, img });
+      return null;
+    }
+    const octx = off.getContext('2d');
+    if (!octx) {
+      this.weatherSkyCache.set(key, { canvas: null, img });
+      return null;
+    }
+
+    const scale = cw / iw;
+    const srcH = Math.min(ih, ch / scale);
+    octx.clearRect(0, 0, cw, ch);
+    octx.globalCompositeOperation = 'source-over';
+    octx.drawImage(img, 0, 0, iw, srcH, 0, 0, cw, ch);
+
+    // 上 62% 接近不透明，底部 38% 连续平滑羽化到 0（无分段横纹）
+    octx.globalCompositeOperation = 'destination-in';
+    const mask = octx.createLinearGradient(0, 0, 0, ch);
+    mask.addColorStop(0, 'rgba(0, 0, 0, 0.95)');
+    mask.addColorStop(0.62, 'rgba(0, 0, 0, 0.95)');
+    mask.addColorStop(0.84, 'rgba(0, 0, 0, 0.44)');
+    mask.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    octx.fillStyle = mask;
+    octx.fillRect(0, 0, cw, ch);
+    octx.globalCompositeOperation = 'source-over';
+
+    if (this.weatherSkyCache.size >= 12) this.weatherSkyCache.clear();
+    this.weatherSkyCache.set(key, { canvas: off, img });
+    return off;
+  }
+
+  /**
+   * 天气天空分层（GEM-05）：把离屏羽化后的 sky_<weather>.jpg 一次绘到 0 ~ waterTop 天空区，
+   * 再补一层海平线轻霭柔化接缝。无离屏画布环境时单次绘制兜底。
    * @param {'rainy'|'sunset'|'starry'} weatherId
    * @param {number} w
    * @param {number} h
@@ -1777,31 +1886,17 @@ export class SceneRenderer {
 
     const { ctx } = this;
     const destH = Math.max(1, waterTop);
-    const scale = w / iw;
-    const srcH = Math.min(ih, destH / scale);
-    const bands = 18;
+    const skyCanvas = this.getWeatherSkyCanvas(weatherId, img, w, destH);
     ctx.save();
-    for (let i = 0; i < bands; i++) {
-      const t0 = i / bands;
-      const t1 = (i + 1) / bands;
-      // 上 62% 保持接近不透明，底部 38% 平滑羽化到 0
-      const feather = t0 <= 0.62 ? 1 : 1 - (t0 - 0.62) / 0.38;
-      const alpha = 0.95 * Math.pow(Math.max(0, feather), 0.9);
-      if (alpha <= 0.012) continue;
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(
-        img,
-        0,
-        t0 * srcH,
-        iw,
-        Math.max(1, (t1 - t0) * srcH),
-        0,
-        t0 * destH,
-        w,
-        (t1 - t0) * destH + 0.5
-      );
+    if (skyCanvas) {
+      ctx.drawImage(skyCanvas, 0, 0, w, destH);
+    } else {
+      const scale = w / iw;
+      const srcH = Math.min(ih, destH / scale);
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(img, 0, 0, iw, srcH, 0, 0, w, destH);
+      ctx.globalAlpha = 1;
     }
-    ctx.globalAlpha = 1;
     // 海平线轻霭，把天空与海面接缝再柔化一次
     const haze = ctx.createLinearGradient(0, destH - 34, 0, destH + 12);
     haze.addColorStop(0, 'rgba(255, 250, 242, 0)');

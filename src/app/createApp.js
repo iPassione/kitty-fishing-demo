@@ -3,13 +3,12 @@
  * 跨端统一应用入口（对齐 docs/PLAN_V1_DOUYIN.md 1.2 节 & M4-01）
  * 网页端（src/main.js）与抖音小游戏端（minigame/game.js）共用同一套核心逻辑、场景渲染与纯 Canvas UI。
  */
-import { AQUARIUM_AFFECTION } from '../core/catfishData.js';
+import { AQUARIUM_AFFECTION, getSpeciesById } from '../core/catfishData.js';
 import { createAquariumLife } from '../core/aquariumLife.js';
 import { GameState } from '../core/gameState.js';
 import { FishingEngine } from '../core/fishingEngine.js';
 import { createOffscreenCanvas } from '../render/catfishDraw.js';
 import { SceneRenderer } from '../render/sceneRenderer.js';
-import { resolveCastDistance } from '../render/castCamera.js';
 import { setImageFactory } from '../render/assetLoader.js';
 import { defaultPlatform, isSfxEnabled, setSfxEnabled } from '../platform/adapter.js';
 import { hasKeyboardInput, requestFishNameInput, shareAquariumPhoto } from '../platform/aquariumPlatform.js';
@@ -261,8 +260,6 @@ export function createApp(options = {}) {
   /** @type {number | null} */
   let lastFrameMs = null;
   let lastWeatherId = '';
-  let lastEnginePhase = engine.phase;
-  let lastReelTelegraph = false;
   let audioUnlocked = false;
   /** 激励视频播放中：期间忽略画面点击，避免玩家点掉脱钩画面等让奖励失效 */
   let adPending = false;
@@ -966,39 +963,32 @@ export function createApp(options = {}) {
     const bob = renderer.getBobberCoords(engine);
     engine.update(dt, bob.x, bob.y);
 
-    // GEM-04：抛竿力度/落水距离、稀有度钓起、逃脱失落与挣扎预警音效接线
-    const curPhase = engine.phase;
-    if (curPhase !== lastEnginePhase) {
-      const prevPhase = lastEnginePhase;
-      lastEnginePhase = curPhase;
-      const coreAny = /** @type {any} */ (engine);
-      if (curPhase === 'casting') {
-        const castPower = Number.isFinite(coreAny.castDistance)
-          ? coreAny.castDistance
-          : Number(engine.chargePower) || 0;
-        resolved.playSfx(castPower >= 0.55 ? 'cast_heavy' : 'cast_light');
-      } else if (prevPhase === 'casting' && curPhase === 'waiting') {
-        const dist = resolveCastDistance(engine);
+    // GEM-05：改用 CLAUDE-01 手感事件队列驱动抛竿/落水/打结/Perfect/预警/稀有度/逃脱音效
+    // 每帧仅在 createApp 里 drainFeelEvents() 一次，避免重复清空；直接改 engine.phase 不会误触发。
+    const feelEvents = typeof engine.drainFeelEvents === 'function' ? engine.drainFeelEvents() : [];
+    for (const ev of feelEvents) {
+      if (ev.type === 'cast_release') {
+        const dist = Number.isFinite(ev.distance) ? ev.distance : Number(ev.power) || 0;
+        resolved.playSfx(dist >= 0.55 ? 'cast_heavy' : 'cast_light');
+      } else if (ev.type === 'splash') {
+        const dist = Number.isFinite(ev.distance) ? ev.distance : 0;
         resolved.playSfx(dist >= 0.55 ? 'splash_far' : 'splash_near');
-      } else if (prevPhase === 'biting' && curPhase === 'reeling') {
-        if (coreAny.hookQuality === 'perfect') resolved.playSfx('perfect_hook');
-      } else if (curPhase === 'caught' && engine.caughtResult?.species) {
-        const rarity = engine.caughtResult.species.rarity;
+      } else if (ev.type === 'line_tangle') {
+        resolved.playSfx('kitty_sad');
+      } else if (ev.type === 'perfect_hook') {
+        resolved.playSfx('perfect_hook');
+      } else if (ev.type === 'struggle_warn') {
+        resolved.playSfx('struggle_warn');
+      } else if (ev.type === 'catch') {
+        const sp = engine.caughtResult?.species || (ev.speciesId ? getSpeciesById(ev.speciesId) : null);
+        const rarity = sp?.rarity;
         if (rarity === 'mythic') resolved.playSfx('catch_mythic');
         else if (rarity === 'legendary') resolved.playSfx('catch_legendary');
-        if (engine.caughtResult.golden) resolved.playSfx('golden_shimmer');
-      } else if (curPhase === 'escaped') {
+        if (ev.golden || engine.caughtResult?.golden) resolved.playSfx('golden_shimmer');
+      } else if (ev.type === 'escape') {
         resolved.playSfx('kitty_sad');
       }
     }
-    const coreAny = /** @type {any} */ (engine);
-    const telegraph =
-      curPhase === 'reeling' &&
-      (coreAny.fishBehaviorState === 'telegraph' || coreAny.struggleWarning === true);
-    if (telegraph && !lastReelTelegraph) {
-      resolved.playSfx('struggle_warn');
-    }
-    lastReelTelegraph = telegraph;
 
     if (engine.feedbackText) {
       engine.feedbackText = stripEmoji(engine.feedbackText);
