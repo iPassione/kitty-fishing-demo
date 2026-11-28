@@ -1,12 +1,25 @@
 // @ts-check
 import {
+  AD_REWARDS,
+  AQUARIUM_AFFECTION,
   AQUARIUM_BONDS,
+  COLLECTION_MARKS,
+  COLLECTION_MILESTONES,
+  GOLDEN_PURR_MULTIPLIER,
+  SHOWCASE,
+  getShowcaseSlotCost,
+  getGoldenPity,
+  getSizeTier,
+  PAID_PRODUCTS,
   AQUARIUM_CAPACITY_UPGRADES,
   BASE_AQUARIUM_SLOTS,
   DEFAULT_SCARF_ID,
   DEFAULT_SKIN_ID,
   FEED_BUFF,
   FISH_FOOD_PACK,
+  FISH_GROWTH,
+  getGiantCm,
+  getGrowthCapCm,
   KITTY_SCARVES,
   KITTY_SKINS,
   LEGACY_AQUARIUM_SLOTS,
@@ -25,8 +38,19 @@ import {
   getSpeciesById,
   getSpeciesForBiome,
 } from './catfishData.js';
+import { affectionLevel, randomFishName, sanitizeFishName } from './aquariumLife.js';
 import { defaultPlatform } from '../platform/adapter.js';
 import { getWeatherAt } from './weatherSystem.js';
+import {
+  createStarterQuests,
+  drawReplacementQuest,
+  generateDailyQuests,
+  generateWeeklyQuests,
+  getQuestDef,
+  questIncrement,
+  sanitizeQuestList,
+  weekKey,
+} from './quests.js';
 
 const SAVE_KEY = 'kitty_fishing_save_v1';
 /**
@@ -36,9 +60,21 @@ const SAVE_KEY = 'kitty_fishing_save_v1';
  * - 3：M2-04 追加 unlockedDecors / equippedDecorId（生态缸摆件），原有字段不变。
  * - 4：M3-01 追加 aquariumCapacity / fishFood / feedBuffUntil / selectedSkin / unlockedSkins /
  *      selectedScarf / unlockedScarves，原有字段不变。
+ * - 5：M3-03 生态缸里每条鱼追加 fedAt（上次单独喂食的时间戳，0 表示没喂过），体长允许长到 maxCm × 1.25。
+ * - 6：M3-05 追加 adDate / adCounts（当天各激励视频奖励已领次数）、adUnlockProgress（看广告解锁装扮的进度）、
+ *      questRerolls（当天已刷新委托次数），原有字段不变。
+ * - 7：M3-07 图鉴条目追加 huge / giant（是否钓到过特大、养出过巨型）和 golden（钓到金色个体的次数）；
+ *      生态缸的鱼可带 golden: true；追加 collectionMilestones（已发放的收藏里程碑个数）。原有字段不变。
+ * - 8：M3-08 追加 showcase（收藏陈列柜里的鱼，结构同 aquarium）和 showcaseSlots（已扩建的陈列柜格数）。原有字段不变。
+ * - 9：GPT-03 为生态缸与陈列柜里的个体追加亲密度、名字、撸鱼时间与每日计数。
  */
-export const SAVE_SCHEMA_VERSION = 4;
+export const SAVE_SCHEMA_VERSION = 9;
 const MAX_OFFLINE_SECONDS = 8 * 3600;
+
+/** @typedef {{ uid: string, speciesId: string, cm: number, caughtAt: number, fedAt?: number, golden?: boolean,
+ *   affection?: number, petAt?: number, affectionDate?: string, affectionToday?: number, name?: string }} AquariumFish
+ * @typedef {keyof typeof AQUARIUM_AFFECTION.gains} AffectionSource
+ */
 
 /** @param {number} nowMs */
 function todayKey(nowMs) {
@@ -46,12 +82,15 @@ function todayKey(nowMs) {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 }
 
+/** 本地时间下一个零点的时间戳 @param {number} nowMs */
+function nextMidnight(nowMs) {
+  const d = new Date(nowMs);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+}
+
+/** 新玩家第一天的新手委托（M3-04 起其余日子从委托池抽，见 quests.js） */
 function createDailyQuests() {
-  return [
-    { id: 'q_catch_3', title: '哄起 3 条任意喵鱼', target: 3, progress: 0, rewardShells: 45, rewardPurr: 25, claimed: false },
-    { id: 'q_rare_1', title: '钓起 1 条稀有以上喵鱼', target: 1, progress: 0, rewardShells: 70, rewardPurr: 45, claimed: false },
-    { id: 'q_aquarium_2', title: '生态缸养 2 条以上喵鱼', target: 2, progress: 0, rewardShells: 50, rewardPurr: 40, claimed: false },
-  ];
+  return createStarterQuests();
 }
 
 /**
@@ -86,6 +125,47 @@ export function migrateSave(data) {
     out.unlockedSkins = [DEFAULT_SKIN_ID];
     out.selectedScarf = DEFAULT_SCARF_ID;
     out.unlockedScarves = [DEFAULT_SCARF_ID];
+  }
+  if (version < 6) {
+    // v5 -> v6：还没看过广告
+    out.adDate = '';
+    out.adCounts = {};
+    out.adUnlockProgress = {};
+    out.questRerolls = 0;
+  }
+  if (version < 5 && Array.isArray(out.aquarium)) {
+    // v4 -> v5：缸里的鱼都还没单独喂过
+    out.aquarium = out.aquarium.map((f) => (f && typeof f === 'object' ? { ...f, fedAt: 0 } : f));
+  }
+  if (version < 8) {
+    // v7 -> v8：还没有收藏陈列柜
+    out.showcase = [];
+    out.showcaseSlots = 0;
+  }
+  if (version < 7) {
+    // v6 -> v7：按图鉴纪录补上收藏星。maxCm 达到巨型线说明养出过巨型（喂大会刷新 maxCm）；
+    // maxCm 达到特大档就算钓到过特大。旧存档分不清纪录是钓的还是喂出来的，这里从宽，喂大过的鱼也算特大。
+    // 以前没有金色个体。
+    out.collectionMilestones = 0;
+    if (out.encyclopedia && typeof out.encyclopedia === 'object') {
+      /** @type {Record<string, any>} */
+      const dex = {};
+      for (const [id, entry] of Object.entries(out.encyclopedia)) {
+        const sp = findSpecies(id);
+        if (!sp || !entry || typeof entry !== 'object') {
+          dex[id] = entry;
+          continue;
+        }
+        const maxCm = Number(entry.maxCm) || 0;
+        dex[id] = {
+          ...entry,
+          huge: getSizeTier(sp, maxCm).id === 'huge',
+          giant: maxCm >= getGiantCm(sp),
+          golden: 0,
+        };
+      }
+      out.encyclopedia = dex;
+    }
   }
 
   // 清洗（对 v2 存档也生效，防止被手改或来自未来版本的脏数据）
@@ -140,6 +220,9 @@ export function migrateSave(data) {
   out.unlockedScarves = cleanOwned(out.unlockedScarves, KITTY_SCARVES, DEFAULT_SCARF_ID);
   if (!out.unlockedScarves.includes(out.selectedScarf)) out.selectedScarf = DEFAULT_SCARF_ID;
 
+  sanitizeCoreFields(out, version);
+  sanitizeAdFields(out);
+
   out.schemaVersion = SAVE_SCHEMA_VERSION;
   return out;
 }
@@ -148,6 +231,202 @@ export function migrateSave(data) {
  * GameState 需要的平台能力：存储必需，now 可选（缺省用 Date.now）。
  * @typedef {Pick<import('../platform/adapter.js').PlatformPort, 'loadStorage' | 'saveStorage'> & { now?: () => number }} StatePlatform
  */
+
+/** 非负有限数；其他情况取 fallback @param {any} v @param {number} fallback */
+function nonNegative(v, fallback = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+/**
+ * 清洗 M1 起就有的字段（各版本通用，原地修改）。
+ * 目标是一条坏数据不会让游戏崩溃或把货币算成 NaN，同时尽量保住玩家数据。
+ * - 货币、计数：非负有限数，否则 0（Infinity、负数、字符串都算坏）。
+ * - 生态缸：丢掉不是对象或鱼种 id 不认识的条目（注意：以后若重命名鱼种 id，需要在这里加映射，否则老存档里的这条鱼会被丢掉）；
+ *   体长不是有限数时取该鱼种最小体长，并夹在 [minCm, 成长上限]；缺 uid 时补一个；fedAt 取非负数。
+ * - 每日 / 每周委托：按委托池定义重建，去掉未知 id，只沿用进度（夹在 [0, target]）与是否已领取；奖励与目标一律以定义为准。
+ * - 帽子：去掉未知 id，保证有草帽；戴着的帽子没解锁就换回草帽。
+ * @param {any} out
+ * @param {number} version
+ */
+function sanitizeCoreFields(out, version) {
+  for (const key of ['shells', 'purrCoins', 'pendingPurr', 'totalCaught']) {
+    if (key in out) out[key] = nonNegative(out[key]);
+  }
+
+  if (Array.isArray(out.aquarium)) out.aquarium = sanitizeFishList(out.aquarium, 'restored', version);
+
+  // M3-08 收藏陈列柜：每条鱼按生态缸同样的规则清洗；只留巨型或金色个体；最多 maxSlots 条；
+  // 格数取整夹在 [0, maxSlots]，且不小于展出的鱼数（绝不丢鱼）
+  if ('showcase' in out || 'showcaseSlots' in out) {
+    const list = Array.isArray(out.showcase) ? sanitizeFishList(out.showcase, 'showcase', version) : [];
+    out.showcase = list.filter(isShowcaseEligible).slice(0, SHOWCASE.maxSlots);
+    const slots = Math.floor(nonNegative(out.showcaseSlots));
+    out.showcaseSlots = Math.max(out.showcase.length, Math.min(SHOWCASE.maxSlots, slots));
+  }
+
+  // 图鉴：认识的鱼种清洗次数（至少 1）、纪录体长（非负）和 M3-07 收藏星字段；
+  // 不认识的条目原样保留（以后若重命名鱼种 id 还能映射回来），它们不计入已发现数和收藏星。
+  if ('encyclopedia' in out) {
+    /** @type {Record<string, any>} */
+    const dex = {};
+    const raw = out.encyclopedia && typeof out.encyclopedia === 'object' ? out.encyclopedia : {};
+    for (const [id, entry] of Object.entries(raw)) {
+      if (!findSpecies(id) || !entry || typeof entry !== 'object') {
+        dex[id] = entry;
+        continue;
+      }
+      dex[id] = {
+        ...entry,
+        count: Math.max(1, Math.floor(nonNegative(entry.count))),
+        maxCm: nonNegative(entry.maxCm),
+        huge: entry.huge === true,
+        giant: entry.giant === true,
+        golden: Math.floor(nonNegative(entry.golden)),
+      };
+    }
+    out.encyclopedia = dex;
+  }
+  if ('collectionMilestones' in out) {
+    out.collectionMilestones = Math.min(COLLECTION_MILESTONES.length, Math.floor(nonNegative(out.collectionMilestones)));
+  }
+
+  // 委托：按委托池定义重建，去掉未知 id；只沿用进度（夹到 [0, target]）与是否已领取，奖励与目标以定义为准
+  if ('dailyQuests' in out) out.dailyQuests = sanitizeQuestList(out.dailyQuests);
+  if ('weeklyQuests' in out) out.weeklyQuests = sanitizeQuestList(out.weeklyQuests);
+
+
+  const hats = Array.isArray(out.unlockedHats)
+    ? out.unlockedHats.filter((id) => typeof id === 'string' && KITTY_HATS.some((h) => h.id === id))
+    : [];
+  if (!hats.includes('straw')) hats.unshift('straw');
+  out.unlockedHats = [...new Set(hats)];
+  if (!out.unlockedHats.includes(out.selectedHat)) out.selectedHat = 'straw';
+}
+
+/**
+ * 清洗一组鱼（生态缸 / 陈列柜）：丢掉不是对象或鱼种 id 不认识的条目；体长夹在 [minCm, 成长上限]；
+ * 缺 uid 时补一个（前缀 + 序号 + 鱼种 id）；fedAt、caughtAt 取非负数；golden 只在为 true 时保留。
+ * @param {any[]} list
+ * @param {string} uidPrefix
+ * @param {number} version
+ */
+function sanitizeFishList(list, uidPrefix, version) {
+  return list
+    .filter((f) => f && typeof f === 'object' && typeof f.speciesId === 'string' && findSpecies(f.speciesId))
+    .map((f, i) => {
+      const sp = /** @type {import('./catfishData.js').CatfishSpecies} */ (findSpecies(f.speciesId));
+      const cm = Number(f.cm);
+      const { golden, name, affection, petAt, affectionDate, affectionToday, ...rest } = f;
+      const value = version >= 9 ? Math.min(AQUARIUM_AFFECTION.max, Math.floor(nonNegative(affection))) : 0;
+      const cleanName = affectionLevel(value) >= AQUARIUM_AFFECTION.nameLevel ? sanitizeFishName(name) : '';
+      const date = version >= 9 && typeof affectionDate === 'string' && /^\d{4}-\d{1,2}-\d{1,2}$/.test(affectionDate)
+        ? affectionDate : '';
+      return {
+        ...rest,
+        // M3-07 金色个体只在为 true 时存这个字段
+        ...(golden === true ? { golden: true } : {}),
+        uid: typeof f.uid === 'string' && f.uid ? f.uid : `${uidPrefix}_${i}_${sp.id}`,
+        // M3-03 起缸里的鱼能长到 maxCm × 1.25
+        cm: Number.isFinite(cm) ? Math.min(getGrowthCapCm(sp), Math.max(sp.minCm, cm)) : sp.minCm,
+        caughtAt: nonNegative(f.caughtAt),
+        fedAt: nonNegative(f.fedAt),
+        affection: value,
+        petAt: version >= 9 ? nonNegative(petAt) : 0,
+        affectionDate: date,
+        affectionToday: date ? Math.min(value, AQUARIUM_AFFECTION.dailyMax, Math.floor(nonNegative(affectionToday))) : 0,
+        ...(cleanName ? { name: cleanName } : {}),
+      };
+    });
+}
+
+/**
+ * M3-08：能放进收藏陈列柜的鱼——巨型（体长达到 maxCm × 1.15）或金色个体。
+ * @param {{ speciesId: string, cm: number, golden?: boolean }} fish
+ */
+export function isShowcaseEligible(fish) {
+  const sp = findSpecies(fish.speciesId);
+  if (!sp) return false;
+  return fish.golden === true || fish.cm >= getGiantCm(sp);
+}
+
+/**
+ * 一条鱼不含加成的产出：鱼种基础产出 × 体型系数（0.85 ~ 1.2）× 金色系数（金色个体 2，否则 1）。
+ * @param {{ speciesId: string, cm: number, golden?: boolean, affection?: number }} fish
+ */
+function fishBasePurr(fish) {
+  const sp = getSpeciesById(fish.speciesId);
+  const sizeFactor = 0.85 + 0.35 * ((fish.cm - sp.minCm) / Math.max(1, sp.maxCm - sp.minCm));
+  // M3-07 金色个体产出翻倍
+  const goldenFactor = fish.golden === true ? GOLDEN_PURR_MULTIPLIER : 1;
+  const affectionFactor = 1 + (affectionLevel(fish.affection) - 1) * AQUARIUM_AFFECTION.purrPerLevel;
+  return { basePurr: sp.purrPerMin, sizeFactor, goldenFactor, affectionFactor,
+    raw: sp.purrPerMin * sizeFactor * goldenFactor * affectionFactor };
+}
+
+/** @param {AquariumFish} fish @param {AffectionSource} source @param {number} now */
+function applyAffectionGain(fish, source, now) {
+  const config = AQUARIUM_AFFECTION;
+  if (!Object.prototype.hasOwnProperty.call(config.gains, source)) return 0;
+  if (source === 'pet' && fish.petAt && now - fish.petAt < config.petCooldownMs) return 0;
+  const today = todayKey(now);
+  const earned = fish.affectionDate === today ? fish.affectionToday || 0 : 0;
+  const before = fish.affection || 0;
+  const added = Math.max(0, Math.min(config.gains[source], config.dailyMax - earned, config.max - before));
+  if (added === 0) return 0;
+  fish.affection = before + added;
+  fish.affectionDate = today;
+  fish.affectionToday = earned + added;
+  if (source === 'pet') fish.petAt = Math.max(1, now);
+  if (affectionLevel(fish.affection) >= config.nameLevel && !fish.name) fish.name = randomFishName();
+  return added;
+}
+
+/**
+ * 清洗变现相关字段：只保留已知奖励的非负整数次数、已知珍稀装扮的进度。
+ * @param {any} out
+ */
+function sanitizeAdFields(out) {
+  out.adDate = typeof out.adDate === 'string' ? out.adDate : '';
+  /** @type {Record<string, number>} */
+  const counts = {};
+  const rawCounts = out.adCounts && typeof out.adCounts === 'object' ? out.adCounts : {};
+  for (const kind of Object.keys(AD_REWARDS)) {
+    const n = Math.floor(Number(rawCounts[kind]) || 0);
+    if (n > 0) counts[kind] = n;
+  }
+  out.adCounts = counts;
+  /** @type {Record<string, number>} */
+  const progress = {};
+  const rawProg = out.adUnlockProgress && typeof out.adUnlockProgress === 'object' ? out.adUnlockProgress : {};
+  for (const item of premiumItems()) {
+    const n = Math.floor(Number(rawProg[item.key]) || 0);
+    if (n > 0) progress[item.key] = Math.min(n, item.premium.ads);
+  }
+  out.adUnlockProgress = progress;
+  out.questRerolls = Math.max(0, Math.floor(Number(out.questRerolls) || 0));
+}
+
+/**
+ * 所有珍稀装扮：key 形如 "skin:black_cat"
+ * @returns {Array<{ key: string, kind: 'skin' | 'hat' | 'scarf', id: string, premium: { ads: number, productId: string } }>}
+ */
+function premiumItems() {
+  /** @type {Array<{ key: string, kind: 'skin' | 'hat' | 'scarf', id: string, premium: { ads: number, productId: string } }>} */
+  const out = [];
+  const add = (/** @type {'skin' | 'hat' | 'scarf'} */ kind, /** @type {any[]} */ list) => {
+    for (const it of list) if (it.premium) out.push({ key: `${kind}:${it.id}`, kind, id: it.id, premium: it.premium });
+  };
+  add('skin', KITTY_SKINS);
+  add('hat', KITTY_HATS);
+  add('scarf', KITTY_SCARVES);
+  return out;
+}
+
+/** @param {string} id */
+function findSpecies(id) {
+  return CATFISH_SPECIES.find((sp) => sp.id === id) || null;
+}
 
 export class GameState {
   /** @param {StatePlatform} [platform] 不传时使用浏览器 / 小游戏的默认平台端口 */
@@ -160,13 +439,37 @@ export class GameState {
     this.rodLevel = 1;
     this.selectedHat = 'straw';
     this.unlockedHats = ['straw'];
-    /** @type {Array<{uid: string, speciesId: string, cm: number, caughtAt: number}>} */
+    /** @type {AquariumFish[]} */
     this.aquarium = [];
-    /** @type {Record<string, {count: number, maxCm: number}>} */
+    /** @type {Record<string, {count: number, maxCm: number, huge?: boolean, giant?: boolean, golden?: number}>} */
     this.encyclopedia = {};
+    /** M3-07 已发放的收藏里程碑个数（COLLECTION_MILESTONES 的前几个） */
+    this.collectionMilestones = 0;
+    /** M3-08 收藏陈列柜里的鱼（结构同 aquarium）和已扩建的格数 */
+    /** @type {AquariumFish[]} */
+    this.showcase = [];
+    this.showcaseSlots = 0;
     this.questDate = todayKey(this.now());
+    /** 下一次检查每日委托换日的时刻（本地零点），不存档 */
+    this.questRolloverAt = nextMidnight(this.now());
+    // M3-05 激励视频：当天各奖励已领次数、看广告解锁装扮的进度、当天已刷新委托次数
+    this.adDate = '';
+    /** @type {Record<string, number>} */
+    this.adCounts = {};
+    /** @type {Record<string, number>} */
+    this.adUnlockProgress = {};
+    this.questRerolls = 0;
+    /** 这次回来的离线收益是否已经看广告翻倍过（不存档） */
+    this.offlineDoubled = false;
+    // M3-04 每周委托（周一刷新）；内容在构造末尾、海域等字段初始化之后再抽
+    this.weeklyKey = weekKey(this.now());
+    /** @type {import('./quests.js').Quest[]} */
+    this.weeklyQuests = [];
     this.dailyQuests = createDailyQuests();
     this.lastActiveAt = this.now();
+    /** 最近一次 suspend() 的时刻；不在后台时为 null（不存档） */
+    /** @type {number | null} */
+    this.suspendedAt = null;
     this.totalCaught = 0;
     // M2-02 海域与鱼饵
     this.currentBiomeId = DEFAULT_BIOME_ID;
@@ -191,6 +494,8 @@ export class GameState {
     this.selectedScarf = DEFAULT_SCARF_ID;
     /** @type {string[]} */
     this.unlockedScarves = [DEFAULT_SCARF_ID];
+
+    this.weeklyQuests = generateWeeklyQuests(this.weeklyKey, this.questContext());
 
     this.load();
   }
@@ -225,34 +530,123 @@ export class GameState {
     this.unlockedSkins = data.unlockedSkins;
     this.selectedScarf = data.selectedScarf;
     this.unlockedScarves = data.unlockedScarves;
+    this.adDate = data.adDate;
+    this.adCounts = data.adCounts;
+    this.adUnlockProgress = data.adUnlockProgress;
+    this.questRerolls = data.questRerolls;
+    this.collectionMilestones = data.collectionMilestones || 0;
+    this.showcase = Array.isArray(data.showcase) ? data.showcase : [];
+    this.showcaseSlots = Number(data.showcaseSlots) || 0;
 
     const nowMs = this.now();
-    if (data.questDate === todayKey(nowMs) && Array.isArray(data.dailyQuests)) {
-      this.questDate = data.questDate;
-      this.dailyQuests = data.dailyQuests;
-    } else {
-      this.questDate = todayKey(nowMs);
-      this.dailyQuests = createDailyQuests();
-    }
+    this.questDate = data.questDate;
+    this.dailyQuests = Array.isArray(data.dailyQuests) ? data.dailyQuests : [];
+    this.weeklyKey = data.weeklyKey;
+    this.weeklyQuests = Array.isArray(data.weeklyQuests) ? data.weeklyQuests : [];
+    this.refreshDailyQuests(nowMs);
 
     // 投喂 Buff 最多比现在晚 30 分钟（防止手改存档或系统时钟回拨带来超长 Buff）
     this.feedBuffUntil = Math.min(data.feedBuffUntil, nowMs + FEED_BUFF.maxSeconds * 1000);
 
-    const last = Number(data.lastActiveAt) || nowMs;
-    const elapsedSec = Math.min(this.getOfflineCapSeconds(), Math.max(0, (nowMs - last) / 1000));
-    const ratePerSec = this.computePurrPerMinute(false) / 60;
-    if (elapsedSec > 15 && ratePerSec > 0) {
-      // 离线时段按 [last, last + elapsedSec] 计算；其中与投喂 Buff 重叠的部分按增产后的速率结算。
-      // 没有 Buff 时与 M3-01 之前的公式完全一致。
-      const buffSec = Math.min(elapsedSec, Math.max(0, (this.feedBuffUntil - last) / 1000));
-      const buffRatePerSec = this.computePurrPerMinute(true) / 60;
-      this.offlineEarned = Math.floor((elapsedSec - buffSec) * ratePerSec + buffSec * buffRatePerSec);
-      this.pendingPurr += this.offlineEarned;
-    }
+    this.settleOfflineEarnings(Number(data.lastActiveAt) || nowMs, nowMs);
     this.lastActiveAt = nowMs;
     this.syncAquariumQuest();
     // 老玩家的图鉴进度已达标时，读档即解锁对应海域
     this.refreshBiomeUnlocks();
+  }
+
+  /**
+   * 日期变了就从委托池换一批新的每日委托；跨周（周一）就换每周委托。列表为空时也会补上。
+   * @param {number} nowMs
+   * @returns {boolean} 是否刷新了
+   */
+  refreshDailyQuests(nowMs) {
+    this.questRolloverAt = nextMidnight(nowMs);
+    let changed = false;
+    const today = todayKey(nowMs);
+    if (this.questDate !== today || this.dailyQuests.length === 0) {
+      if (this.questDate !== today) this.questRerolls = 0;
+      this.questDate = today;
+      this.dailyQuests = generateDailyQuests(today, this.questContext());
+      changed = true;
+    }
+    const week = weekKey(nowMs);
+    if (this.weeklyKey !== week || this.weeklyQuests.length === 0) {
+      this.weeklyKey = week;
+      this.weeklyQuests = generateWeeklyQuests(week, this.questContext());
+      changed = true;
+    }
+    if (changed) this.syncAquariumQuest();
+    return changed;
+  }
+
+  /** 抽委托用的上下文：已解锁海域、已发现鱼种 @returns {import('./quests.js').QuestContext} */
+  questContext() {
+    return { unlockedBiomes: this.unlockedBiomes, discoveredIds: new Set(Object.keys(this.encyclopedia)) };
+  }
+
+  /** 全部委托（每日在前、每周在后） */
+  getAllQuests() {
+    return [...this.dailyQuests, ...this.weeklyQuests];
+  }
+
+  /**
+   * 按游戏事件推进每日与每周委托的进度
+   * @param {import('./quests.js').QuestEvent} ev
+   */
+  applyQuestEvent(ev) {
+    for (const q of this.getAllQuests()) {
+      const def = getQuestDef(q.id);
+      if (!def) continue;
+      const inc = questIncrement(def, ev, getSpeciesById);
+      if (inc > 0) q.progress = Math.min(q.target, q.progress + inc);
+    }
+  }
+
+
+  /**
+   * 结算 [sinceMs, nowMs] 这段不在前台的时间的生态缸收益：封顶 getOfflineCapSeconds()，
+   * 不足 15 秒不算；与投喂 Buff 重叠的部分按增产后的速率结算（没有 Buff 时与 M3-01 之前的公式一致）。
+   * 结果累加到 offlineEarned 与 pendingPurr。
+   * @param {number} sinceMs
+   * @param {number} nowMs
+   * @returns {number} 本次结算的咕噜币
+   */
+  settleOfflineEarnings(sinceMs, nowMs) {
+    const elapsedSec = Math.min(this.getOfflineCapSeconds(), Math.max(0, (nowMs - sinceMs) / 1000));
+    const ratePerSec = this.computePurrPerMinute(false) / 60;
+    if (!(elapsedSec > 15 && ratePerSec > 0)) return 0;
+    const buffSec = Math.min(elapsedSec, Math.max(0, (this.feedBuffUntil - sinceMs) / 1000));
+    const buffRatePerSec = this.computePurrPerMinute(true) / 60;
+    const earned = Math.floor((elapsedSec - buffSec) * ratePerSec + buffSec * buffRatePerSec);
+    this.offlineEarned += earned;
+    this.pendingPurr += earned;
+    this.offlineDoubled = false;
+    return earned;
+  }
+
+  /**
+   * 切到后台时调用：存档并记下离开时刻。之后由 resumeFromBackground() 结算这段时间。
+   */
+  suspend() {
+    this.save();
+    this.suspendedAt = this.lastActiveAt;
+  }
+
+  /**
+   * 回到前台时调用：结算后台期间的生态缸收益（规则同冷启动的离线收益），日期变了就刷新每日委托。
+   * 只有先调用过 suspend() 才会结算，避免把前台已经按帧累计过的时间再算一遍。
+   * @returns {number} 本次结算的咕噜币
+   */
+  resumeFromBackground() {
+    if (this.suspendedAt == null) return 0;
+    const since = this.suspendedAt;
+    this.suspendedAt = null;
+    const nowMs = this.now();
+    const earned = this.settleOfflineEarnings(since, nowMs);
+    this.refreshDailyQuests(nowMs);
+    this.save();
+    return earned;
   }
 
   save() {
@@ -269,6 +663,8 @@ export class GameState {
       encyclopedia: this.encyclopedia,
       questDate: this.questDate,
       dailyQuests: this.dailyQuests,
+      weeklyKey: this.weeklyKey,
+      weeklyQuests: this.weeklyQuests,
       lastActiveAt: this.lastActiveAt,
       totalCaught: this.totalCaught,
       currentBiomeId: this.currentBiomeId,
@@ -284,6 +680,13 @@ export class GameState {
       unlockedSkins: this.unlockedSkins,
       selectedScarf: this.selectedScarf,
       unlockedScarves: this.unlockedScarves,
+      adDate: this.adDate,
+      adCounts: this.adCounts,
+      adUnlockProgress: this.adUnlockProgress,
+      questRerolls: this.questRerolls,
+      collectionMilestones: this.collectionMilestones,
+      showcase: this.showcase,
+      showcaseSlots: this.showcaseSlots,
     });
   }
 
@@ -309,19 +712,148 @@ export class GameState {
    * @param {boolean} withFeedBuff 是否计入投喂增产
    */
   computePurrPerMinute(withFeedBuff) {
-    if (this.aquarium.length === 0) return 0;
-    let base = 0;
-    for (const fish of this.aquarium) {
-      const sp = getSpeciesById(fish.speciesId);
-      const sizeFactor = 0.85 + 0.35 * ((fish.cm - sp.minCm) / Math.max(1, sp.maxCm - sp.minCm));
-      base += sp.purrPerMin * sizeFactor;
-    }
-    const bonus =
-      this.getActiveBonds().reduce((sum, b) => sum + b.purrBonus, 0) +
-      (this.getEquippedDecor()?.purrBonus || 0) +
-      (withFeedBuff ? FEED_BUFF.purrBonus : 0);
-    return Math.round(base * (1 + bonus));
+    if (this.aquarium.length === 0 && this.showcase.length === 0) return 0;
+    const base =
+      this.aquarium.reduce((sum, fish) => sum + fishBasePurr(fish).raw, 0) +
+      this.showcase.reduce((sum, fish) => sum + fishBasePurr(fish).raw * SHOWCASE.purrShare, 0);
+    return Math.round(base * (1 + this.getPurrBonusBreakdown(withFeedBuff).total));
   }
+
+  /**
+   * 生态缸咕噜币加成的组成（所有鱼共用同一套加成）。
+   * @param {boolean} [withFeedBuff] 是否计入投喂；省略时按当前是否在 Buff 中
+   * @returns {{ bonds: number, decor: number, feed: number, total: number }}
+   */
+  getPurrBonusBreakdown(withFeedBuff = this.isFeedBuffActive()) {
+    const bonds = this.getActiveBonds().reduce((sum, b) => sum + b.purrBonus, 0);
+    const decor = this.getEquippedDecor()?.purrBonus || 0;
+    const feed = withFeedBuff ? FEED_BUFF.purrBonus : 0;
+    return { bonds, decor, feed, total: bonds + decor + feed };
+  }
+
+  /**
+   * 每条鱼的产出明细（按当前加成），顺序与 aquarium 相同。供生态缸详情页显示。
+   * - basePurr：鱼种基础产出（purrPerMin）
+   * - sizeFactor：体型系数 0.85~1.2，体长越接近该鱼种上限越高
+   * - goldenFactor：金色个体 2，否则 1（M3-07）
+   * - affectionFactor：个体亲密度倍率
+   * - perMinute：这条鱼计入全部加成后的每分钟产出（未取整）；生态缸和陈列柜（getShowcasePurrBreakdown）
+   *   所有鱼的 perMinute 之和取整就是 getPurrPerMinute()
+   * @returns {Array<{ uid: string, speciesId: string, cm: number, basePurr: number, sizeFactor: number, goldenFactor: number, affectionFactor: number, perMinute: number }>}
+   */
+  getAquariumPurrBreakdown() {
+    const mult = 1 + this.getPurrBonusBreakdown().total;
+    return this.aquarium.map((fish) => {
+      const { basePurr, sizeFactor, goldenFactor, affectionFactor, raw } = fishBasePurr(fish);
+      return { uid: fish.uid, speciesId: fish.speciesId, cm: fish.cm, basePurr, sizeFactor, goldenFactor, affectionFactor, perMinute: raw * mult };
+    });
+  }
+
+  // ---------- GPT-03 生态缸亲密度 ----------
+
+  /** @param {string} uid @param {AffectionSource} source @returns {number} 本次实际增加的亲密度 */
+  addAffection(uid, source) {
+    const fish = this.aquarium.find((item) => item.uid === uid);
+    if (!fish) return 0;
+    const added = applyAffectionGain(fish, source, this.now());
+    if (added > 0) this.save();
+    return added;
+  }
+
+  /** @param {string} uid @returns {number} 1~5；鱼不存在时为 0 */
+  getAffectionLevel(uid) {
+    const fish = this.aquarium.find((item) => item.uid === uid) || this.showcase.find((item) => item.uid === uid);
+    return fish ? affectionLevel(fish.affection) : 0;
+  }
+
+  /** @param {string} uid @param {string} name */
+  setFishName(uid, name) {
+    const fish = this.aquarium.find((item) => item.uid === uid) || this.showcase.find((item) => item.uid === uid);
+    const clean = sanitizeFishName(name);
+    if (!fish || !clean || affectionLevel(fish.affection) < AQUARIUM_AFFECTION.nameLevel) return false;
+    fish.name = clean;
+    this.save();
+    return true;
+  }
+
+  randomFishName(rng = Math.random) {
+    return randomFishName(rng);
+  }
+  // ---------- M3-08 收藏陈列柜 ----------
+
+  /**
+   * 陈列柜里每条鱼的产出明细：share 是计入比例（SHOWCASE.purrShare），其余同 getAquariumPurrBreakdown。
+   * @returns {Array<{ uid: string, speciesId: string, cm: number, basePurr: number, sizeFactor: number, goldenFactor: number, affectionFactor: number, share: number, perMinute: number }>}
+   */
+  getShowcasePurrBreakdown() {
+    const mult = 1 + this.getPurrBonusBreakdown().total;
+    return this.showcase.map((fish) => {
+      const { basePurr, sizeFactor, goldenFactor, affectionFactor, raw } = fishBasePurr(fish);
+      return {
+        uid: fish.uid,
+        speciesId: fish.speciesId,
+        cm: fish.cm,
+        basePurr,
+        sizeFactor,
+        goldenFactor,
+        affectionFactor,
+        share: SHOWCASE.purrShare,
+        perMinute: raw * SHOWCASE.purrShare * mult,
+      };
+    });
+  }
+
+  /** 下一格陈列柜的价格；已经扩满返回 null */
+  getNextShowcaseSlotCost() {
+    return getShowcaseSlotCost(this.showcaseSlots + 1);
+  }
+
+  /** 花咕噜币扩建一格陈列柜 */
+  buyShowcaseSlot() {
+    const cost = this.getNextShowcaseSlotCost();
+    if (cost === null || this.purrCoins < cost) return false;
+    this.purrCoins -= cost;
+    this.showcaseSlots += 1;
+    this.save();
+    return true;
+  }
+
+  /**
+   * 生态缸里这条鱼能不能放进陈列柜。
+   * @param {string} uid
+   * @returns {{ ok: boolean, reason?: 'not_found' | 'not_eligible' | 'full' }}
+   */
+  canShowcase(uid) {
+    const fish = this.aquarium.find((f) => f.uid === uid);
+    if (!fish) return { ok: false, reason: 'not_found' };
+    if (!isShowcaseEligible(fish)) return { ok: false, reason: 'not_eligible' };
+    if (this.showcase.length >= this.showcaseSlots) return { ok: false, reason: 'full' };
+    return { ok: true };
+  }
+
+  /** 把生态缸里的巨型 / 金色个体放进陈列柜 @param {string} uid */
+  moveToShowcase(uid) {
+    if (!this.canShowcase(uid).ok) return false;
+    const idx = this.aquarium.findIndex((f) => f.uid === uid);
+    const [fish] = this.aquarium.splice(idx, 1);
+    this.showcase.push(fish);
+    this.syncAquariumQuest();
+    this.save();
+    return true;
+  }
+
+  /** 把陈列柜里的鱼放回生态缸（生态缸要有空位） @param {string} uid */
+  returnFromShowcase(uid) {
+    const idx = this.showcase.findIndex((f) => f.uid === uid);
+    if (idx === -1 || this.aquarium.length >= this.getAquariumCapacity()) return false;
+    const [fish] = this.showcase.splice(idx, 1);
+    this.aquarium.push(fish);
+    this.syncAquariumQuest();
+    this.save();
+    return true;
+  }
+
+
 
   getRareChanceBonus() {
     const rodBonus = this.getCurrentRod().rareBonus;
@@ -335,6 +867,9 @@ export class GameState {
 
   /** @param {number} dtSeconds */
   tickPassivePurr(dtSeconds) {
+    // 一直开着玩到过零点时也换一批新委托（每帧只比较一次时间戳）
+    const nowMs = this.now();
+    if (nowMs >= this.questRolloverAt && this.refreshDailyQuests(nowMs)) this.save();
     const perMin = this.getPurrPerMinute();
     if (perMin <= 0) return;
     this.pendingPurr += (perMin / 60) * dtSeconds;
@@ -346,6 +881,7 @@ export class GameState {
     this.purrCoins += amount;
     this.pendingPurr -= amount;
     this.offlineEarned = 0;
+    this.offlineDoubled = false;
     this.save();
     return amount;
   }
@@ -354,22 +890,40 @@ export class GameState {
    * 登记一条刚钓起的猫猫鱼到图鉴和每日任务
    * @param {string} speciesId
    * @param {number} cm
+   * @param {{ golden?: boolean, biomeId?: string | null }} [opts] golden：是不是金色个体（由 FishingEngine 掷出来）；
+   *   这种鱼还没金色、且累计条数达到保底（GOLDEN_PITY）时也算金色，返回值里的 golden 以这里为准
    */
-  recordCatch(speciesId, cm) {
+  recordCatch(speciesId, cm, opts = {}) {
     const sp = getSpeciesById(speciesId);
     const prev = this.encyclopedia[speciesId];
     const isNew = !prev;
     const isRecord = !prev || cm > prev.maxCm;
+    const count = (prev?.count || 0) + 1;
+    // M3-07 金色保底：这种鱼还没金色时，第 N 条必定是金色
+    const pity = !(prev?.golden > 0) && count >= getGoldenPity(sp.rarity);
+    const golden = opts.golden === true || pity;
+    const sizeTier = getSizeTier(sp, cm);
+    const starsBefore = this.getCollectionStars();
     this.encyclopedia[speciesId] = {
-      count: (prev?.count || 0) + 1,
+      ...prev,
+      count,
       maxCm: Math.max(prev?.maxCm || 0, cm),
+      huge: Boolean(prev?.huge) || sizeTier.id === 'huge',
+      giant: Boolean(prev?.giant),
+      golden: (prev?.golden || 0) + (golden ? 1 : 0),
     };
+    const newMarks = this.diffMarks(speciesId, prev);
+    const milestones = this.grantCollectionMilestones();
     this.totalCaught += 1;
 
-    for (const q of this.dailyQuests) {
-      if (q.id === 'q_catch_3') q.progress = Math.min(q.target, q.progress + 1);
-      if (q.id === 'q_rare_1' && sp.rarity !== 'common') q.progress = Math.min(q.target, q.progress + 1);
-    }
+    this.applyQuestEvent({
+      type: 'catch',
+      speciesId,
+      cm,
+      isNew,
+      biomeId: opts.biomeId ?? this.currentBiomeId,
+      weatherId: this.getCurrentWeather().id,
+    });
 
     const shellValue = Math.round(
       sp.baseShells * (0.9 + 0.3 * ((cm - sp.minCm) / Math.max(1, sp.maxCm - sp.minCm))) * (1 + this.getShellBonus())
@@ -377,11 +931,90 @@ export class GameState {
     const newlyUnlockedBiomes = this.refreshBiomeUnlocks();
     this.save();
     const foodValue = getReleaseFoodReward(sp.rarity);
-    return { isNew, isRecord, shellValue, foodValue, newlyUnlockedBiomes };
+    return {
+      isNew,
+      isRecord,
+      shellValue,
+      foodValue,
+      newlyUnlockedBiomes,
+      golden,
+      sizeTier: sizeTier.id,
+      newMarks,
+      starsGained: this.getCollectionStars() - starsBefore,
+      milestones,
+    };
   }
 
-  /** @param {string} speciesId @param {number} cm */
-  addToAquarium(speciesId, cm) {
+  // ---------- M3-07 长线收集 ----------
+
+  /**
+   * 某种鱼已经点亮的收藏星（COLLECTION_MARKS 的 id）。
+   * @param {string} speciesId
+   * @returns {string[]}
+   */
+  getSpeciesMarks(speciesId) {
+    const e = this.encyclopedia[speciesId];
+    if (!e || !findSpecies(speciesId)) return [];
+    /** @type {Record<string, boolean>} */
+    const lit = { caught: true, huge: Boolean(e.huge), giant: Boolean(e.giant), golden: (e.golden || 0) > 0 };
+    return COLLECTION_MARKS.filter((m) => lit[m.id]).map((m) => m.id);
+  }
+
+  /** 全部收藏星数（最多 鱼种数 × 4） */
+  getCollectionStars() {
+    let n = 0;
+    for (const id of Object.keys(this.encyclopedia)) n += this.getSpeciesMarks(id).length;
+    return n;
+  }
+
+  /**
+   * 收集进度：星数、总星数、各类已点亮的鱼种数、下一个里程碑。
+   */
+  getCollectionProgress() {
+    const total = CATFISH_SPECIES.length * COLLECTION_MARKS.length;
+    /** @type {Record<string, number>} */
+    const byMark = Object.fromEntries(COLLECTION_MARKS.map((m) => [m.id, 0]));
+    for (const id of Object.keys(this.encyclopedia)) for (const m of this.getSpeciesMarks(id)) byMark[m] += 1;
+    return {
+      stars: this.getCollectionStars(),
+      total,
+      byMark,
+      next: COLLECTION_MILESTONES[this.collectionMilestones] || null,
+    };
+  }
+
+  /**
+   * 和更新前的图鉴条目比，这种鱼新点亮了哪些星。
+   * @param {string} speciesId
+   * @param {any} prev
+   */
+  diffMarks(speciesId, prev) {
+    const before = new Set(
+      prev ? ['caught', prev.huge && 'huge', prev.giant && 'giant', (prev.golden || 0) > 0 && 'golden'].filter(Boolean) : []
+    );
+    return this.getSpeciesMarks(speciesId).filter((m) => !before.has(m));
+  }
+
+  /**
+   * 星数达到的里程碑按顺序发奖励（咕噜币直接到账、鱼粮），每个只发一次。
+   * @returns {Array<{ stars: number, rewardPurr: number, rewardFood: number }>} 这次发了的里程碑
+   */
+  grantCollectionMilestones() {
+    const stars = this.getCollectionStars();
+    const granted = [];
+    while (this.collectionMilestones < COLLECTION_MILESTONES.length) {
+      const m = COLLECTION_MILESTONES[this.collectionMilestones];
+      if (stars < m.stars) break;
+      this.purrCoins += m.rewardPurr;
+      this.fishFood += m.rewardFood;
+      this.collectionMilestones += 1;
+      granted.push(m);
+    }
+    return granted;
+  }
+
+  /** @param {string} speciesId @param {number} cm @param {{ golden?: boolean }} [opts] */
+  addToAquarium(speciesId, cm, opts = {}) {
     if (this.aquarium.length >= this.getAquariumCapacity()) return false;
     const nowMs = this.now();
     this.aquarium.push({
@@ -389,6 +1022,12 @@ export class GameState {
       speciesId,
       cm,
       caughtAt: nowMs,
+      fedAt: 0,
+      affection: 0,
+      petAt: 0,
+      affectionDate: '',
+      affectionToday: 0,
+      ...(opts.golden === true ? { golden: true } : {}),
     });
     this.syncAquariumQuest();
     this.save();
@@ -407,6 +1046,7 @@ export class GameState {
     const shells = Math.round(sp.baseShells * (1 + this.getShellBonus()));
     this.shells += shells;
     this.fishFood += getReleaseFoodReward(sp.rarity);
+    this.applyQuestEvent({ type: 'release' });
     this.syncAquariumQuest();
     this.save();
     return shells;
@@ -419,8 +1059,9 @@ export class GameState {
   }
 
   syncAquariumQuest() {
-    const q = this.dailyQuests.find((item) => item.id === 'q_aquarium_2');
-    if (q) q.progress = Math.min(q.target, this.aquarium.length);
+    for (const q of this.getAllQuests()) {
+      if (q.kind === 'aquarium_count') q.progress = Math.min(q.target, this.aquarium.length);
+    }
   }
 
   upgradeRod() {
@@ -443,6 +1084,7 @@ export class GameState {
       this.save();
       return true;
     }
+    if (/** @type {any} */ (hat).premium) return false; // 珍稀帽子只能看广告解锁或以后充值
     if (this.purrCoins < hat.costPurr) return false;
     this.purrCoins -= hat.costPurr;
     this.unlockedHats.push(hatId);
@@ -453,7 +1095,7 @@ export class GameState {
 
   /** @param {string} questId */
   claimQuest(questId) {
-    const q = this.dailyQuests.find((item) => item.id === questId);
+    const q = this.getAllQuests().find((item) => item.id === questId);
     if (!q || q.claimed || q.progress < q.target) return false;
     q.claimed = true;
     this.shells += q.rewardShells;
@@ -462,8 +1104,9 @@ export class GameState {
     return true;
   }
 
+  /** 图鉴里已发现的种数；只数认识的鱼种，存档里多出来的未知 key 不算（也不删） */
   getDiscoveredCount() {
-    return Object.keys(this.encyclopedia).length;
+    return Object.keys(this.encyclopedia).filter((id) => findSpecies(id)).length;
   }
 
   getTotalSpeciesCount() {
@@ -496,7 +1139,7 @@ export class GameState {
     const added = [];
     for (const biome of BIOMES) {
       if (!biome.unlock || this.isBiomeUnlocked(biome.id)) continue;
-      if (discovered >= biome.unlock.discovered) {
+      if (discovered >= biome.unlock.discovered && getSpeciesForBiome(biome.id).length > 0) {
         this.unlockedBiomes.push(biome.id);
         added.push(biome.id);
       }
@@ -512,6 +1155,7 @@ export class GameState {
     const biome = getBiomeById(biomeId);
     if (!biome || !biome.unlock || this.isBiomeUnlocked(biomeId)) return false;
     if (this.shells < biome.unlock.costShells) return false;
+    if (getSpeciesForBiome(biomeId).length === 0) return false;
     this.shells -= biome.unlock.costShells;
     this.unlockedBiomes.push(biomeId);
     this.save();
@@ -653,9 +1297,11 @@ export class GameState {
    * @param {string} id
    */
   buyOrEquipCosmetic(catalog, ownedKey, selectedKey, id) {
-    const item = catalog.find((c) => c.id === id);
+    const item = /** @type {any} */ (catalog.find((c) => c.id === id));
     if (!item) return false;
     if (!this[ownedKey].includes(id)) {
+      // 珍稀装扮不能用咕噜币买，只能看广告解锁或以后充值
+      if (item.premium) return false;
       if (this.purrCoins < item.costPurr) return false;
       this.purrCoins -= item.costPurr;
       this[ownedKey].push(id);
@@ -725,6 +1371,7 @@ export class GameState {
     result.released = true;
     this.shells += shells;
     this.fishFood += food;
+    this.applyQuestEvent({ type: 'release' });
     this.save();
     return { shells, food };
   }
@@ -767,6 +1414,273 @@ export class GameState {
     const start = Math.max(nowMs, this.feedBuffUntil);
     this.feedBuffUntil = Math.min(start + FEED_BUFF.durationSeconds * 1000, nowMs + FEED_BUFF.maxSeconds * 1000);
     this.fishFood -= 1;
+    this.applyQuestEvent({ type: 'feed_tank' });
+    this.save();
+    return true;
+  }
+
+  // ---------- M3-03 喵鱼成长 ----------
+
+  /**
+   * 生态缸里某条鱼的成长状态。
+   * @param {string} uid
+   * @returns {null | { cm: number, capCm: number, maxCm: number, minCm: number, progress: number, isGiant: boolean, cooldownSeconds: number, atCap: boolean }}
+   *   progress：从鱼种最小体长到成长上限走了多少（0~1）；isGiant：体长达到 maxCm × 1.15（巨型个体）
+   */
+  getFishGrowthInfo(uid) {
+    const fish = this.aquarium.find((f) => f.uid === uid);
+    if (!fish) return null;
+    const sp = getSpeciesById(fish.speciesId);
+    const capCm = getGrowthCapCm(sp);
+    const elapsed = (this.now() - (Number(fish.fedAt) || 0)) / 1000;
+    return {
+      cm: fish.cm,
+      capCm,
+      maxCm: sp.maxCm,
+      minCm: sp.minCm,
+      progress: Math.min(1, Math.max(0, (fish.cm - sp.minCm) / Math.max(0.1, capCm - sp.minCm))),
+      isGiant: fish.cm >= getGiantCm(sp),
+      cooldownSeconds: fish.fedAt ? Math.max(0, FISH_GROWTH.cooldownSeconds - elapsed) : 0,
+      atCap: capCm - fish.cm < 0.05,
+    };
+  }
+
+  /**
+   * 能否单独喂这条鱼。
+   * @param {string} uid
+   * @returns {{ ok: boolean, reason: 'ok' | 'missing' | 'max_size' | 'cooldown' | 'no_food', cooldownSeconds: number }}
+   */
+  canFeedFish(uid) {
+    const info = this.getFishGrowthInfo(uid);
+    if (!info) return { ok: false, reason: 'missing', cooldownSeconds: 0 };
+    if (info.atCap) return { ok: false, reason: 'max_size', cooldownSeconds: 0 };
+    if (info.cooldownSeconds > 0) return { ok: false, reason: 'cooldown', cooldownSeconds: info.cooldownSeconds };
+    if (this.fishFood < FISH_GROWTH.foodCost) return { ok: false, reason: 'no_food', cooldownSeconds: 0 };
+    return { ok: true, reason: 'ok', cooldownSeconds: 0 };
+  }
+
+  /**
+   * 单独喂一条鱼 1 份猫猫鱼粮，让它长大。长过图鉴纪录时刷新纪录。
+   * @param {string} uid
+   * @returns {null | { grownCm: number, cm: number, isRecord: boolean, isGiant: boolean }} 不能喂时返回 null
+   */
+  feedFish(uid) {
+    if (!this.canFeedFish(uid).ok) return null;
+    const fish = /** @type {AquariumFish} */ (
+      this.aquarium.find((f) => f.uid === uid)
+    );
+    const sp = getSpeciesById(fish.speciesId);
+    const capCm = getGrowthCapCm(sp);
+    const gap = capCm - fish.cm;
+    const step = Math.min(gap, Math.max(FISH_GROWTH.minStepCm, gap * FISH_GROWTH.stepRatio));
+    const before = fish.cm;
+    fish.cm = Math.min(capCm, Math.round((fish.cm + step) * 10) / 10);
+    const giantCm = getGiantCm(sp);
+    this.applyQuestEvent({ type: 'feed_fish', becameGiant: before < giantCm && fish.cm >= giantCm });
+    fish.fedAt = this.now();
+    this.fishFood -= FISH_GROWTH.foodCost;
+    applyAffectionGain(fish, 'grow', fish.fedAt);
+
+    const rec = this.encyclopedia[fish.speciesId];
+    const isRecord = Boolean(rec) && fish.cm > (Number(rec.maxCm) || 0);
+    if (isRecord) rec.maxCm = fish.cm;
+    // M3-07 养出巨型点亮“巨型”收藏星。“特大”只认钓起时的体长，喂大不算。
+    let newMarks = /** @type {string[]} */ ([]);
+    let milestones = /** @type {Array<{ stars: number, rewardPurr: number, rewardFood: number }>} */ ([]);
+    if (rec) {
+      const prev = { ...rec };
+      if (fish.cm >= giantCm) rec.giant = true;
+      newMarks = this.diffMarks(fish.speciesId, prev);
+      milestones = this.grantCollectionMilestones();
+    }
+    this.save();
+    return {
+      grownCm: Math.round((fish.cm - before) * 10) / 10,
+      cm: fish.cm,
+      isRecord,
+      isGiant: fish.cm >= giantCm,
+      newMarks,
+      milestones,
+    };
+  }
+
+  // ---------- M3-05 激励视频与预留充值 ----------
+
+  /** 本地零点后把当天的广告次数清零 */
+  ensureAdDay() {
+    const today = todayKey(this.now());
+    if (this.adDate !== today) {
+      this.adDate = today;
+      this.adCounts = {};
+    }
+  }
+
+  /**
+   * 某种激励视频奖励今天领了几次、上限多少
+   * @param {keyof typeof AD_REWARDS} kind
+   */
+  getAdRewardUsage(kind) {
+    this.ensureAdDay();
+    const cfg = AD_REWARDS[kind];
+    return { used: this.adCounts[kind] || 0, cap: cfg ? cfg.dailyCap : 0 };
+  }
+
+  /**
+   * 现在能不能为这个奖励去看广告（看之前先问，避免看完了却发不了）。
+   * @param {keyof typeof AD_REWARDS} kind
+   * @param {any} [arg] skip_digest 传鱼的 uid；reroll_quest 传委托 id；unlock_item 传 { kind, id }
+   * @returns {{ ok: boolean, reason: 'ok' | 'unknown' | 'cap' | 'not_applicable' }}
+   */
+  canUseAdReward(kind, arg) {
+    if (!AD_REWARDS[kind]) return { ok: false, reason: 'unknown' };
+    const { used, cap } = this.getAdRewardUsage(kind);
+    if (used >= cap) return { ok: false, reason: 'cap' };
+    let applicable = true;
+    switch (kind) {
+      case 'double_offline':
+        applicable = this.offlineEarned > 0 && !this.offlineDoubled;
+        break;
+      case 'skip_digest':
+        applicable = this.canFeedFish(arg).reason === 'cooldown';
+        break;
+      case 'fill_feed_buff':
+        applicable = this.aquarium.length > 0 && this.getFeedBuffRemainingSeconds() < FEED_BUFF.maxSeconds - 1;
+        break;
+      case 'reroll_quest': {
+        const q = this.dailyQuests.find((x) => x.id === arg);
+        applicable = Boolean(q) && !q.claimed && q.progress < q.target;
+        break;
+      }
+      case 'unlock_item': {
+        const item = premiumItems().find((it) => it.kind === arg?.kind && it.id === arg?.id);
+        applicable = Boolean(item) && !this.ownsCosmetic(arg.kind, arg.id);
+        break;
+      }
+      default:
+        break; // free_bait、rescue_fish 只受次数限制（rescue_fish 能否救由引擎判断）
+    }
+    return applicable ? { ok: true, reason: 'ok' } : { ok: false, reason: 'not_applicable' };
+  }
+
+  /**
+   * 广告看完之后调用：记 1 次并发奖励。不满足条件时返回 null、不记次数。
+   * rescue_fish 只记次数并返回 { resumeProgress }，真正把鱼救回来由 FishingEngine.rescueEscaped() 做。
+   * @param {keyof typeof AD_REWARDS} kind
+   * @param {any} [arg]
+   * @returns {null | Record<string, any>}
+   */
+  applyAdReward(kind, arg) {
+    if (!this.canUseAdReward(kind, arg).ok) return null;
+    const cfg = /** @type {any} */ (AD_REWARDS[kind]);
+    /** @type {Record<string, any>} */
+    let result = {};
+    switch (kind) {
+      case 'double_offline': {
+        // 这批离线收益变成 multiplier 倍：额外发 (multiplier - 1) 份
+        const bonus = this.offlineEarned * (Math.max(1, Number(AD_REWARDS.double_offline.multiplier) || 2) - 1);
+        this.pendingPurr += bonus;
+        this.offlineEarned += bonus;
+        this.offlineDoubled = true;
+        result = { bonusPurr: bonus };
+        break;
+      }
+      case 'skip_digest': {
+        const fish = this.aquarium.find((f) => f.uid === arg);
+        if (fish) fish.fedAt = 0;
+        result = { uid: arg };
+        break;
+      }
+      case 'fill_feed_buff':
+        this.feedBuffUntil = this.now() + FEED_BUFF.maxSeconds * 1000;
+        result = { seconds: FEED_BUFF.maxSeconds };
+        break;
+      case 'rescue_fish':
+        result = { resumeProgress: cfg.resumeProgress };
+        break;
+      case 'free_bait':
+        this.baitInventory[cfg.baitId] = this.getBaitCount(cfg.baitId) + cfg.amount;
+        result = { baitId: cfg.baitId, amount: cfg.amount };
+        break;
+      case 'reroll_quest': {
+        const idx = this.dailyQuests.findIndex((q) => q.id === arg);
+        const next = drawReplacementQuest(this.dailyQuests, arg, this.questContext(), `${this.questDate}:${this.questRerolls}`);
+        if (idx < 0 || !next) return null;
+        this.dailyQuests[idx] = next;
+        this.questRerolls += 1;
+        this.syncAquariumQuest();
+        result = { questId: next.id };
+        break;
+      }
+      case 'unlock_item': {
+        const item = /** @type {{ key: string, kind: 'skin' | 'hat' | 'scarf', id: string, premium: { ads: number } }} */ (
+          premiumItems().find((it) => it.kind === arg.kind && it.id === arg.id)
+        );
+        const n = (this.adUnlockProgress[item.key] || 0) + 1;
+        this.adUnlockProgress[item.key] = Math.min(n, item.premium.ads);
+        const unlocked = n >= item.premium.ads;
+        if (unlocked) this.grantCosmetic(item.kind, item.id, true);
+        result = { progress: Math.min(n, item.premium.ads), need: item.premium.ads, unlocked };
+        break;
+      }
+      default:
+        return null;
+    }
+    this.adCounts[kind] = (this.adCounts[kind] || 0) + 1;
+    this.save();
+    return result;
+  }
+
+  /**
+   * 珍稀装扮的看广告进度
+   * @param {'skin' | 'hat' | 'scarf'} kind @param {string} id
+   * @returns {null | { progress: number, need: number, owned: boolean, productId: string }}
+   */
+  getPremiumProgress(kind, id) {
+    const item = premiumItems().find((it) => it.kind === kind && it.id === id);
+    if (!item) return null;
+    return {
+      progress: this.adUnlockProgress[item.key] || 0,
+      need: item.premium.ads,
+      owned: this.ownsCosmetic(kind, id),
+      productId: item.premium.productId,
+    };
+  }
+
+  /** @param {'skin' | 'hat' | 'scarf'} kind @param {string} id */
+  ownsCosmetic(kind, id) {
+    const list = kind === 'skin' ? this.unlockedSkins : kind === 'hat' ? this.unlockedHats : this.unlockedScarves;
+    return list.includes(id);
+  }
+
+  /**
+   * 直接获得一件装扮（看广告解锁完成、或充值发货）；equip 为 true 时顺便换上。
+   * @param {'skin' | 'hat' | 'scarf'} kind @param {string} id @param {boolean} [equip]
+   */
+  grantCosmetic(kind, id, equip = false) {
+    const list = kind === 'skin' ? this.unlockedSkins : kind === 'hat' ? this.unlockedHats : this.unlockedScarves;
+    if (!list.includes(id)) list.push(id);
+    if (equip) {
+      if (kind === 'skin') this.selectedSkin = id;
+      else if (kind === 'hat') this.selectedHat = id;
+      else this.selectedScarf = id;
+    }
+  }
+
+  /**
+   * 充值发货（预留）。只应在平台支付成功且服务端校验通过后调用；目前 PAYMENT_ENABLED 为 false，界面不会走到这里。
+   * @param {string} productId
+   * @returns {boolean} 商品存在并已发货
+   */
+  grantPurchase(productId) {
+    const product = PAID_PRODUCTS.find((p) => p.productId === productId);
+    if (!product) return false;
+    const g = product.grants;
+    this.shells += g.shells || 0;
+    this.purrCoins += g.purrCoins || 0;
+    this.fishFood += g.fishFood || 0;
+    for (const id of g.skins || []) this.grantCosmetic('skin', id);
+    for (const id of g.hats || []) this.grantCosmetic('hat', id);
+    for (const id of g.scarves || []) this.grantCosmetic('scarf', id);
     this.save();
     return true;
   }

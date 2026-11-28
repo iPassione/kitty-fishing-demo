@@ -56,10 +56,32 @@ export const THEME = Object.freeze({
   textYOffset: 0.5,
 });
 
-/** 稀有度星级数量（与 core/catfishData.js RARITY_META 对应，用矢量五角星绘制） */
+/** 稀有度星级数量（与 core/catfishData.js RARITY_META 对应，用矢量五角星绘制；提前兼容 GPT-04 的 mythic） */
 export const RARITY_STARS = Object.freeze({
   common: 1,
   rare: 2,
   epic: 3,
   legendary: 4,
+  mythic: 5,
+});
+
+/** GPT-04 合并前的神话稀有度兜底元信息 */
+export const RARITY_FALLBACK_META = Object.freeze({
+  mythic: { label: '神话', color: '#d84b8f', bg: '#fdebf5' },
+});
+
+/**
+ * GEM-01 稀有度视觉分级规范（对齐 docs/design/SPECIES_V2.md 最后一节）：
+ * - common：无特殊边框
+ * - rare：蓝色细边框
+ * - epic：紫色边框 + 缓慢光斑
+ * - legendary：金色边框 + 环绕光晕 + 钓起慢动作
+ * - mythic：流光专属边框 + 粒子 + 钓起全屏演出
+ */
+export const RARITY_VISUALS = Object.freeze({
+  common: { borderColor: null, lineWidth: 2, effect: 'none', glow: null },
+  rare: { borderColor: '#4b86b4', lineWidth: 2.2, effect: 'border', glow: 'rgba(75, 134, 180, 0.16)' },
+  epic: { borderColor: '#9b6bb3', lineWidth: 2.5, effect: 'spots', glow: 'rgba(176, 120, 212, 0.24)' },
+  legendary: { borderColor: '#e09a24', lineWidth: 2.8, effect: 'halo', glow: 'rgba(255, 209, 102, 0.34)' },
+  mythic: { borderColor: '#d84b8f', lineWidth: 3.2, effect: 'mythic', glow: 'rgba(226, 98, 172, 0.38)' },
 });

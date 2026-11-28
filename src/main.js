@@ -7,6 +7,7 @@
 import { createApp } from './app/createApp.js';
 import { defaultPlatform, isSfxEnabled, playSfx, setSfxEnabled } from './platform/adapter.js';
 import { CozyBgmPlayer } from './platform/bgmPlayer.js';
+import { createDevAdPort } from './platform/adPort.js';
 
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('game-canvas'));
 const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
@@ -27,6 +28,8 @@ const webPlatform = {
   saveStorage: defaultPlatform.saveStorage,
   vibrateShort: defaultPlatform.vibrateShort,
   now: defaultPlatform.now,
+  // M3-05：网页原型没有真实广告，用开发模拟广告（约 0.6 秒后当作看完）来调试激励视频流程；充值保持关闭
+  ads: createDevAdPort(),
   createImage: () => new Image(),
   getSystemInfo: () => {
     const size = readCanvasSize();

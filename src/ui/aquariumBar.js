@@ -3,10 +3,12 @@
  * 生态缸底部信息栏（折叠态 44px + 向上展开态最大 185px 可滚动列表）
  * 对齐 docs/UI_SPEC.md 7.5 节。
  */
-import { getSpeciesById } from '../core/catfishData.js';
+import { AQUARIUM_AFFECTION, SHOWCASE, getSpeciesById } from '../core/catfishData.js';
+import { affectionLevel } from '../core/aquariumLife.js';
 import { THEME, font } from './theme.js';
 import {
   drawDashedLine,
+  fmtNum,
   drawStickerRect,
   expandHitRect,
   fitText,
@@ -20,7 +22,20 @@ import { drawUiIcon } from './icons.js';
 import { drawBadge, drawButton } from './widgets.js';
 
 const HEAD_H = 44;
-const ROW_H = 34;
+const ROW_H = 58;
+const SHOWCASE_ROW_H = 48;
+const BONUS_LINE_H = 20;
+
+/** 0.35 → "+35%" @param {number} v */
+function pctText(v) {
+  return `+${Math.round(v * 100)}%`;
+}
+
+/** 7.25 → "7.3"、6 → "6" @param {number} v */
+function oneDecimal(v) {
+  const r = Math.round(v * 10) / 10;
+  return Number.isInteger(r) ? String(r) : r.toFixed(1);
+}
 
 /**
  * 绘制生态缸底栏
@@ -32,16 +47,38 @@ const ROW_H = 34;
  *   scrollView: import('./scrollView.js').ScrollView,
  *   pressedId: string | null,
  *   paint?: boolean,
+ *   adsAvailable?: boolean,
+ *   keyboardAvailable?: boolean,
  *   actions: {
  *     onToggleExpand: () => void,
  *     onReleaseFish: (uid: string) => void,
+ *     onFeedFish?: (uid: string) => void,
+ *     onRandomNameFish?: (uid: string) => void,
+ *     onCustomNameFish?: (uid: string) => void,
+ *     onAdOffer?: (kind: string, arg?: any) => void,
  *     onFeedAquarium?: () => void,
  *     onUpgradeAquarium?: () => void,
+ *     onShowcaseFish?: (uid: string) => void,
+ *     onReturnShowcaseFish?: (uid: string) => void,
+ *     onBuyShowcaseSlot?: () => void,
  *   }
  * }} opts
  */
 export function drawAquariumBar(ctx, opts) {
-  const { state, layout, expanded, scrollView, pressedId, paint = true, actions } = opts;
+  const {
+    state,
+    layout,
+    expanded,
+    scrollView,
+    pressedId,
+    paint = true,
+    actions,
+    adsAvailable = false,
+    keyboardAvailable = true,
+  } = opts;
+  // M3-05：广告可用且奖励今天还有次数时，置灰的按钮换成“看广告”入口
+  const adOk = (/** @type {any} */ kind, /** @type {any} */ arg) =>
+    adsAvailable && typeof state.canUseAdReward === 'function' && state.canUseAdReward(kind, arg).ok;
 
   const barX = layout.innerX;
   const barW = layout.innerW;
@@ -114,10 +151,31 @@ export function drawAquariumBar(ctx, opts) {
           ? '饱腹增产还剩很久，等快结束再投喂更划算'
           : '鱼粮不足，去工坊买一包猫猫鱼粮吧';
 
-  const listTopOffset = actionBlockH + tagBlockH + 10;
   const fishCount = state.aquarium.length;
+  // 每条鱼的产出明细与共用加成（M3：生态缸详情页标注每条鱼的产出）
+  const breakdown = typeof state.getAquariumPurrBreakdown === 'function' ? state.getAquariumPurrBreakdown() : [];
+  const bonus = typeof state.getPurrBonusBreakdown === 'function' ? state.getPurrBonusBreakdown() : null;
+  const bonusParts = bonus
+    ? [
+        bonus.bonds > 0 ? `羁绊 ${pctText(bonus.bonds)}` : '',
+        bonus.decor > 0 ? `摆件 ${pctText(bonus.decor)}` : '',
+        bonus.feed > 0 ? `投喂 ${pctText(bonus.feed)}` : '',
+      ].filter(Boolean)
+    : [];
+  const bonusText =
+    bonus && bonus.total > 0 ? `产出加成 ${pctText(bonus.total)}（${bonusParts.join(' · ')}）` : '当前没有产出加成';
+  const bonusLineH = expanded && fishCount > 0 && bonus ? BONUS_LINE_H : 0;
+  const listTopOffset = actionBlockH + tagBlockH + 10 + bonusLineH;
   const listH = fishCount > 0 ? fishCount * ROW_H : 32;
-  const totalContentH = expanded ? 8 + listTopOffset + listH + 6 : 0;
+  // M3-08 收藏陈列柜：标题行 + 展出的鱼 + 扩建按钮行（扩满后没有）
+  const showcase = Array.isArray(state.showcase) ? state.showcase : [];
+  const showcaseSlots = Number(state.showcaseSlots) || 0;
+  const nextSlotCost = typeof state.getNextShowcaseSlotCost === 'function' ? state.getNextShowcaseSlotCost() : null;
+  const showcaseRows = typeof state.getShowcasePurrBreakdown === 'function' ? state.getShowcasePurrBreakdown() : [];
+  const SHOWCASE_HEAD_H = 30;
+  const SHOWCASE_BUY_H = 40;
+  const showcaseH = SHOWCASE_HEAD_H + showcase.length * SHOWCASE_ROW_H + (nextSlotCost !== null ? SHOWCASE_BUY_H : 0);
+  const totalContentH = expanded ? 8 + listTopOffset + listH + 6 + showcaseH : 0;
   const bodyH = expanded ? Math.min(maxBodyH, totalContentH) : 0;
   const barH = HEAD_H + bodyH;
   const barY = barBottom - barH;
@@ -233,18 +291,22 @@ export function drawAquariumBar(ctx, opts) {
       h: ACTION_H,
     };
 
+    // 不能投喂（没鱼粮、增产快满）时，可以看广告直接加满到 30 分钟
+    const fillByAd = !feedStatus.ok && adOk('fill_feed_buff');
     if (paint) {
       drawButton(
         ctx,
         feedRect,
-        [
-          { type: 'text', text: `投喂 ×${state.fishFood}` },
-          { type: 'icon', id: 'icon_fish_food', size: 13 },
-        ],
+        fillByAd
+          ? '▶ 看广告加满增产'
+          : [
+              { type: 'text', text: `投喂 ×${state.fishFood}` },
+              { type: 'icon', id: 'icon_fish_food', size: 13 },
+            ],
         {
           variant: 'orange',
-          pressed: pressedId === 'aq:feed',
-          disabled: !feedStatus.ok,
+          pressed: pressedId === (fillByAd ? 'aq:ad:fill_feed_buff' : 'aq:feed'),
+          disabled: !feedStatus.ok && !fillByAd,
           radius: 10,
           fontSize: 11,
           shadowOffset: 1.5,
@@ -256,12 +318,12 @@ export function drawAquariumBar(ctx, opts) {
         upgradeRect,
         nextUpgrade
           ? [
-              { type: 'text', text: `扩容 ${nextUpgrade.costShells}` },
+              { type: 'text', text: `扩容 ${fmtNum(nextUpgrade.costShells)}` },
               { type: 'icon', id: 'icon_shell', size: 12 },
-              { type: 'text', text: `${nextUpgrade.costPurr}` },
+              { type: 'text', text: `${fmtNum(nextUpgrade.costPurr)}` },
               { type: 'icon', id: 'icon_purr', size: 12 },
             ]
-          : '已满 8 格',
+          : `已满 ${capacity} 格`,
         {
           variant: 'green',
           pressed: pressedId === 'aq:upgrade',
@@ -291,6 +353,13 @@ export function drawAquariumBar(ctx, opts) {
         rect: feedHit,
         visualRect: feedRect,
         onClick: () => actions.onFeedAquarium?.(),
+      });
+    } else if (feedHit && fillByAd) {
+      hitTargets.push({
+        id: 'aq:ad:fill_feed_buff',
+        rect: feedHit,
+        visualRect: feedRect,
+        onClick: () => actions.onAdOffer?.('fill_feed_buff'),
       });
     }
     const upgradeHit = intersectRect(expandHitRect(upgradeRect, 40), viewportRect);
@@ -327,6 +396,17 @@ export function drawAquariumBar(ctx, opts) {
     }
 
     const listStartY = baseY + listTopOffset;
+    if (paint && bonusLineH > 0) {
+      ctx.font = font(11, 600);
+      ctx.fillStyle = bonus && bonus.total > 0 ? THEME.ink : THEME.inkMuted;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        fitText(ctx, bonusText, bodyInnerW, 11),
+        viewportRect.x,
+        listStartY - bonusLineH * 0.5 + THEME.textYOffset
+      );
+    }
     if (fishCount === 0) {
       if (paint) {
         ctx.font = font(12, 500);
@@ -345,41 +425,214 @@ export function drawAquariumBar(ctx, opts) {
         const rowY = listStartY + i * ROW_H;
         if (rowY + ROW_H < viewportRect.y || rowY > viewportRect.y + viewportRect.h) continue;
 
-        const btnW = 52;
-        const btnH = 26;
+        const btnW = 48;
+        const btnH = 24;
+        const btnY = rowY + 6;
         const btnRect = {
-          x: viewportRect.x + viewportRect.w - btnW - 4,
-          y: rowY + (ROW_H - btnH) * 0.5,
+          x: viewportRect.x + viewportRect.w - btnW - 2,
+          y: btnY,
           w: btnW,
           h: btnH,
         };
         const hitId = `aq:release:${fish.uid}`;
+        // M3-03：单独喂这条鱼让它长大。按钮文字随状态变化：可喂 / 消化倒计时 / 已长到最大 / 缺鱼粮
+        const feedId = `aq:feed:${fish.uid}`;
+        const fishFeedRect = { x: btnRect.x - 54, y: btnY, w: 50, h: btnH };
+        // M3-08：巨型 / 金色个体且陈列柜有空位时，多一个“展出”按钮
+        const showcaseOk = typeof state.canShowcase === 'function' && state.canShowcase(fish.uid).ok;
+        const showcaseId = `aq:showcase:${fish.uid}`;
+        const showcaseRect = { x: fishFeedRect.x - 46, y: btnY, w: 42, h: btnH };
+        // GEM-02：亲密度 2 级以上可起名（随机名 + 可选平台键盘输入）
+        const affLvl = affectionLevel(fish.affection);
+        const affLabel = AQUARIUM_AFFECTION.labels[Math.max(0, Math.min(AQUARIUM_AFFECTION.labels.length - 1, affLvl - 1))] || '陌生';
+        const canName = affLvl >= AQUARIUM_AFFECTION.nameLevel;
+        const randomNameId = `aq:randomName:${fish.uid}`;
+        const customNameId = `aq:rename:${fish.uid}`;
+        const subBtnH = 22;
+        const subBtnY = rowY + 33;
+        const randomNameRect = {
+          x: viewportRect.x + viewportRect.w - 50,
+          y: subBtnY,
+          w: 48,
+          h: subBtnH,
+        };
+        const customNameRect = {
+          x: randomNameRect.x - 48,
+          y: subBtnY,
+          w: 44,
+          h: subBtnH,
+        };
+
+        const growth = typeof state.getFishGrowthInfo === 'function' ? state.getFishGrowthInfo(fish.uid) : null;
+        const feedCheck = typeof state.canFeedFish === 'function' ? state.canFeedFish(fish.uid) : null;
+        // 消化中且能看广告时，按钮变成“▶ 跳过”（看完立刻消化完）
+        const skipByAd = feedCheck?.reason === 'cooldown' && adOk('skip_digest', fish.uid);
+        const feedLabel = !feedCheck
+          ? ''
+          : skipByAd
+            ? '▶ 跳过'
+            : feedCheck.reason === 'cooldown'
+              ? `饱 ${fmtCountdown(feedCheck.cooldownSeconds)}`
+            : feedCheck.reason === 'max_size'
+              ? '最大'
+              : '喂大';
 
         if (paint) {
           drawDashedLine(ctx, viewportRect.x, rowY, viewportRect.x + viewportRect.w, rowY, THEME.divider, 1.2);
           const sp = getSpeciesById(fish.speciesId);
-          const nameStr = `${sp.name} (${fish.cm}cm)`;
-          const maxTextW = Math.max(40, btnRect.x - 8 - viewportRect.x);
+          const displayTitle = fish.name
+            ? `${fish.name}·${fish.golden ? '金' : ''}${sp.name} (${fish.cm}cm)`
+            : `${fish.golden ? '金色 ' : ''}${sp.name} (${fish.cm}cm)${growth?.isGiant ? ' 巨型' : ''}`;
+          const maxTextW = Math.max(40, (showcaseOk ? showcaseRect.x : feedLabel ? fishFeedRect.x : btnRect.x) - 6 - viewportRect.x);
           ctx.font = font(12, 600);
           ctx.fillStyle = THEME.ink;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.fillText(
-            fitText(ctx, nameStr, maxTextW, 12),
-            viewportRect.x,
-            rowY + ROW_H * 0.5 + THEME.textYOffset
-          );
+          ctx.fillText(fitText(ctx, displayTitle, maxTextW, 12), viewportRect.x, rowY + 17 + THEME.textYOffset);
 
+          // 第二行：亲密度小爱心 + 等级称呼 + 每分钟产出
+          const heartY = rowY + 42;
+          const heartSize = 10;
+          const heartGap = 11;
+          for (let hIdx = 0; hIdx < AQUARIUM_AFFECTION.thresholds.length; hIdx++) {
+            const lit = hIdx < affLvl;
+            drawUiIcon(ctx, lit ? 'heart' : 'heart_outline', viewportRect.x + 5 + hIdx * heartGap, heartY, heartSize, {
+              color: lit ? '#f28482' : '#c9baa6',
+              active: lit,
+            });
+          }
+          const info = breakdown.find((b) => b.uid === fish.uid);
+          const affX = viewportRect.x + AQUARIUM_AFFECTION.thresholds.length * heartGap + 4;
+          ctx.font = font(10.5, 600);
+          ctx.fillStyle = affLvl >= AQUARIUM_AFFECTION.bestFriendLevel ? '#c95c68' : THEME.inkSoft;
+          ctx.fillText(affLabel, affX, heartY + THEME.textYOffset);
+
+          if (info) {
+            const affW = measureTextWidth(ctx, affLabel, 10.5);
+            const detailX = affX + affW + 6;
+            const subRightX = canName
+              ? (keyboardAvailable ? customNameRect.x : randomNameRect.x) - 6
+              : viewportRect.x + viewportRect.w;
+            const maxDetailW = Math.max(30, subRightX - detailX);
+            const detail = `+${oneDecimal(info.perMinute)}/分 · 基础 ${oneDecimal(info.basePurr)} × 体型 ${info.sizeFactor.toFixed(2)}${info.goldenFactor > 1 ? ` × 金色 ${info.goldenFactor}` : ''}`;
+            ctx.font = font(10.5, 500);
+            ctx.fillStyle = THEME.inkMuted;
+            ctx.fillText(fitText(ctx, detail, maxDetailW, 10.5), detailX, heartY + THEME.textYOffset);
+          }
+
+          if (feedLabel) {
+            drawButton(ctx, fishFeedRect, feedLabel, {
+              variant: 'orange',
+              pressed: pressedId === feedId || pressedId === `aq:ad:skip:${fish.uid}`,
+              disabled: !feedCheck?.ok && !skipByAd,
+              radius: 9,
+              fontSize: 10.5,
+              shadowOffset: 1.5,
+              lineWidth: 1.6,
+            });
+          }
+          if (showcaseOk) {
+            drawButton(ctx, showcaseRect, '展出', {
+              variant: 'neutral',
+              pressed: pressedId === showcaseId,
+              radius: 9,
+              fontSize: 10.5,
+              shadowOffset: 1.5,
+              lineWidth: 1.6,
+            });
+          }
           drawButton(ctx, btnRect, '放生', {
             variant: 'green',
             pressed: pressedId === hitId,
             radius: 9,
-            fontSize: 11,
+            fontSize: 10.5,
             shadowOffset: 1.5,
-            lineWidth: 1.8,
+            lineWidth: 1.6,
           });
+          if (canName) {
+            if (keyboardAvailable) {
+              drawButton(ctx, customNameRect, fish.name ? '改名' : '起名', {
+                variant: 'neutral',
+                pressed: pressedId === customNameId,
+                radius: 8,
+                fontSize: 10,
+                shadowOffset: 1.2,
+                lineWidth: 1.5,
+              });
+            }
+            drawButton(
+              ctx,
+              randomNameRect,
+              [
+                { type: 'icon', id: 'dice', size: 10 },
+                { type: 'text', text: '随机', weight: 700 },
+              ],
+              {
+                variant: 'neutral',
+                pressed: pressedId === randomNameId,
+                radius: 8,
+                fontSize: 10,
+                shadowOffset: 1.2,
+                lineWidth: 1.5,
+              }
+            );
+          }
         }
 
+        if (canName) {
+          if (keyboardAvailable) {
+            const customClipped = intersectRect(expandHitRect(customNameRect, 36), viewportRect);
+            if (customClipped) {
+              hitTargets.push({
+                id: customNameId,
+                rect: customClipped,
+                visualRect: customNameRect,
+                onClick: () => actions.onCustomNameFish?.(fish.uid),
+              });
+            }
+          }
+          const randomClipped = intersectRect(expandHitRect(randomNameRect, 36), viewportRect);
+          if (randomClipped) {
+            hitTargets.push({
+              id: randomNameId,
+              rect: randomClipped,
+              visualRect: randomNameRect,
+              onClick: () => actions.onRandomNameFish?.(fish.uid),
+            });
+          }
+        }
+
+        if (feedLabel && (feedCheck?.ok || skipByAd)) {
+          const feedClipped = intersectRect(expandHitRect(fishFeedRect, 40), viewportRect);
+          if (feedClipped) {
+            hitTargets.push(
+              skipByAd
+                ? {
+                    id: `aq:ad:skip:${fish.uid}`,
+                    rect: feedClipped,
+                    visualRect: fishFeedRect,
+                    onClick: () => actions.onAdOffer?.('skip_digest', fish.uid),
+                  }
+                : {
+                    id: feedId,
+                    rect: feedClipped,
+                    visualRect: fishFeedRect,
+                    onClick: () => actions.onFeedFish?.(fish.uid),
+                  }
+            );
+          }
+        }
+        if (showcaseOk) {
+          const showClipped = intersectRect(expandHitRect(showcaseRect, 40), viewportRect);
+          if (showClipped) {
+            hitTargets.push({
+              id: showcaseId,
+              rect: showClipped,
+              visualRect: showcaseRect,
+              onClick: () => actions.onShowcaseFish?.(fish.uid),
+            });
+          }
+        }
         const clipped = intersectRect(expandHitRect(btnRect, 40), viewportRect);
         if (clipped) {
           hitTargets.push({
@@ -392,6 +645,90 @@ export function drawAquariumBar(ctx, opts) {
       }
     }
 
+    // ---------- M3-08 收藏陈列柜 ----------
+    const scY = listStartY + listH + 6;
+    const scPurr = showcaseRows.reduce((a, r) => a + r.perMinute, 0);
+    if (paint && scY + SHOWCASE_HEAD_H >= viewportRect.y && scY <= viewportRect.y + viewportRect.h) {
+      drawDashedLine(ctx, viewportRect.x, scY, viewportRect.x + viewportRect.w, scY, THEME.divider, 1.5);
+      const head =
+        showcaseSlots > 0
+          ? `收藏陈列柜 ${showcase.length}/${showcaseSlots} · +${oneDecimal(scPurr)}/分（按 ${Math.round(SHOWCASE.purrShare * 100)}% 计入）`
+          : '收藏陈列柜：只收巨型或金色个体，按一半产出计入';
+      ctx.font = font(12, 700);
+      ctx.fillStyle = THEME.ink;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(fitText(ctx, head, bodyInnerW, 12), viewportRect.x, scY + SHOWCASE_HEAD_H * 0.5 + 2 + THEME.textYOffset);
+    }
+    const tankFull = state.aquarium.length >= state.getAquariumCapacity();
+    for (let i = 0; i < showcase.length; i++) {
+      const fish = showcase[i];
+      const rowY = scY + SHOWCASE_HEAD_H + i * SHOWCASE_ROW_H;
+      if (rowY + SHOWCASE_ROW_H < viewportRect.y || rowY > viewportRect.y + viewportRect.h) continue;
+      const btnRect = { x: viewportRect.x + viewportRect.w - 56, y: rowY + (SHOWCASE_ROW_H - 26) * 0.5, w: 52, h: 26 };
+      const id = `aq:showcaseReturn:${fish.uid}`;
+      if (paint) {
+        const sp = getSpeciesById(fish.speciesId);
+        const info = showcaseRows.find((r) => r.uid === fish.uid);
+        const affLvl = affectionLevel(fish.affection);
+        const affLabel = AQUARIUM_AFFECTION.labels[Math.max(0, Math.min(AQUARIUM_AFFECTION.labels.length - 1, affLvl - 1))] || '陌生';
+        const maxTextW = Math.max(40, btnRect.x - 8 - viewportRect.x);
+        const label = fish.name
+          ? `${fish.name}·${fish.golden ? '金' : ''}${sp.name} (${fish.cm}cm)`
+          : `${fish.golden ? '金色 ' : ''}${sp.name} (${fish.cm}cm)`;
+        ctx.font = font(12, 600);
+        ctx.fillStyle = THEME.ink;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(fitText(ctx, label, maxTextW, 12), viewportRect.x, rowY + 15 + THEME.textYOffset);
+        if (info) {
+          ctx.font = font(11, 500);
+          ctx.fillStyle = THEME.inkMuted;
+          ctx.fillText(
+            fitText(ctx, `${affLabel} · +${oneDecimal(info.perMinute)}/分`, maxTextW, 11),
+            viewportRect.x,
+            rowY + 33 + THEME.textYOffset
+          );
+        }
+        drawButton(ctx, btnRect, '收回', {
+          variant: 'neutral',
+          pressed: pressedId === id,
+          disabled: tankFull,
+          radius: 9,
+          fontSize: 11,
+          shadowOffset: 1.5,
+          lineWidth: 1.8,
+        });
+      }
+      const clipped = !tankFull && intersectRect(expandHitRect(btnRect, 40), viewportRect);
+      if (clipped) {
+        hitTargets.push({ id, rect: clipped, visualRect: btnRect, onClick: () => actions.onReturnShowcaseFish?.(fish.uid) });
+      }
+    }
+    if (nextSlotCost !== null) {
+      const rowY = scY + SHOWCASE_HEAD_H + showcase.length * SHOWCASE_ROW_H;
+      const label = `扩建陈列柜 ${fmtNum(nextSlotCost)} 咕噜币`;
+      ctx.font = font(12, 700);
+      const w = Math.min(bodyInnerW, measureTextWidth(ctx, label, 12) + 28);
+      const rect = { x: viewportRect.x, y: rowY + 4, w, h: 30 };
+      const affordable = state.purrCoins >= nextSlotCost;
+      if (paint && rowY + SHOWCASE_BUY_H >= viewportRect.y && rowY <= viewportRect.y + viewportRect.h) {
+        drawButton(ctx, rect, fitText(ctx, label, w - 16, 12), {
+          variant: 'green',
+          pressed: pressedId === 'aq:showcaseBuy',
+          disabled: !affordable,
+          radius: 10,
+          fontSize: 12,
+          shadowOffset: 1.5,
+          lineWidth: 1.8,
+        });
+      }
+      const clipped = affordable && intersectRect(expandHitRect(rect, 40), viewportRect);
+      if (clipped) {
+        hitTargets.push({ id: 'aq:showcaseBuy', rect: clipped, visualRect: rect, onClick: () => actions.onBuyShowcaseSlot?.() });
+      }
+    }
+
     if (paint) {
       ctx.restore();
       scrollView.drawScrollbar(ctx, { x: barX, y: viewportRect.y, w: barW, h: viewportRect.h });
@@ -399,4 +736,94 @@ export function drawAquariumBar(ctx, opts) {
   }
 
   return { barRect, viewportRect, hitTargets };
+}
+
+/**
+ * 放生挚友前的二次确认弹窗（GEM-02 / AQUARIUM_LIFE.md）
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{
+ *   fish: any | null,
+ *   layout: import('./layout.js').UiLayout,
+ *   pressedId: string | null,
+ *   paint?: boolean,
+ *   actions: {
+ *     onCancel: () => void,
+ *     onConfirm: () => void,
+ *   }
+ * }} opts
+ */
+export function drawReleaseConfirmModal(ctx, opts) {
+  const { fish, layout, pressedId, paint = true, actions } = opts;
+  if (!fish) return { active: false, hitTargets: [] };
+
+  const cardW = Math.min(300, layout.innerW - 12);
+  const cardH = 176;
+  const cardX = layout.contentX + (layout.contentW - cardW) * 0.5;
+  const cardY = (layout.height - cardH) * 0.5;
+  const pad = 16;
+  const gap = 10;
+  const btnW = (cardW - pad * 2 - gap) * 0.5;
+  const btnH = 36;
+  const btnY = cardY + cardH - pad - btnH;
+  const cancelRect = { x: cardX + pad, y: btnY, w: btnW, h: btnH };
+  const confirmRect = { x: cardX + pad + btnW + gap, y: btnY, w: btnW, h: btnH };
+
+  if (paint) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(54, 42, 34, 0.44)';
+    ctx.fillRect(0, 0, layout.width, layout.height);
+
+    drawStickerRect(ctx, {
+      x: cardX,
+      y: cardY,
+      w: cardW,
+      h: cardH,
+      r: 18,
+      fill: THEME.paper,
+      stroke: THEME.ink,
+      lineWidth: 2.2,
+      shadowOffset: 3,
+    });
+
+    const sp = getSpeciesById(fish.speciesId);
+    const nameText = fish.name ? `「${fish.name}」（${sp.name}）` : sp.name;
+    drawUiIcon(ctx, 'heart', cardX + pad + 10, cardY + 28, 16, { color: '#f28482', active: true });
+    ctx.font = font(15, 700);
+    ctx.fillStyle = THEME.ink;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('它和你是挚友哦！', cardX + pad + 24, cardY + 28 + THEME.textYOffset);
+
+    ctx.font = font(12, 500);
+    ctx.fillStyle = THEME.inkSoft;
+    const msg = `放生 ${nameText} 后，亲密度与名字都会一起告别，确定要温柔放生吗？`;
+    const lines = wrapText(ctx, msg, cardW - pad * 2, 3, 12);
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, cardX + pad, cardY + 62 + idx * 18 + THEME.textYOffset);
+    });
+
+    drawButton(ctx, cancelRect, '再想想', {
+      variant: 'neutral',
+      pressed: pressedId === 'modal:releaseCancel',
+      radius: 12,
+      fontSize: 13,
+      shadowOffset: 2,
+    });
+    drawButton(ctx, confirmRect, '确认放生', {
+      variant: 'orange',
+      pressed: pressedId === 'modal:releaseConfirm',
+      radius: 12,
+      fontSize: 13,
+      shadowOffset: 2,
+    });
+    ctx.restore();
+  }
+
+  return {
+    active: true,
+    hitTargets: [
+      { id: 'modal:releaseCancel', rect: expandHitRect(cancelRect, 40), visualRect: cancelRect, onClick: actions.onCancel },
+      { id: 'modal:releaseConfirm', rect: expandHitRect(confirmRect, 40), visualRect: confirmRect, onClick: actions.onConfirm },
+    ],
+  };
 }

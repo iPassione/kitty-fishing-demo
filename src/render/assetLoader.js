@@ -14,6 +14,7 @@ export const SCENE_ASSET_PATHS = {
   bg_dandelion_creek: 'assets/scenes/bg_dandelion_creek.jpg',
   bg_sakura_lake: 'assets/scenes/bg_sakura_lake.jpg',
   bg_starlight_sea: 'assets/scenes/bg_starlight_sea.jpg',
+  bg_misty_pool: 'assets/scenes/bg_misty_pool.jpg',
   bg_aquarium: 'assets/scenes/bg_aquarium.jpg',
 };
 
@@ -25,6 +26,7 @@ const SCENE_FALLBACK_PATHS = {
   bg_dandelion_creek: 'assets/scenes/bg_dandelion_creek.png',
   bg_sakura_lake: 'assets/scenes/bg_sakura_lake.png',
   bg_starlight_sea: 'assets/scenes/bg_starlight_sea.png',
+  bg_misty_pool: 'assets/scenes/bg_misty_pool.png',
   bg_aquarium: 'assets/scenes/bg_aquarium.png',
 };
 
@@ -56,6 +58,14 @@ let customImageFactory = null;
  */
 export function setImageFactory(factory) {
   customImageFactory = typeof factory === 'function' ? factory : null;
+}
+
+/** @type {((path: string) => string | null | Promise<string | null>) | null} */
+let imagePathResolver = null;
+
+/** 抖音入口注入分包路径解析；网页继续使用原始路径。 */
+export function setImagePathResolver(resolver) {
+  imagePathResolver = typeof resolver === 'function' ? resolver : null;
 }
 
 /** 创建跨平台图片对象：优先注入工厂，其次浏览器 Image，再次 tt/wx.createImage */
@@ -125,6 +135,7 @@ export function preloadImage(key, url) {
   const entry = { status: 'loading', image: null, url: candidates[0] };
   cache.set(key, entry);
 
+  const resolvePath = imagePathResolver;
   let index = 0;
   const tryNext = () => {
     if (index >= candidates.length) {
@@ -134,30 +145,45 @@ export function preloadImage(key, url) {
     }
     const candidate = candidates[index];
     index += 1;
-    entry.url = candidate;
-    try {
-      const img = createPlatformImage();
-      if (!img) {
+    const loadCandidate = (path) => {
+      if (!path) {
         tryNext();
         return;
       }
-      if ('decoding' in img) img.decoding = 'async';
-      img.onload = () => {
-        const w = img.naturalWidth ?? img.width ?? 0;
-        const h = img.naturalHeight ?? img.height ?? 0;
-        if (w > 0 && h > 0) {
-          entry.status = 'loaded';
-          entry.image = img;
-          notifyAssetLoaded(key);
-        } else {
+      entry.url = path;
+      try {
+        const img = createPlatformImage();
+        if (!img) {
           tryNext();
+          return;
         }
-      };
-      img.onerror = () => tryNext();
-      img.src = candidate;
+        if ('decoding' in img) img.decoding = 'async';
+        img.onload = () => {
+          const w = img.naturalWidth ?? img.width ?? 0;
+          const h = img.naturalHeight ?? img.height ?? 0;
+          if (w > 0 && h > 0) {
+            entry.status = 'loaded';
+            entry.image = img;
+            notifyAssetLoaded(key);
+          } else {
+            tryNext();
+          }
+        };
+        img.onerror = tryNext;
+        img.src = path;
+      } catch {
+        tryNext();
+      }
+    };
+    let resolved;
+    try {
+      resolved = resolvePath ? resolvePath(candidate) : candidate;
     } catch {
       tryNext();
+      return;
     }
+    if (typeof resolved === 'string' || resolved === null) loadCandidate(resolved);
+    else Promise.resolve(resolved).then(loadCandidate, tryNext);
   };
   tryNext();
 }
@@ -223,6 +249,11 @@ export const UI_ASSET_PATHS = {
   icon_map: 'assets/ui/icon_map.png',
   icon_fish_food: 'assets/ui/icon_fish_food.png',
   title_logo: 'assets/ui/title_logo.png',
+  // GEM-01 / IMG-04：图鉴收藏星 4 个图标（贴图未到时由 icons.js 回退矢量图标）
+  mark_caught: 'assets/ui/mark_caught.png',
+  mark_huge: 'assets/ui/mark_huge.png',
+  mark_giant: 'assets/ui/mark_giant.png',
+  mark_golden: 'assets/ui/mark_golden.png',
 };
 
 /**
@@ -276,6 +307,14 @@ export const KITTY_SKIN_PATHS = {
   black_cat: 'assets/kitty/skin_black_cat.png',
 };
 
+export const KITTY_RIG_JSON = 'assets/kitty/rig/rig.json';
+
+/** 分件与预对齐的帽子、围巾都使用相同的透明画布。 */
+export function getKittyRigImage(folder, file) {
+  if (!/^[a-z0-9_]+$/.test(folder) || !/^[a-z0-9_]+\.png$/.test(file)) return null;
+  return getLazyImage(`kitty_rig:${folder}/${file}`, `assets/kitty/rig/${folder}/${file}`);
+}
+
 /** 小猫帽子分层贴图（128×128 透明底，锚点约定为贴图底部中心） */
 export const KITTY_HAT_PATHS = {
   straw: 'assets/kitty/hat_straw.png',
@@ -297,6 +336,13 @@ export const BOBBER_ASSET_PATHS = {
   yarn_ball: 'assets/gear/bobber_yarn_ball.png',
   catnip_bell: 'assets/gear/bobber_catnip_bell.png',
   starlight_feather: 'assets/gear/bobber_starlight_feather.png',
+  golden_lure: 'assets/gear/bobber_golden_lure.png',
+};
+
+/** GEM-01 / IMG-04 杂项视觉贴图（金粉闪光、生态缸陈列柜） */
+export const MISC_ASSET_PATHS = {
+  fx_gold_sparkle: 'assets/misc/fx_gold_sparkle.png',
+  showcase_cabinet: 'assets/misc/showcase_cabinet.png',
 };
 
 /** 天气天空分层图（720×640 JPEG，与海域背景上半部融合；sunny 沿用原背景） */
@@ -381,4 +427,14 @@ export function getBobberImage(baitId) {
 export function getWeatherSkyImage(weatherId) {
   if (!weatherId || !(weatherId in WEATHER_SKY_PATHS)) return null;
   return getLazyImage(`weather_sky:${weatherId}`, WEATHER_SKY_PATHS[/** @type {keyof typeof WEATHER_SKY_PATHS} */ (weatherId)]);
+}
+
+/**
+ * GEM-01 / IMG-04 杂项视觉贴图（金粉闪光 / 生态缸陈列柜；未就绪时返回 null，由渲染层回退程序化效果）
+ * @param {keyof typeof MISC_ASSET_PATHS} miscKey
+ * @returns {HTMLImageElement | null}
+ */
+export function getMiscImage(miscKey) {
+  if (!miscKey || !(miscKey in MISC_ASSET_PATHS)) return null;
+  return getLazyImage(`misc:${miscKey}`, MISC_ASSET_PATHS[miscKey]);
 }

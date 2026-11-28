@@ -1,0 +1,283 @@
+{
+  "mode": "parts",
+  "canvasSize": 512,
+  "layers": [
+    "tail",
+    "body",
+    "scarf",
+    "head",
+    "face",
+    "hat",
+    "arm_front"
+  ],
+  "skins": {
+    "black_cat": {
+      "seat": [
+        257,
+        492
+      ],
+      "grip": [
+        312,
+        326
+      ],
+      "pivots": {
+        "body": [
+          257,
+          470
+        ],
+        "tail": [
+          134,
+          418
+        ],
+        "head": [
+          264,
+          254
+        ],
+        "arm_front": [
+          215,
+          295
+        ]
+      },
+      "anchors": {
+        "eyeLeft": [
+          268,
+          175
+        ],
+        "eyeRight": [
+          346,
+          171
+        ],
+        "nose": [
+          320,
+          191
+        ],
+        "mouth": [
+          320,
+          207
+        ],
+        "cheekLeft": [
+          234,
+          202
+        ],
+        "cheekRight": [
+          365,
+          195
+        ],
+        "hat": [
+          274,
+          92
+        ],
+        "scarf": [
+          269,
+          268
+        ]
+      },
+      "accessoryScale": {
+        "hat": 1,
+        "scarf": 1
+      },
+      "partsAvailable": true
+    },
+    "calico": {
+      "seat": [
+        254,
+        492
+      ],
+      "grip": [
+        309,
+        326
+      ],
+      "pivots": {
+        "body": [
+          254,
+          470
+        ],
+        "tail": [
+          131,
+          418
+        ],
+        "head": [
+          261,
+          254
+        ],
+        "arm_front": [
+          212,
+          295
+        ]
+      },
+      "anchors": {
+        "eyeLeft": [
+          265,
+          175
+        ],
+        "eyeRight": [
+          343,
+          171
+        ],
+        "nose": [
+          317,
+          191
+        ],
+        "mouth": [
+          317,
+          207
+        ],
+        "cheekLeft": [
+          231,
+          202
+        ],
+        "cheekRight": [
+          362,
+          195
+        ],
+        "hat": [
+          271,
+          92
+        ],
+        "scarf": [
+          266,
+          268
+        ]
+      },
+      "accessoryScale": {
+        "hat": 1,
+        "scarf": 1
+      },
+      "partsAvailable": true
+    },
+    "orange_tabby": {
+      "seat": [
+        255,
+        492
+      ],
+      "grip": [
+        310,
+        326
+      ],
+      "pivots": {
+        "body": [
+          255,
+          470
+        ],
+        "tail": [
+          132,
+          418
+        ],
+        "head": [
+          262,
+          254
+        ],
+        "arm_front": [
+          213,
+          295
+        ]
+      },
+      "anchors": {
+        "eyeLeft": [
+          266,
+          175
+        ],
+        "eyeRight": [
+          344,
+          171
+        ],
+        "nose": [
+          318,
+          191
+        ],
+        "mouth": [
+          318,
+          207
+        ],
+        "cheekLeft": [
+          232,
+          202
+        ],
+        "cheekRight": [
+          363,
+          195
+        ],
+        "hat": [
+          272,
+          92
+        ],
+        "scarf": [
+          267,
+          268
+        ]
+      },
+      "accessoryScale": {
+        "hat": 1,
+        "scarf": 1
+      },
+      "partsAvailable": true
+    },
+    "tuxedo": {
+      "seat": [
+        255,
+        493
+      ],
+      "grip": [
+        310,
+        327
+      ],
+      "pivots": {
+        "body": [
+          255,
+          471
+        ],
+        "tail": [
+          132,
+          419
+        ],
+        "head": [
+          262,
+          255
+        ],
+        "arm_front": [
+          213,
+          296
+        ]
+      },
+      "anchors": {
+        "eyeLeft": [
+          267,
+          178
+        ],
+        "eyeRight": [
+          340,
+          177
+        ],
+        "nose": [
+          318,
+          192
+        ],
+        "mouth": [
+          318,
+          208
+        ],
+        "cheekLeft": [
+          232,
+          203
+        ],
+        "cheekRight": [
+          363,
+          196
+        ],
+        "hat": [
+          272,
+          93
+        ],
+        "scarf": [
+          267,
+          269
+        ]
+      },
+      "accessoryScale": {
+        "hat": 1,
+        "scarf": 1
+      },
+      "partsAvailable": true
+    }
+  }
+}

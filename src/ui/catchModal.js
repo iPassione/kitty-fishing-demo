@@ -3,7 +3,7 @@
  * 钓起结算弹窗（全屏暖棕色遮罩 + 居中绘本卡片 + 实时鱼类动态预览 + 放入生态缸/温柔放生双按钮）
  * 对齐 docs/UI_SPEC.md 7.2 节。
  */
-import { getBiomeById } from '../core/catfishData.js';
+import { GOLDEN_PURR_MULTIPLIER, SIZE_TIERS, getBiomeById } from '../core/catfishData.js';
 import { drawCatfish } from '../render/catfishDraw.js';
 import { THEME, font } from './theme.js';
 import {
@@ -14,7 +14,123 @@ import {
   wrapText,
 } from './canvasUtils.js';
 import { drawUiIcon } from './icons.js';
-import { drawBadge, drawButton, drawRarityBadge } from './widgets.js';
+import { drawBadge, drawButton, drawRarityBadge, drawRarityFrame } from './widgets.js';
+
+// M3-07 金色个体徽章配色（暖金底 + 深棕字）
+const GOLDEN_BADGE_BG = '#ffe08a';
+const GOLDEN_BADGE_TEXT = '#7a4a00';
+
+/** 记录每次钓起结算的起始时刻，用于传说慢动作与神话全屏演出 @type {WeakMap<object, number>} */
+const revealStartMap = new WeakMap();
+
+/**
+ * 神话钓起全屏演出：暗场 + 纵贯光柱 + 上升流光粒子
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} width
+ * @param {number} height
+ * @param {number} centerX
+ * @param {number} centerY
+ * @param {number} elapsed
+ * @param {number} totalTime
+ */
+function drawMythicCutsceneBackdrop(ctx, width, height, centerX, centerY, elapsed, totalTime) {
+  ctx.save();
+  // 1. 深邃暗场遮罩
+  const darkAlpha = Math.min(0.84, 0.58 + elapsed * 0.45);
+  ctx.fillStyle = `rgba(18, 12, 34, ${darkAlpha})`;
+  ctx.fillRect(0, 0, width, height);
+
+  // 2. 纵贯全屏的流光光柱
+  const beamPulse = 0.88 + 0.12 * Math.sin(totalTime * 3.2);
+  const outerW = Math.min(width * 0.72, 240) * beamPulse;
+  if (typeof ctx.createLinearGradient === 'function') {
+    const outerGrad = ctx.createLinearGradient(centerX - outerW * 0.5, 0, centerX + outerW * 0.5, 0);
+    outerGrad.addColorStop(0, 'rgba(216, 75, 143, 0)');
+    outerGrad.addColorStop(0.28, 'rgba(192, 132, 252, 0.24)');
+    outerGrad.addColorStop(0.5, 'rgba(255, 242, 198, 0.44)');
+    outerGrad.addColorStop(0.72, 'rgba(125, 211, 252, 0.24)');
+    outerGrad.addColorStop(1, 'rgba(216, 75, 143, 0)');
+    ctx.fillStyle = outerGrad;
+    ctx.fillRect(centerX - outerW * 0.5, 0, outerW, height);
+
+    const coreW = outerW * 0.36;
+    const coreGrad = ctx.createLinearGradient(centerX - coreW * 0.5, 0, centerX + coreW * 0.5, 0);
+    coreGrad.addColorStop(0, 'rgba(255, 250, 232, 0)');
+    coreGrad.addColorStop(0.5, 'rgba(255, 252, 238, 0.52)');
+    coreGrad.addColorStop(1, 'rgba(255, 250, 232, 0)');
+    ctx.fillStyle = coreGrad;
+    ctx.fillRect(centerX - coreW * 0.5, 0, coreW, height);
+  }
+
+  // 3. 卡片中心扩散光晕
+  if (typeof ctx.createRadialGradient === 'function') {
+    const burstR = Math.min(width, height) * (0.42 + 0.05 * Math.sin(totalTime * 2.6));
+    const halo = ctx.createRadialGradient(centerX, centerY, 16, centerX, centerY, burstR);
+    halo.addColorStop(0, 'rgba(255, 236, 179, 0.42)');
+    halo.addColorStop(0.5, 'rgba(232, 121, 249, 0.18)');
+    halo.addColorStop(1, 'rgba(125, 211, 252, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, burstR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 4. 全屏上升流光星粒
+  const colors = ['#fff5c2', '#fbcfe8', '#bae6fd', '#e9d5ff'];
+  for (let i = 0; i < 24; i++) {
+    const speed = 28 + (i % 5) * 14;
+    const py = height - (((totalTime * speed + i * 67) % (height + 40)) - 20);
+    const px = ((i * 79 + 23) % Math.max(40, width - 20)) + 10 + Math.sin(totalTime * 1.8 + i) * 10;
+    const tw = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(totalTime * 4.5 + i * 1.3));
+    ctx.globalAlpha = tw * 0.85;
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.beginPath();
+    ctx.arc(px, py, 1.5 + (i % 3) * 1.0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * 传说钓起慢动作背景光晕
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} width
+ * @param {number} height
+ * @param {number} centerX
+ * @param {number} centerY
+ * @param {number} elapsed
+ * @param {number} totalTime
+ */
+function drawLegendaryBackdrop(ctx, width, height, centerX, centerY, elapsed, totalTime) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(46, 32, 20, 0.64)';
+  ctx.fillRect(0, 0, width, height);
+  if (typeof ctx.createRadialGradient === 'function') {
+    const slowPhase = Math.min(1, elapsed / 0.9);
+    const rad = Math.min(width, height) * (0.34 + 0.12 * slowPhase + 0.03 * Math.sin(totalTime * 2.2));
+    const glow = ctx.createRadialGradient(centerX, centerY, 18, centerX, centerY, rad);
+    glow.addColorStop(0, 'rgba(255, 224, 130, 0.42)');
+    glow.addColorStop(0.55, 'rgba(245, 184, 65, 0.16)');
+    glow.addColorStop(1, 'rgba(245, 184, 65, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * 弹窗数据行：体长、体型档位（特大时标出），生态缸产出（金色个体按翻倍后显示）。
+ * @param {any} res engine.caughtResult
+ * @param {import('../core/catfishData.js').CatfishSpecies} sp
+ */
+export function catchStatsText(res, sp) {
+  const tier = SIZE_TIERS.find((t) => t.id === res.sizeTier);
+  const tierText = tier && tier.id === 'huge' ? ` · ${tier.name}` : '';
+  const purr = Math.round(sp.purrPerMin * (res.golden ? GOLDEN_PURR_MULTIPLIER : 1) * 10) / 10;
+  return `体长 ${res.cm} cm${tierText} · 生态缸产出 ${purr}/分`;
+}
 
 /**
  * 绘制钓起结算弹窗
@@ -80,10 +196,25 @@ export function drawCatchModal(ctx, opts) {
   const modalRect = { x: cardX, y: cardY, w: cardW, h: cardH };
 
   if (paint) {
-    // 暖棕色全屏遮罩
+    const artTier = /** @type {any} */ (sp).artTier || sp.rarity || 'common';
+    if (!revealStartMap.has(res)) {
+      revealStartMap.set(res, totalTime);
+    }
+    const startTime = revealStartMap.get(res) ?? totalTime;
+    const elapsed = Math.max(0, totalTime - startTime);
+    const cardCx = cardX + cardW * 0.5;
+    const cardCy = cardY + cardH * 0.5;
+
     ctx.save();
-    ctx.fillStyle = THEME.scrim;
-    ctx.fillRect(0, 0, layout.width, layout.height);
+    if (artTier === 'mythic') {
+      drawMythicCutsceneBackdrop(ctx, layout.width, layout.height, cardCx, cardCy, elapsed, totalTime);
+    } else if (artTier === 'legendary') {
+      drawLegendaryBackdrop(ctx, layout.width, layout.height, cardCx, cardCy, elapsed, totalTime);
+    } else {
+      // 暖棕色全屏遮罩
+      ctx.fillStyle = THEME.scrim;
+      ctx.fillRect(0, 0, layout.width, layout.height);
+    }
 
     drawStickerRect(ctx, {
       x: cardX,
@@ -97,7 +228,10 @@ export function drawCatchModal(ctx, opts) {
       shadowOffset: 4,
     });
 
-    // 1. 鱼预览画布区（200×120，实时呼吸摆尾）
+    // GEM-01 稀有度分级边框与光效（蓝细边 / 紫边+缓光斑 / 金边+环绕光晕 / 神话流光边+粒子）
+    drawRarityFrame(ctx, modalRect, 20, artTier, totalTime, { isModal: true });
+
+    // 1. 鱼预览画布区（200×120，实时呼吸摆尾；传说钓起前 0.9 秒采用慢动作表现）
     const pvX = cardX + (cardW - previewW) * 0.5;
     const pvY = cardY + pad;
     drawDashedRect(
@@ -115,15 +249,27 @@ export function drawCatchModal(ctx, opts) {
     ctx.save();
     roundRectPath(ctx, pvX + 2, pvY + 2, previewW - 4, previewH - 4, 12);
     ctx.clip();
-    drawCatfish(ctx, sp, pvX + previewW * 0.5, pvY + previewH * 0.5, 1.55, totalTime, 1);
+    const fishAnimTime =
+      artTier === 'legendary' && elapsed < 0.9
+        ? startTime + elapsed * 0.32
+        : artTier === 'legendary'
+          ? startTime + 0.9 * 0.32 + (elapsed - 0.9)
+          : totalTime;
+    drawCatfish(ctx, sp, pvX + previewW * 0.5, pvY + previewH * 0.5, 1.55, fishAnimTime, 1, {
+      golden: Boolean(res.golden),
+    });
     ctx.restore();
 
     // 2. 徽章行（居中横排，间距 6px）
     let cy = pvY + previewH + 12;
-    /** @type {Array<{ kind: 'rarity' | 'new' | 'rec', w: number }>} */
+    /** @type {Array<{ kind: 'rarity' | 'new' | 'rec' | 'golden', w: number }>} */
     const badges = [
       { kind: 'rarity', w: drawRarityBadge(ctx, 0, 0, sp.rarity, { paint: false }).w },
     ];
+    // M3-07 金色个体
+    if (res.golden) {
+      badges.push({ kind: 'golden', w: drawBadge(ctx, 0, 0, '金色!', { bg: GOLDEN_BADGE_BG, color: GOLDEN_BADGE_TEXT, paint: false }).w });
+    }
     if (res.isNew) {
       badges.push({ kind: 'new', w: drawBadge(ctx, 0, 0, 'NEW 图鉴!', { paint: false }).w });
     }
@@ -138,6 +284,8 @@ export function drawCatchModal(ctx, opts) {
     for (const b of badges) {
       if (b.kind === 'rarity') {
         drawRarityBadge(ctx, bx, cy, sp.rarity);
+      } else if (b.kind === 'golden') {
+        drawBadge(ctx, bx, cy, '金色!', { bg: GOLDEN_BADGE_BG, color: GOLDEN_BADGE_TEXT });
       } else if (b.kind === 'new') {
         drawBadge(ctx, bx, cy, 'NEW 图鉴!', { bg: THEME.badgeNewBg, color: THEME.badgeNewText });
       } else {
@@ -159,7 +307,7 @@ export function drawCatchModal(ctx, opts) {
     ctx.font = font(13, 600);
     ctx.fillStyle = THEME.ink;
     ctx.fillText(
-      fitText(ctx, `体长 ${res.cm} cm · 生态缸产出 ${sp.purrPerMin}/分`, innerW, 13),
+      fitText(ctx, catchStatsText(res, sp), innerW, 13),
       cardX + cardW * 0.5,
       cy + THEME.textYOffset
     );

@@ -19,6 +19,10 @@ const TIER_A_UI_KEYS = new Set([
   'icon_yarn',
   'icon_map',
   'icon_fish_food',
+  'mark_caught',
+  'mark_huge',
+  'mark_giant',
+  'mark_golden',
 ]);
 
 /**
@@ -546,6 +550,89 @@ function drawVectorIcon(ctx, id, cx, cy, size, opts = {}) {
       break;
     }
 
+    case 'mark_caught': {
+      // 小鱼钩图标（钓到）
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(1.3, size * 0.12);
+      ctx.beginPath();
+      ctx.moveTo(s * 0.18, -s * 0.72);
+      ctx.lineTo(s * 0.18, s * 0.22);
+      ctx.arc(-s * 0.14, s * 0.22, s * 0.32, 0, Math.PI, false);
+      ctx.lineTo(-s * 0.46, s * 0.02);
+      ctx.stroke();
+      // 鱼钩顶环
+      ctx.beginPath();
+      ctx.arc(s * 0.18, -s * 0.72, s * 0.14, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+
+    case 'mark_huge': {
+      // 尺子图标（特大）
+      ctx.save();
+      ctx.rotate(-Math.PI * 0.25);
+      ctx.fillStyle = opts.active ? '#f6d38b' : 'transparent';
+      roundRectPath(ctx, -s * 0.78, -s * 0.28, s * 1.56, s * 0.56, s * 0.14);
+      if (opts.active) ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = Math.max(1, lw * 0.7);
+      for (const rx of [-0.42, -0.14, 0.14, 0.42]) {
+        ctx.beginPath();
+        ctx.moveTo(s * rx, -s * 0.26);
+        ctx.lineTo(s * rx, s * 0.04);
+        ctx.stroke();
+      }
+      ctx.restore();
+      break;
+    }
+
+    case 'mark_giant': {
+      // 向上箭头 + 小鱼（巨型）
+      ctx.fillStyle = opts.active ? '#8ec59a' : 'transparent';
+      ctx.beginPath();
+      ctx.ellipse(-s * 0.12, s * 0.26, s * 0.48, s * 0.28, 0, 0, Math.PI * 2);
+      if (opts.active) ctx.fill();
+      ctx.stroke();
+      // 鱼尾
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.56, s * 0.26);
+      ctx.lineTo(-s * 0.84, s * 0.04);
+      ctx.lineTo(-s * 0.84, s * 0.48);
+      ctx.closePath();
+      if (opts.active) ctx.fill();
+      ctx.stroke();
+      // 右上向上箭头
+      ctx.lineWidth = Math.max(1.2, lw * 0.95);
+      ctx.beginPath();
+      ctx.moveTo(s * 0.54, s * 0.06);
+      ctx.lineTo(s * 0.54, -s * 0.7);
+      ctx.moveTo(s * 0.26, -s * 0.42);
+      ctx.lineTo(s * 0.54, -s * 0.72);
+      ctx.lineTo(s * 0.82, -s * 0.42);
+      ctx.stroke();
+      break;
+    }
+
+    case 'mark_golden': {
+      // 金色鱼鳞图标（金色个体）
+      ctx.fillStyle = opts.active ? '#ffd166' : 'transparent';
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.76);
+      ctx.quadraticCurveTo(s * 0.76, -s * 0.12, s * 0.54, s * 0.56);
+      ctx.quadraticCurveTo(0, s * 0.86, -s * 0.54, s * 0.56);
+      ctx.quadraticCurveTo(-s * 0.76, -s * 0.12, 0, -s * 0.76);
+      ctx.closePath();
+      if (opts.active) ctx.fill();
+      ctx.stroke();
+      if (opts.active) {
+        ctx.fillStyle = '#fff7cc';
+        ctx.beginPath();
+        ctx.arc(-s * 0.18, -s * 0.18, s * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
     case 'exclamation': {
       ctx.fillStyle = THEME.accentCoral;
       ctx.beginPath();
@@ -562,6 +649,80 @@ function drawVectorIcon(ctx, id, cx, cy, size, opts = {}) {
       ctx.beginPath();
       ctx.arc(0, s * 0.4, lw * 0.65, 0, Math.PI * 2);
       ctx.fill();
+      break;
+    }
+
+    case 'camera': {
+      // 生态缸拍照相机图标（GEM-02）
+      ctx.fillStyle = '#fff8ee';
+      roundRectPath(ctx, -s * 0.82, -s * 0.48, s * 1.64, s * 1.16, s * 0.24);
+      ctx.fill();
+      ctx.stroke();
+      // 顶部取景器
+      ctx.fillStyle = '#f4b942';
+      roundRectPath(ctx, -s * 0.34, -s * 0.74, s * 0.68, s * 0.3, s * 0.12);
+      ctx.fill();
+      ctx.stroke();
+      // 镜头
+      ctx.fillStyle = '#8ec9c2';
+      ctx.beginPath();
+      ctx.arc(0, s * 0.1, s * 0.38, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 镜头高光
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-s * 0.12, -s * 0.02, s * 0.11, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'heart':
+    case 'heart_outline': {
+      const filled = id === 'heart' || Boolean(opts.active);
+      ctx.fillStyle = filled ? (opts.color || '#f28482') : 'transparent';
+      ctx.strokeStyle = opts.color && !filled ? opts.color : THEME.ink;
+      ctx.lineWidth = Math.max(1.1, lw * 0.85);
+      ctx.beginPath();
+      ctx.moveTo(0, s * 0.76);
+      ctx.bezierCurveTo(-s * 1.18, s * 0.02, -s * 0.78, -s * 0.92, 0, -s * 0.28);
+      ctx.bezierCurveTo(s * 0.78, -s * 0.92, s * 1.18, s * 0.02, 0, s * 0.76);
+      ctx.closePath();
+      if (filled) ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
+    case 'edit': {
+      // 铅笔起名图标
+      ctx.rotate(-0.65);
+      ctx.fillStyle = '#f6c86e';
+      roundRectPath(ctx, -s * 0.62, -s * 0.22, s * 1.05, s * 0.44, s * 0.1);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff5e4';
+      ctx.beginPath();
+      ctx.moveTo(s * 0.43, -s * 0.22);
+      ctx.lineTo(s * 0.82, 0);
+      ctx.lineTo(s * 0.43, s * 0.22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
+    case 'dice': {
+      // 随机起名骰子图标
+      ctx.fillStyle = '#fffdf7';
+      roundRectPath(ctx, -s * 0.72, -s * 0.72, s * 1.44, s * 1.44, s * 0.28);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = THEME.ink;
+      for (const [dx, dy] of [[-0.32, -0.32], [0.32, 0.32], [0, 0]]) {
+        ctx.beginPath();
+        ctx.arc(dx * s, dy * s, s * 0.14, 0, Math.PI * 2);
+        ctx.fill();
+      }
       break;
     }
 

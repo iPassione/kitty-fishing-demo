@@ -1,5 +1,15 @@
 // @ts-check
-import { getCatfishImage, getKittyHatImage, getKittyScarfImage, getKittySkinImage } from './assetLoader.js';
+import {
+  getCatfishImage,
+  getKittyHatImage,
+  getKittyScarfImage,
+  getKittySkinImage,
+  getMiscImage,
+} from './assetLoader.js';
+import {
+  drawKittyLayer, kittyAccessoryRect, kittyRigImages, kittySkinRig, placeKittyRig,
+} from './kittyRig.js';
+import { drawKittyFace } from './kittyFace.js';
 
 /**
  * 风格 A（彩铅绘本风）角色与猫猫鱼绘制模块
@@ -166,16 +176,218 @@ function paletteFor(skinId) {
 }
 
 /**
- * 绘制一只可爱的猫猫鱼（支持 8 种形态，贴图就绪时优先绘贴图）
+ * 推导鱼种体型档（优先读 GPT-04 的 sizeClass，未合入时按 SPECIES_V2.md 规则由 maxCm 推导）
+ * @param {{ sizeClass?: string, maxCm?: number } | null | undefined} sp
+ * @returns {'tiny'|'small'|'medium'|'large'|'huge'}
+ */
+export function resolveFishSizeClass(sp) {
+  const sc = sp?.sizeClass;
+  if (sc === 'tiny' || sc === 'small' || sc === 'medium' || sc === 'large' || sc === 'huge') {
+    return sc;
+  }
+  const maxCm = Number(sp?.maxCm) || 30;
+  if (maxCm <= 20) return 'tiny';
+  if (maxCm <= 40) return 'small';
+  if (maxCm <= 80) return 'medium';
+  if (maxCm <= 160) return 'large';
+  return 'huge';
+}
+
+/** 体型档对应的剪影与生态缸显示倍率 */
+export const SIZE_CLASS_SCALES = Object.freeze({
+  tiny: { shadow: 0.52, tank: 0.78 },
+  small: { shadow: 0.72, tank: 0.92 },
+  medium: { shadow: 0.96, tank: 1.06 },
+  large: { shadow: 1.24, tank: 1.22 },
+  huge: { shadow: 1.52, tank: 1.36 },
+});
+
+/**
+ * 创建跨环境离屏画布（浏览器 / 小游戏 / Node 无 DOM 时安全返回 null）
+ * @param {number} w
+ * @param {number} h
+ * @returns {HTMLCanvasElement | null}
+ */
+export function createOffscreenCanvas(w, h) {
+  const g = /** @type {any} */ (globalThis);
+  if (typeof g.document !== 'undefined' && typeof g.document.createElement === 'function') {
+    const c = g.document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+  const miniApi = g.tt || g.wx || null;
+  if (miniApi && typeof miniApi.createCanvas === 'function') {
+    const c = miniApi.createCanvas();
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+  if (typeof g.OffscreenCanvas === 'function') {
+    return new g.OffscreenCanvas(w, h);
+  }
+  return null;
+}
+
+/** 金色立绘离屏缓存：按 speciesId 缓存暖金染色后的画布，避免每帧重算 @type {Map<string, HTMLCanvasElement | null>} */
+const goldenSpriteCache = new Map();
+
+/**
+ * 生成暖金色调染色后的鱼立绘（首次调用时离屏渲染并缓存）
+ * @param {string} speciesId
+ * @param {HTMLImageElement} sprite
+ * @returns {HTMLCanvasElement | null}
+ */
+function getGoldenSprite(speciesId, sprite) {
+  if (goldenSpriteCache.has(speciesId)) return goldenSpriteCache.get(speciesId) || null;
+  const raw = /** @type {any} */ (sprite);
+  const sw = raw.naturalWidth ?? raw.width ?? 0;
+  const sh = raw.naturalHeight ?? raw.height ?? 0;
+  if (sw <= 0 || sh <= 0) return null;
+  const box = 160;
+  const aspect = sw / Math.max(1, sh);
+  const cw = Math.max(16, Math.round(aspect >= 1 ? box : box * aspect));
+  const ch = Math.max(16, Math.round(aspect >= 1 ? box / aspect : box));
+  const off = createOffscreenCanvas(cw, ch);
+  if (!off) {
+    goldenSpriteCache.set(speciesId, null);
+    return null;
+  }
+  const octx = off.getContext('2d');
+  if (!octx) {
+    goldenSpriteCache.set(speciesId, null);
+    return null;
+  }
+  octx.clearRect(0, 0, cw, ch);
+  octx.drawImage(sprite, 0, 0, cw, ch);
+  // 叠加暖金色柔光染色，保留原立绘明暗与墨线层次
+  octx.globalCompositeOperation = 'source-atop';
+  const grad = octx.createLinearGradient(0, 0, cw, ch);
+  grad.addColorStop(0, 'rgba(255, 232, 130, 0.52)');
+  grad.addColorStop(0.55, 'rgba(255, 198, 66, 0.42)');
+  grad.addColorStop(1, 'rgba(224, 152, 24, 0.48)');
+  octx.fillStyle = grad;
+  octx.fillRect(0, 0, cw, ch);
+  octx.globalCompositeOperation = 'source-over';
+  goldenSpriteCache.set(speciesId, off);
+  return off;
+}
+
+/**
+ * 绘制四角星芒（用于金色个体闪光粒子）
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x
+ * @param {number} y
+ * @param {number} r
+ */
+function drawGoldSparkleStar(ctx, x, y, r) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.quadraticCurveTo(x + r * 0.2, y - r * 0.2, x + r, y);
+  ctx.quadraticCurveTo(x + r * 0.2, y + r * 0.2, x, y + r);
+  ctx.quadraticCurveTo(x - r * 0.2, y + r * 0.2, x - r, y);
+  ctx.quadraticCurveTo(x - r * 0.2, y - r * 0.2, x, y - r);
+  ctx.fill();
+}
+
+/**
+ * 金色个体背光暖金光晕
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x
+ * @param {number} y
+ * @param {number} scale
+ * @param {number} time
+ */
+function drawGoldenAura(ctx, x, y, scale, time) {
+  const pulse = 1 + 0.08 * Math.sin(time * 3.4);
+  const rad = 42 * scale * pulse;
+  ctx.save();
+  if (typeof ctx.createRadialGradient === 'function') {
+    const glow = ctx.createRadialGradient(x, y, rad * 0.14, x, y, rad);
+    glow.addColorStop(0, 'rgba(255, 238, 150, 0.62)');
+    glow.addColorStop(0.55, 'rgba(255, 206, 78, 0.28)');
+    glow.addColorStop(1, 'rgba(255, 196, 60, 0)');
+    ctx.fillStyle = glow;
+  } else {
+    ctx.fillStyle = 'rgba(255, 220, 110, 0.32)';
+  }
+  ctx.beginPath();
+  ctx.arc(x, y, rad, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * 金色个体前景金粉闪光（优先 IMG-04 fx_gold_sparkle.png，未到时用程序星芒 + 金粉粒子）
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x
+ * @param {number} y
+ * @param {number} scale
+ * @param {number} time
+ */
+export function drawGoldenSparkles(ctx, x, y, scale, time) {
+  const fxImg = getMiscImage('fx_gold_sparkle');
+  ctx.save();
+  ctx.translate(x, y);
+  if (fxImg) {
+    const size = 80 * scale * (0.94 + 0.08 * Math.sin(time * 3.2));
+    ctx.globalAlpha = 0.78 + 0.2 * Math.sin(time * 4.5);
+    ctx.rotate(Math.sin(time * 1.4) * 0.12);
+    ctx.drawImage(fxImg, -size * 0.5, -size * 0.5, size, size);
+    ctx.restore();
+    return;
+  }
+
+  // 程序化金粉闪光：5 颗错峰闪烁星芒 + 细碎金粉点
+  const sparks = [
+    { a: 0.4, dist: 24, phase: 0.0, size: 5.5 },
+    { a: 1.9, dist: 27, phase: 1.3, size: 4.8 },
+    { a: 3.3, dist: 22, phase: 2.5, size: 6.0 },
+    { a: 4.7, dist: 28, phase: 3.7, size: 4.4 },
+    { a: 5.6, dist: 19, phase: 4.9, size: 5.0 },
+  ];
+  for (const spk of sparks) {
+    const tw = 0.5 + 0.5 * Math.sin(time * 4.2 + spk.phase);
+    if (tw < 0.12) continue;
+    const ang = spk.a + Math.sin(time * 0.9 + spk.phase) * 0.18;
+    const px = Math.cos(ang) * spk.dist * scale;
+    const py = Math.sin(ang) * spk.dist * 0.72 * scale - tw * 3 * scale;
+    ctx.globalAlpha = 0.35 + tw * 0.65;
+    ctx.fillStyle = '#fff5c2';
+    drawGoldSparkleStar(ctx, px, py, spk.size * scale * (0.65 + tw * 0.5));
+    ctx.fillStyle = '#ffd166';
+    drawGoldSparkleStar(ctx, px, py, spk.size * scale * (0.38 + tw * 0.3));
+  }
+  ctx.fillStyle = '#ffe58f';
+  for (let i = 0; i < 6; i++) {
+    const ph = (time * 0.9 + i * 0.43) % 1;
+    const px = Math.cos(i * 1.25 + time * 0.7) * 26 * scale;
+    const py = (12 - ph * 34) * scale;
+    ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.85;
+    ctx.beginPath();
+    ctx.arc(px, py, (1.1 + (i % 2) * 0.7) * scale, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * 绘制一只可爱的猫猫鱼（支持 8 种形态，贴图就绪时优先绘贴图；支持金色个体表现）
  * @param {CanvasRenderingContext2D} ctx
  * @param {import('../core/catfishData.js').CatfishSpecies} sp
  * @param {number} x
  * @param {number} y
  * @param {number} scale
  * @param {number} time
- * @param {number} facing 1=向右, -1=向左
+ * @param {number} [facing] 1=向右, -1=向左
+ * @param {{ golden?: boolean }} [opts]
  */
-export function drawCatfish(ctx, sp, x, y, scale, time, facing = 1) {
+export function drawCatfish(ctx, sp, x, y, scale, time, facing = 1, opts = {}) {
+  const isGolden = Boolean(opts?.golden);
+  if (isGolden) {
+    drawGoldenAura(ctx, x, y, scale, time);
+  }
+
   const sprite = sp?.id ? getCatfishImage(sp.id) : null;
   if (sprite) {
     ctx.save();
@@ -192,10 +404,18 @@ export function drawCatfish(ctx, sp, x, y, scale, time, facing = 1) {
     const aspect = spriteW / Math.max(1, spriteH);
     const drawW = aspect >= 1 ? CATFISH_SPRITE_BOX : CATFISH_SPRITE_BOX * aspect;
     const drawH = aspect >= 1 ? CATFISH_SPRITE_BOX / aspect : CATFISH_SPRITE_BOX;
-    ctx.drawImage(sprite, -drawW / 2, -drawH / 2, drawW, drawH);
+    const drawTarget = isGolden ? getGoldenSprite(sp.id, sprite) || sprite : sprite;
+    ctx.drawImage(drawTarget, -drawW / 2, -drawH / 2, drawW, drawH);
     ctx.restore();
+    if (isGolden) {
+      drawGoldenSparkles(ctx, x, y, scale, time);
+    }
     return;
   }
+
+  const bodyColor = isGolden ? '#ffd166' : sp.bodyColor;
+  const accentColor = isGolden ? '#d98a12' : sp.accentColor;
+  const finColor = isGolden ? '#fff0a8' : sp.finColor;
 
   ctx.save();
   ctx.translate(x, y);
@@ -208,7 +428,7 @@ export function drawCatfish(ctx, sp, x, y, scale, time, facing = 1) {
   // 尾巴 / 触手
   ctx.save();
   if (sp.shape === 'jelly') {
-    ctx.strokeStyle = sp.accentColor;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 2.6;
     for (let i = -2; i <= 2; i++) {
       ctx.beginPath();
@@ -219,8 +439,8 @@ export function drawCatfish(ctx, sp, x, y, scale, time, facing = 1) {
   } else {
     ctx.translate(-22, 0);
     ctx.rotate(wag);
-    ctx.fillStyle = sp.finColor;
-    ctx.strokeStyle = INK;
+    ctx.fillStyle = finColor;
+    ctx.strokeStyle = isGolden ? '#9a6510' : INK;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(0, 0);
@@ -233,8 +453,8 @@ export function drawCatfish(ctx, sp, x, y, scale, time, facing = 1) {
   ctx.restore();
 
   // 身体轮廓
-  ctx.fillStyle = sp.bodyColor;
-  ctx.strokeStyle = INK;
+  ctx.fillStyle = bodyColor;
+  ctx.strokeStyle = isGolden ? '#9a6510' : INK;
   ctx.lineWidth = 2.2;
   ctx.beginPath();
   if (sp.shape === 'puffer') {
@@ -252,7 +472,7 @@ export function drawCatfish(ctx, sp, x, y, scale, time, facing = 1) {
   ctx.stroke();
 
   // 猫耳（所有猫猫鱼的灵魂特征！）
-  ctx.fillStyle = sp.bodyColor;
+  ctx.fillStyle = bodyColor;
   for (const ex of [6, 16]) {
     ctx.beginPath();
     ctx.moveTo(ex - 5, -12);
@@ -265,7 +485,7 @@ export function drawCatfish(ctx, sp, x, y, scale, time, facing = 1) {
 
   // 品种特色花纹 / 发光灯笼
   if (sp.shape === 'goldfish' || sp.shape === 'carp') {
-    ctx.strokeStyle = sp.accentColor;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 2.5;
     for (const sx of [-6, 0, 6]) {
       ctx.beginPath();
@@ -274,7 +494,7 @@ export function drawCatfish(ctx, sp, x, y, scale, time, facing = 1) {
       ctx.stroke();
     }
   } else if (sp.shape === 'clown' || sp.shape === 'koi') {
-    ctx.fillStyle = sp.accentColor;
+    ctx.fillStyle = accentColor;
     ctx.beginPath();
     ctx.ellipse(-6, -4, 7, 10, 0.2, 0, Math.PI * 2);
     ctx.fill();
@@ -313,6 +533,9 @@ export function drawCatfish(ctx, sp, x, y, scale, time, facing = 1) {
   ctx.stroke();
 
   ctx.restore();
+  if (isGolden) {
+    drawGoldenSparkles(ctx, x, y, scale, time);
+  }
 }
 
 /**
@@ -340,12 +563,12 @@ export function resolveKittyPose(time, phase, look = {}) {
  * @param {number} y
  * @param {number} time
  * @param {'idle'|'charging'|'casting'|'waiting'|'biting'|'reeling'|'caught'|'escaped'} phase
- * @param {{ lean?: number, bounce?: number, shake?: number }} [look]
+ * @param {{ lean?: number, bounce?: number, shake?: number, squash?: number }} [look]
  */
 export function computeKittyTransform(x, y, time, phase, look = {}) {
   const pose = resolveKittyPose(time, phase, look);
   const breath = Math.sin(time * 2.8);
-  const squash = breath * 0.018;
+  const squash = breath * 0.018 - (look.squash ?? 0);
   return {
     x: x + pose.shake,
     y: y + breath * 1.5 - pose.bounce,
@@ -411,7 +634,7 @@ function anchorLocal(rect, anchor) {
  * @param {number} y
  * @param {number} time
  * @param {'idle'|'charging'|'casting'|'waiting'|'biting'|'reeling'|'caught'|'escaped'} phase
- * @param {{ skinId?: string, scarfId?: string | null, lean?: number, bounce?: number, shake?: number }} [look]
+ * @param {{ skinId?: string, scarfId?: string | null, lean?: number, bounce?: number, shake?: number, squash?: number }} [look]
  * @returns {KittyRig}
  */
 export function getKittyRig(x, y, time, phase, look = {}) {
@@ -440,7 +663,8 @@ export function getKittyRig(x, y, time, phase, look = {}) {
  * @param {number} time
  * @param {'idle'|'charging'|'casting'|'waiting'|'biting'|'reeling'|'caught'|'escaped'} phase
  * @param {string} hatId
- * @param {{ skinId?: string, scarfId?: string | null, lean?: number, bounce?: number, shake?: number }} [look]
+ * @param {{ skinId?: string, scarfId?: string | null, lean?: number, bounce?: number, shake?: number, squash?: number,
+ *   flat?: Record<string, HTMLImageElement | null>, tailAngle?: number }} [look]
  *   lean / bounce / shake 由 SceneRenderer 弹簧平滑后传入；不传时按 phase 给一个安全的默认姿态。
  * @returns {KittyRig} 本帧骨架，SceneRenderer 直接用同一份变换绘制鱼竿与前爪
  */
@@ -468,6 +692,61 @@ export function drawFishingKitty(ctx, x, y, time, phase, hatId, look = {}) {
 
   ctx.restore();
   return rig;
+}
+
+/** 岸边小猫和竿共用近侧前爪变换，竿绘制后再让这只爪盖住握把。 */
+export function drawRiggedKitty(ctx, x, y, pose, rig, skinId, hatId, scarfId) {
+  const skin = kittySkinRig(rig, skinId);
+  if (skin?.partsAvailable) {
+    const images = kittyRigImages(skinId, hatId, scarfId);
+    if (images.body && images.head && images.tail && images.arm_front) {
+      const frame = placeKittyRig(skin, pose, x, y + KITTY_SEAT_Y);
+      const draw = (id) => drawKittyLayer(ctx, frame.layers[id], () => {
+        if (id === 'face') {
+          if (skin.faceEnabled) drawKittyFace(ctx, pose, skin.anchors, skinId);
+        } else if (id === 'hat' || id === 'scarf') {
+          drawRigAccessory(ctx, skin, id, id === 'hat' ? hatId : scarfId, images[id]);
+        } else {
+          ctx.drawImage(images[id], 0, 0, skin.canvasSize, skin.canvasSize);
+        }
+      });
+      for (const id of skin.layers) if (id !== 'arm_front') draw(id);
+      return { grip: frame.grip, drawGrip: () => draw('arm_front') };
+    }
+  }
+
+  const look = { skinId, scarfId, lean: pose.body, bounce: pose.lift,
+    shake: pose.shift, squash: pose.squash };
+  const base = drawFishingKitty(ctx, x, y, pose.time, pose.phase, hatId, look);
+  return { grip: base.grip, drawGrip: (angle) => drawKittyGripPaws(ctx, base, angle) };
+}
+
+// The two lowest IMG-05 brims need enough room for the wide-eye face.
+const RIG_HAT_LIFT = { frog: 16, sailor: 12 };
+
+function drawRigAccessory(ctx, skin, id, item, image) {
+  if (!item || item === 'none') return;
+  if (image) {
+    const { x, y, size } = kittyAccessoryRect(skin, id);
+    const lift = id === 'hat' ? (RIG_HAT_LIFT[item] ?? 0) * skin.accessoryScale.hat : 0;
+    ctx.drawImage(image, x, y - lift, size, size);
+    return;
+  }
+  // Aligned assets can arrive after the original individual accessory sprites.
+  const hat = id === 'hat';
+  const legacy = hat ? getKittyHatImage(item) : getKittyScarfImage(item);
+  const fit = hat ? KITTY_HAT_FIT[item] || DEFAULT_HAT_FIT : KITTY_SCARF_FIT[item] || DEFAULT_SCARF_FIT;
+  const [x, y] = skin.anchors[id];
+  const scale = skin.accessoryScale[id] * (hat ? 3.6 : 3.35);
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  if (legacy && drawAnchoredAccessory(ctx, legacy, hat ? HAT_DRAW_SIZE : SCARF_DRAW_SIZE, { x: 0, y: 0 }, fit)) return;
+  if (hat) {
+    ctx.translate(0, PROCEDURAL_HAT_ANCHOR_Y);
+    drawProceduralHat(ctx, item);
+  } else {
+    drawProceduralScarf(ctx, item);
+  }
 }
 
 /** @param {string} phase @param {number} time */

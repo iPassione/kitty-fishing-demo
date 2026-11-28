@@ -127,8 +127,10 @@ export function drawDashedRect(ctx, x, y, w, h, r, stroke, fill = null, lineWidt
 
 /** @param {number} n */
 export function fmtNum(n) {
-  if (n >= 100000) return `${(n / 10000).toFixed(1)}w`;
-  if (n >= 10000) return `${(n / 10000).toFixed(2)}w`;
+  // 去掉末尾多余的 0：20000 → 2w，35000 → 3.5w，6000000 → 600w
+  const trim = (/** @type {string} */ t) => t.replace(/\.?0+$/, '');
+  if (n >= 100000) return `${trim((n / 10000).toFixed(1))}w`;
+  if (n >= 10000) return `${trim((n / 10000).toFixed(2))}w`;
   return String(Math.floor(n));
 }
 

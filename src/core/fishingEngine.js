@@ -1,6 +1,14 @@
 // @ts-check
-import { CATFISH_SPECIES, getSpeciesForBiome, getWeatherWeightMult } from './catfishData.js';
+import {
+  CATFISH_SPECIES,
+  SIZE_TIERS,
+  getGoldenChance,
+  getHugePity,
+  getSpeciesForBiome,
+  getWeatherWeightMult,
+} from './catfishData.js';
 import { createFishMotion, stepFishMotion } from './fishBehavior.js';
+import { getReelParams } from './reelDifficulty.js';
 import { defaultPlatform } from '../platform/adapter.js';
 
 const BASE_BITE_WINDOW = 1.9;
@@ -34,6 +42,126 @@ export const FEEL = Object.freeze({
   lineFollowRate: 10,
 });
 
+/**
+ * CLAUDE-01 抛竿距离手感。接口约定见 docs/design/CAST_FEEL.md。
+ * 蓄力功率 chargePower（0.08~1，来回扫）→ 落点远近 castDistance（0~1，越大越远）：
+ *   - 功率 ≤ goldenMax：距离从 minDistance 线性涨到 1；金色区（goldenMin~goldenMax）就是最远的那一段。
+ *   - goldenMax ~ overshootStart：最远，但不算金色。
+ *   - 超过 overshootStart：“用力过猛”，落点反而变近（功率 1 时只有 overshootDistanceAtMax），
+ *     鱼线还会打个结，落水后要多等 tangleSeconds 秒才开始有鱼来。
+ * 距离对玩法的影响（线性插值，近 → 远）：等鱼时间 × waitMult、稀有加成 + rareBonus、飞行时长 flightTime、弧高 apex。
+ * 数值经 tools/sim/economySim.mjs 30 天模拟确认，主线节奏与改动前相差在 ±2 天以内；改动后请重跑。
+ */
+export const CAST_FEEL = Object.freeze({
+  goldenMin: 0.72,
+  goldenMax: 0.9,
+  minDistance: 0.12,
+  overshootStart: 0.94,
+  overshootDistanceAtMax: 0.6,
+  tangleSeconds: 0.9,
+  flightTimeNear: 0.32,
+  flightTimeFar: 0.62,
+  apexNear: 0.35,
+  apexFar: 1,
+  waitMultNear: 0.7,
+  waitMultFar: 1.15,
+  rareBonusNear: -0.06,
+  rareBonusFar: 0.03,
+  /** bobberDepth（兼容字段）= lerp(depthNear, depthFar, castDistance)，范围落在旧渲染层能画的 0.35~0.82 之内 */
+  depthNear: 0.45,
+  depthFar: 0.8,
+});
+
+/**
+ * @typedef {Object} CastProfile
+ * @property {number} distance 落点远近 0~1
+ * @property {boolean} golden 是否金色抛竿
+ * @property {boolean} overshoot 是否用力过猛（落点变近、鱼线打结）
+ * @property {number} flightTime 飞行秒数
+ * @property {number} apex 弧线相对高度 0~1
+ * @property {number} waitMult 等鱼时间倍率
+ * @property {number} rareBonus 稀有加成（加到 rareBoost 上，可为负）
+ * @property {number} tangleSeconds 打结额外等待秒数
+ * @property {number} depth 兼容字段 bobberDepth 的值
+ */
+
+/**
+ * 由蓄力功率算出这一竿的全部抛竿参数（纯函数）。
+ * @param {number} chargePower
+ * @returns {CastProfile}
+ */
+export function getCastProfile(chargePower) {
+  const C = CAST_FEEL;
+  const p = Math.min(1, Math.max(0, Number(chargePower) || 0));
+  const golden = p >= C.goldenMin && p <= C.goldenMax;
+  const overshoot = p > C.overshootStart;
+  let distance;
+  if (p <= C.goldenMax) {
+    distance = lerp(C.minDistance, 1, Math.max(0, p - 0.08) / (C.goldenMax - 0.08));
+  } else if (!overshoot) {
+    distance = 1;
+  } else {
+    distance = lerp(1, C.overshootDistanceAtMax, (p - C.overshootStart) / (1 - C.overshootStart));
+  }
+  distance = Math.min(1, Math.max(0, distance));
+  return {
+    distance,
+    golden,
+    overshoot,
+    flightTime: lerp(C.flightTimeNear, C.flightTimeFar, distance),
+    apex: lerp(C.apexNear, C.apexFar, distance),
+    waitMult: lerp(C.waitMultNear, C.waitMultFar, distance),
+    rareBonus: lerp(C.rareBonusNear, C.rareBonusFar, distance),
+    tangleSeconds: overshoot ? C.tangleSeconds : 0,
+    depth: lerp(C.depthNear, C.depthFar, distance),
+  };
+}
+
+/**
+ * 手感事件（CLAUDE-01）。渲染层 / 音效层每帧调用 engine.drainFeelEvents() 取走，用来挂动作、镜头和音效。
+ * 每条事件形如 { type, time, ...data }，time 是 engine.time。
+ *   charge_start                                   开始蓄力
+ *   cast_release   { power, distance, golden, overshoot, flightTime }  出手
+ *   splash         { distance, golden }             浮漂落水（landedAt 同一刻）
+ *   line_tangle    { seconds }                      用力过猛，鱼线打结（紧跟 splash）
+ *   nibble                                          浮漂轻动（试探）
+ *   bite           { window }                       咬钩，开始计提竿窗口
+ *   hook           { perfect }                      提竿成功，进入遛鱼
+ *   perfect_hook                                    Perfect 提竿（紧跟 hook）
+ *   struggle_warn  { lead }                         挣扎预警开始，lead 秒后挣扎
+ *   struggle_start { duration }                     挣扎开始
+ *   struggle_end                                    挣扎结束
+ *   zone_exit / zone_enter                          浮标离开 / 回到舒适区
+ *   catch          { speciesId, golden }            钓起
+ *   escape         { from: 'biting' | 'reeling' }   脱钩
+ *   rescue                                          看广告救回
+ * 没人取的时候队列最多保留 FEEL_EVENT_QUEUE_MAX 条（丢最早的），不会无限增长。
+ */
+export const FEEL_EVENT_TYPES = Object.freeze([
+  'charge_start',
+  'cast_release',
+  'splash',
+  'line_tangle',
+  'nibble',
+  'bite',
+  'hook',
+  'perfect_hook',
+  'struggle_warn',
+  'struggle_start',
+  'struggle_end',
+  'zone_exit',
+  'zone_enter',
+  'catch',
+  'escape',
+  'rescue',
+]);
+export const FEEL_EVENT_QUEUE_MAX = 64;
+
+/** @param {number} a @param {number} b @param {number} t */
+function lerp(a, b, t) {
+  return a + (b - a) * Math.min(1, Math.max(0, t));
+}
+
 /** @param {number} t 0~1 */
 const easeOutCubic = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 
@@ -65,7 +193,19 @@ export class FishingEngine {
     this.castProgress = 0;
     /** 抛竿轨迹的缓动进度 0~1（easeOutCubic(castProgress)），供渲染层画更自然的抛物线（M3-01） */
     this.castEase = 0;
-    this.bobberDepth = 0.65; // 0.35 ~ 0.82
+    /** 兼容字段：离镜头的远近，和 castDistance 同向（越大越远），范围约 0.45~0.8（CLAUDE-01 起含义反转） */
+    this.bobberDepth = 0.65;
+    /** CLAUDE-01 抛竿距离：出手时确定，到下一次出手前保持不变（等鱼、遛鱼时渲染层仍可读） */
+    this.castDistance = 0.6;
+    this.castFlightTime = 0.5;
+    this.castApex = 0.6;
+    /** 落水时刻（engine.time），没落过水为 -1 */
+    this.landedAt = -1;
+    /** 这一竿是否用力过猛（落点变近、鱼线打结） */
+    this.castOvershoot = false;
+    /** 这一竿的等鱼时间倍率与稀有加成（由 castDistance 决定） */
+    this.castWaitMult = 1;
+    this.castRareBonus = 0;
 
     // 等待与试探咬钩
     this.waitTimer = 0;
@@ -95,6 +235,22 @@ export class FishingEngine {
     this.targetTimer = 0;
     this.zoneHalfWidth = 0.16;
     this.inZone = true;
+    /**
+     * 本次遛鱼的难度参数（M3-02，见 reelDifficulty.js）
+     * @type {import('./reelDifficulty.js').ReelParams | null}
+     */
+    this.reelParams = null;
+    /** 不挣扎时的舒适区半宽；zoneHalfWidth 是挣扎缩小后的实时值，渲染层直接画它 */
+    this.zoneBaseHalfWidth = 0.16;
+    /** 挣扎（M3-02，仅珍稀与传说）：距下次挣扎的秒数、本次挣扎剩余秒数、平滑后的挣扎强度 0~1、是否在预警、本次遛鱼挣扎次数 */
+    this.struggleTimer = 0;
+    this.struggleRemaining = 0;
+    this.struggleLevel = 0;
+    this.struggleWarning = false;
+    this.struggleCount = 0;
+    /** 上一次脱逃发生在哪个阶段（M3-05）：遛鱼中脱钩的鱼可以看广告救回来，没提竿错过的不行 */
+    /** @type {'biting' | 'reeling' | null} */
+    this.escapedFrom = null;
     /** 连续离开舒适区的秒数；不超过 FEEL.graceSeconds 时不扣进度（M3-01） */
     this.outOfZoneTime = 0;
     /** 连续待在舒适区的秒数，用于节奏奖励（M3-01） */
@@ -106,6 +262,17 @@ export class FishingEngine {
     this.rodBendVel = 0;
     /** 鱼线绷紧度 0~1 */
     this.lineTension = 0;
+    /**
+     * CLAUDE-01 遛鱼拉力，供小猫跟着晃（只读，平滑过）。
+     * pullDir -1~1：鱼往哪边拉。取自舒适区的移动方向，正值 = 舒适区往 1 那头（张力条上方）跑；屏幕上对应哪边由渲染层定。
+     * pullForce 0~1：拉力大小。挣扎、离开舒适区、舒适区跑得快时更大；咬钩瞬间也会猛拽一下。
+     */
+    this.pullDir = 0;
+    this.pullForce = 0;
+    /** @type {number | null} */
+    this._pullPrevTarget = null;
+    /** @type {Array<{ type: string, time: number, [key: string]: unknown }>} */
+    this.feelEvents = [];
     /** 喵鱼舒适区的移动行为状态，见 fishBehavior.js；targetPos / targetGoal / targetTimer 由它同步 */
     /** @type {import('./fishBehavior.js').FishMotion | null} */
     this.fishMotion = null;
@@ -130,6 +297,22 @@ export class FishingEngine {
 
   vibrate() {
     this.platform.vibrateShort?.();
+  }
+
+  /**
+   * 记一条手感事件（见 FEEL_EVENT_TYPES）
+   * @param {string} type @param {Record<string, unknown>} [data]
+   */
+  emitFeel(type, data) {
+    this.feelEvents.push({ type, time: this.time, ...(data || {}) });
+    if (this.feelEvents.length > FEEL_EVENT_QUEUE_MAX) this.feelEvents.splice(0, this.feelEvents.length - FEEL_EVENT_QUEUE_MAX);
+  }
+
+  /** 取走并清空积攒的手感事件，按发生顺序 */
+  drainFeelEvents() {
+    const out = this.feelEvents;
+    this.feelEvents = [];
+    return out;
   }
 
   /** @param {string} text */
@@ -167,6 +350,7 @@ export class FishingEngine {
       this.chargeU = 0;
       this.chargePower = 0.08;
       this.chargeDir = 1;
+      this.emitFeel('charge_start');
       return;
     }
     if (this.phase === 'biting') {
@@ -187,17 +371,34 @@ export class FishingEngine {
     this.phase = 'casting';
     this.castProgress = 0;
     this.castEase = 0;
-    this.rodBendVel += FEEL.castFlick; // 前甩
-    this.isGoldenCast = this.chargePower >= 0.72 && this.chargePower <= 0.9;
-    this.bobberDepth = 0.48 + this.chargePower * 0.3;
+    const cast = getCastProfile(this.chargePower);
+    // 前甩力度随距离略增，远竿甩得更狠
+    this.rodBendVel += FEEL.castFlick * (0.8 + 0.4 * cast.distance);
+    this.isGoldenCast = cast.golden;
+    this.castDistance = cast.distance;
+    this.castFlightTime = cast.flightTime;
+    this.castApex = cast.apex;
+    this.castOvershoot = cast.overshoot;
+    this.castWaitMult = cast.waitMult;
+    this.castRareBonus = cast.rareBonus;
+    this.bobberDepth = cast.depth;
     // 出手即锁定海域并扣除 1 个消耗型鱼饵（不论之后是否钓起）
     const gs = /** @type {any} */ (this.gameState);
     this.castBiomeId = typeof gs.currentBiomeId === 'string' ? gs.currentBiomeId : null;
     this.castBait = typeof gs.consumeBaitForCast === 'function' ? gs.consumeBaitForCast() : null;
     this.castWeatherId = typeof gs.getCurrentWeather === 'function' ? gs.getCurrentWeather()?.id ?? null : null;
     this.sfx('cast');
+    this.emitFeel('cast_release', {
+      power: this.chargePower,
+      distance: cast.distance,
+      golden: cast.golden,
+      overshoot: cast.overshoot,
+      flightTime: cast.flightTime,
+    });
     if (this.isGoldenCast) {
       this.showFeedback('✨ 金色波纹抛竿！稀有概率 UP');
+    } else if (cast.overshoot) {
+      this.showFeedback('用力过猛，鱼线打了个结……');
     }
   }
 
@@ -210,7 +411,10 @@ export class FishingEngine {
 
   pickCatfish() {
     const rareBoost =
-      this.gameState.getRareChanceBonus() + (this.isGoldenCast ? 0.18 : 0) + (this.castBait?.rareBonus || 0);
+      this.gameState.getRareChanceBonus() +
+      (this.isGoldenCast ? 0.18 : 0) +
+      (this.castBait?.rareBonus || 0) +
+      (Number(this.castRareBonus) || 0);
     const pool = this.getCastPool();
     const weighted = pool.map((sp) => {
       let w = sp.weight * getWeatherWeightMult(sp, this.castWeatherId);
@@ -239,11 +443,67 @@ export class FishingEngine {
     this.inZone = true;
     this.fishMotion = createFishMotion(this.activeSpecies);
     this.syncTargetFromMotion();
-    this.zoneHalfWidth = Math.max(0.11, 0.19 - this.activeSpecies.difficulty * 0.014 + rod.zoneBonus);
+    // 难度由稀有度档案 + 鱼种 difficulty + 逗猫竿操控共同决定（M3-02）
+    this.reelParams = getReelParams(this.activeSpecies, rod);
+    this.zoneBaseHalfWidth = this.reelParams.zoneHalfWidth;
+    this.zoneHalfWidth = this.zoneBaseHalfWidth;
+    this.struggleRemaining = 0;
+    this.struggleLevel = 0;
+    this.struggleWarning = false;
+    this.struggleCount = 0;
+    const st = this.reelParams.struggle;
+    // 第一次挣扎至少晚 1 秒，给玩家先稳住的时间
+    this.struggleTimer = st ? st.interval[0] + 1 + Math.random() * (st.interval[1] - st.interval[0]) : 0;
     this.vibrate();
+    this._pullPrevTarget = null;
+    this.emitFeel('hook', { perfect: isPerfect });
     if (isPerfect) {
+      this.emitFeel('perfect_hook');
       this.showFeedback('🌟 Perfect 提竿！+15% 进度');
     }
+  }
+
+  /**
+   * 推进挣扎状态（M3-02）。返回鱼速倍率；同时更新实时舒适区半宽 zoneHalfWidth。
+   * 挣扎开始时震动一次；挣扎前 warnSeconds 秒内 struggleWarning 为 true，供界面做预警。
+   * 不挣扎的鱼（普通、稀有）不改 zoneHalfWidth。
+   * @param {number} dt
+   * @param {import('./reelDifficulty.js').ReelParams} params
+   */
+  updateStruggle(dt, params) {
+    const st = params.struggle;
+    if (!st) {
+      this.struggleWarning = false;
+      return 1;
+    }
+    if (this.struggleRemaining > 0) {
+      this.struggleRemaining -= dt;
+      if (this.struggleRemaining <= 0) {
+        this.struggleRemaining = 0;
+        this.struggleTimer = st.interval[0] + Math.random() * (st.interval[1] - st.interval[0]);
+        this.emitFeel('struggle_end');
+      }
+    } else {
+      this.struggleTimer -= dt;
+      if (this.struggleTimer <= 0) {
+        this.struggleRemaining = st.duration;
+        this.struggleCount += 1;
+        this.vibrate();
+        this.emitFeel('struggle_start', { duration: st.duration });
+      }
+    }
+    const warning = this.struggleRemaining <= 0 && this.struggleTimer <= st.warnSeconds;
+    if (warning && !this.struggleWarning) this.emitFeel('struggle_warn', { lead: Math.max(0, this.struggleTimer) });
+    this.struggleWarning = warning;
+    const target = this.struggleRemaining > 0 ? 1 : 0;
+    this.struggleLevel += (target - this.struggleLevel) * Math.min(1, dt * 8);
+    if (this.struggleRemaining > 0 || this.struggleLevel > 0.001) {
+      this.zoneHalfWidth = this.zoneBaseHalfWidth * (1 - (1 - st.zoneScale) * this.struggleLevel);
+    } else if (this.struggleLevel !== 0) {
+      this.struggleLevel = 0;
+      this.zoneHalfWidth = this.zoneBaseHalfWidth;
+    }
+    return 1 + (st.speedMult - 1) * this.struggleLevel;
   }
 
   /** 当前阶段下鱼线绷紧度的目标值 0~1 */
@@ -258,6 +518,7 @@ export class FishingEngine {
       case 'reeling': {
         let t = this.isHolding ? 0.55 : 0.3;
         if (!this.inZone) t += 0.35; // 鱼在挣扎
+        t += 0.3 * this.struggleLevel; // 珍稀/传说鱼周期性挣扎时鱼线更紧
         t += 0.15 * Math.min(1, Math.abs(this.tensionVel) / 1.5);
         return Math.min(1, Math.max(0, t));
       }
@@ -292,6 +553,7 @@ export class FishingEngine {
    */
   updateFeel(dt) {
     if (!(dt > 0)) return;
+    this.updatePull(dt);
     this.lineTension += (this.lineTensionTarget() - this.lineTension) * Math.min(1, dt * FEEL.lineFollowRate);
     this.lineTension = Math.min(1, Math.max(0, this.lineTension));
 
@@ -314,6 +576,34 @@ export class FishingEngine {
     }
   }
 
+  /**
+   * 遛鱼拉力（CLAUDE-01）：pullDir 跟舒适区的移动方向，pullForce 跟挣扎、离区和咬钩。指数平滑，不会瞬切。
+   * @param {number} dt
+   */
+  updatePull(dt) {
+    let dirTarget = 0;
+    let forceTarget = 0;
+    if (this.phase === 'reeling') {
+      const prev = this._pullPrevTarget;
+      const vel = prev === null ? 0 : (this.targetPos - prev) / dt;
+      this._pullPrevTarget = this.targetPos;
+      dirTarget = Math.tanh(vel / 0.5);
+      forceTarget = 0.25 + 0.45 * this.struggleLevel + (this.inZone ? 0 : 0.25) + 0.2 * Math.abs(dirTarget);
+    } else {
+      this._pullPrevTarget = null;
+      if (this.phase === 'biting') {
+        // 咬钩：鱼一下一下往下拽
+        dirTarget = 0.4 * Math.sin(this.time * 11);
+        forceTarget = 0.6 + 0.15 * Math.sin(this.time * 30);
+      } else if (this.phase === 'waiting') {
+        forceTarget = 0.2 * this.nibblePulse;
+      }
+    }
+    const k = Math.min(1, dt * 8);
+    this.pullDir += (Math.max(-1, Math.min(1, dirTarget)) - this.pullDir) * k;
+    this.pullForce += (Math.max(0, Math.min(1, forceTarget)) - this.pullForce) * k;
+  }
+
   syncTargetFromMotion() {
     const m = this.fishMotion;
     if (!m) return;
@@ -328,7 +618,59 @@ export class FishingEngine {
       this.caughtResult = null;
       this.activeSpecies = null;
       this.fishMotion = null;
+      this.escapedFrom = null;
     }
+  }
+
+  /**
+   * 掷这条鱼的体长。CLAUDE-02 特大保底：这种鱼还没钓到过特大、这一条又是第 HUGE_PITY 条及以后时，
+   * 只在特大档里掷（仍然随机，不是固定取最大值）。保留 1 位小数。
+   * @param {import('./catfishData.js').CatfishSpecies} sp
+   */
+  rollCatchCm(sp) {
+    const span = sp.maxCm - sp.minCm;
+    const ent = /** @type {any} */ (this.gameState).encyclopedia?.[sp.id];
+    const count = (Number(ent?.count) || 0) + 1;
+    const hugeRatio = SIZE_TIERS.find((t) => t.id === 'huge')?.minRatio ?? 0.95;
+    const pity = !ent?.huge && count >= getHugePity(sp.rarity);
+    const ratio = pity ? hugeRatio + Math.random() * (1 - hugeRatio) : Math.random();
+    // 向上取整到 0.1，保证保底那一条不会因为舍入掉出特大档
+    const cm = sp.minCm + ratio * span;
+    return pity ? Math.min(sp.maxCm, Math.ceil(cm * 10) / 10) : Math.round(cm * 10) / 10;
+  }
+
+  /** 能否把刚脱钩的鱼救回来（M3-05）：只有遛鱼途中脱钩、还没离开结果画面时可以 */
+  canRescueEscaped() {
+    return this.phase === 'escaped' && this.escapedFrom === 'reeling' && Boolean(this.activeSpecies && this.reelParams);
+  }
+
+  /**
+   * 把刚脱钩的鱼救回来，从 progress 的进度继续遛（同一条鱼、同样的难度）。
+   * 由界面在玩家看完激励视频、GameState.applyAdReward('rescue_fish') 成功后调用。
+   * @param {number} progress
+   * @returns {boolean}
+   */
+  rescueEscaped(progress) {
+    if (!this.canRescueEscaped()) return false;
+    this.phase = 'reeling';
+    this.escapedFrom = null;
+    this.reelProgress = Math.min(0.95, Math.max(0.05, progress));
+    this.tensionPos = this.targetPos;
+    this.tensionVel = 0;
+    this.outOfZoneTime = 0;
+    this.zoneStreak = 0;
+    this.inZone = true;
+    this.isHolding = false;
+    this.struggleRemaining = 0;
+    this.struggleLevel = 0;
+    this.zoneHalfWidth = this.zoneBaseHalfWidth;
+    const st = this.reelParams?.struggle;
+    if (st) this.struggleTimer = st.interval[0] + 1;
+    this.showFeedback('用猫薄荷把它哄回来了！');
+    this.vibrate();
+    this._pullPrevTarget = null;
+    this.emitFeel('rescue');
+    return true;
   }
 
   /** @param {number} dt @param {number} bobberX @param {number} bobberY */
@@ -379,15 +721,21 @@ export class FishingEngine {
     }
 
     if (this.phase === 'casting') {
-      this.castProgress += dt * 2.2;
+      const flight = this.castFlightTime > 0 ? this.castFlightTime : 1 / 2.2;
+      this.castProgress += dt / flight;
       this.castEase = easeOutCubic(this.castProgress);
       if (this.castProgress >= 1) {
         this.castProgress = 1;
         this.castEase = 1;
         this.phase = 'waiting';
+        this.landedAt = this.time;
         this.nibblesLeft = 1 + Math.floor(Math.random() * 2);
-        this.waitTimer = 1.1 + Math.random() * 1.1;
+        // 远竿等得久、近竿咬得快（CLAUDE-01）；用力过猛时鱼线打结，额外多等一会儿
+        const tangle = this.castOvershoot ? CAST_FEEL.tangleSeconds : 0;
+        this.waitTimer = (1.1 + Math.random() * 1.1) * this.castWaitMult + tangle;
         this.sfx('splash');
+        this.emitFeel('splash', { distance: this.castDistance, golden: this.isGoldenCast });
+        if (tangle > 0) this.emitFeel('line_tangle', { seconds: tangle });
         this.spawnRipple(bobberX, bobberY, this.isGoldenCast ? 'rgba(255,214,102,0.95)' : 'rgba(255,255,255,0.85)');
         this.spawnSplash(bobberX, bobberY, 10, '#f4fbff');
       }
@@ -400,14 +748,16 @@ export class FishingEngine {
         if (this.nibblesLeft > 0) {
           this.nibblesLeft -= 1;
           this.nibblePulse = 1;
-          this.waitTimer = 0.85 + Math.random() * 0.9;
+          this.waitTimer = (0.85 + Math.random() * 0.9) * this.castWaitMult;
           this.sfx('nibble');
+          this.emitFeel('nibble');
           this.spawnRipple(bobberX, bobberY, 'rgba(255,255,255,0.75)');
         } else {
           this.phase = 'biting';
           this.biteTimer = 0;
           this.biteWindow = BASE_BITE_WINDOW + (this.castBait?.biteWindowBonus || 0);
           this.sfx('bite');
+          this.emitFeel('bite', { window: this.biteWindow });
           this.vibrate();
           this.spawnRipple(bobberX, bobberY, 'rgba(255,190,92,0.95)');
           this.spawnSplash(bobberX, bobberY, 14, '#fff8e7');
@@ -420,8 +770,10 @@ export class FishingEngine {
       this.biteTimer += dt;
       if (this.biteTimer >= this.biteWindow) {
         this.phase = 'escaped';
+        this.escapedFrom = 'biting';
         this.rodBendVel += FEEL.escapeSnap;
         this.sfx('escape');
+        this.emitFeel('escape', { from: 'biting' });
         this.showFeedback('喵鱼摇着尾巴溜走啦~');
       }
       return;
@@ -444,19 +796,24 @@ export class FishingEngine {
         this.tensionVel = Math.min(0, this.tensionVel);
       }
 
+      const params = this.reelParams || (this.reelParams = getReelParams(sp, rod));
+      const speedFactor = this.updateStruggle(dt, params);
+
       // 喵鱼目标区间游动
-      // 节奏由鱼种的 behavior 配置决定（未配置时为 M1 的平稳游动）
+      // 节奏由鱼种的 behavior 配置决定（未配置时为 M1 的平稳游动）；速度用 M3-02 的游动难度，挣扎时加速
       if (!this.fishMotion) this.fishMotion = createFishMotion(sp);
-      stepFishMotion(this.fishMotion, sp.difficulty, dt);
+      stepFishMotion(this.fishMotion, params.motionDifficulty * speedFactor, dt);
       this.syncTargetFromMotion();
 
+      const wasInZone = this.inZone;
       this.inZone = Math.abs(this.tensionPos - this.targetPos) <= this.zoneHalfWidth;
+      if (wasInZone !== this.inZone) this.emitFeel(this.inZone ? 'zone_enter' : 'zone_exit');
       if (this.inZone) {
         this.outOfZoneTime = 0;
         this.zoneStreak += dt;
         // 稳定在绿区越久收线越顺，最多 +5%
         const streakBonus = Math.min(FEEL.streakMaxBonus, this.zoneStreak * FEEL.streakRampPerSec);
-        const gainRate = ((0.34 * rod.reelSpeed) / (0.78 + sp.difficulty * 0.14)) * (1 + streakBonus);
+        const gainRate = params.gainRate * (1 + streakBonus);
         this.reelProgress += gainRate * dt;
         if (Math.random() < dt * 7) {
           this.spawnSplash(bobberX, bobberY, 2, '#eef9ff');
@@ -467,23 +824,36 @@ export class FishingEngine {
         const before = this.outOfZoneTime;
         this.outOfZoneTime += dt;
         const penalized = Math.max(0, this.outOfZoneTime - Math.max(before, FEEL.graceSeconds));
-        this.reelProgress -= 0.17 * penalized;
+        this.reelProgress -= params.lossRate * penalized;
       }
 
       if (this.reelProgress >= 1) {
         this.reelProgress = 1;
-        const cm = Math.round((sp.minCm + Math.random() * (sp.maxCm - sp.minCm)) * 10) / 10;
-        const meta = this.gameState.recordCatch(sp.id, cm);
+        const cm = this.rollCatchCm(sp);
+        // M3-07 金色个体：按稀有度掷一次；金粉小鱼干饵等鱼饵可以提高倍数
+        const golden = Math.random() < getGoldenChance(sp.rarity) * (this.castBait?.goldenMult || 1);
+        const meta = this.gameState.recordCatch(sp.id, cm, { golden, biomeId: this.castBiomeId });
         this.caughtResult = { species: sp, cm, ...meta };
         this.phase = 'caught';
+        // M3-07 收藏里程碑到账提示
+        const ms = Array.isArray(meta?.milestones) ? meta.milestones : [];
+        if (ms.length) {
+          const last = ms[ms.length - 1];
+          const purr = ms.reduce((a, m) => a + m.rewardPurr, 0);
+          const food = ms.reduce((a, m) => a + m.rewardFood, 0);
+          this.showFeedback(`收藏 ${last.stars} 星达成！+${purr} 咕噜币、+${food} 鱼粮`);
+        }
         this.sfx('catch');
+        this.emitFeel('catch', { speciesId: sp.id, golden });
         this.vibrate();
         this.spawnSplash(bobberX, bobberY, 22, '#ffe8a3');
       } else if (this.reelProgress <= 0) {
         this.reelProgress = 0;
         this.phase = 'escaped';
+        this.escapedFrom = 'reeling';
         this.rodBendVel += FEEL.escapeSnap;
         this.sfx('escape');
+        this.emitFeel('escape', { from: 'reeling' });
         this.showFeedback('毛线球松开啦，下次一定哄上来！');
       }
     }

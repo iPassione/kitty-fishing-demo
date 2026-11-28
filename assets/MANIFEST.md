@@ -1,9 +1,9 @@
 # 美术资产清单（Assets Manifest）
 
 > 风格基准：风格 A（彩铅水粉绘本风，参考 `docs/concepts/style_a_picture_book.jpg` 与 `docs/concepts/catfish_concept_sheet.jpg`）。
-> 运行期资产已按 OPT-01 压缩。抖音小游戏暂存包通过 4 MB 预算检查；详情见 `docs/MACHINE_HANDOFF.md`。
+> 运行期资产已按 OPT-01 压缩，再按 DS-02 压到主包余量 739.8 KB（详见文末「DS-02 包体减重」）。抖音小游戏暂存包通过 4 MB 预算检查；详情见 `docs/MACHINE_HANDOFF.md`。
 
-## 已交付：首批 8 种猫猫鱼立绘（M1，全部头朝右，320×320 RGBA）
+## 已交付：首批 8 种猫猫鱼立绘（M1，全部头朝右，256×256 RGBA）
 
 - `assets/catfish/orange_goldfish.png` — 大橘胖头鱼（已视觉验收）
 - `assets/catfish/tuxedo_clown.png` — 奶牛小丑鱼（已视觉验收）
@@ -23,10 +23,10 @@
 
 ## ART-03 已交付
 
-- `assets/catfish/`（320×320 RGBA，头朝右；由 OPT-01 压缩）
+- `assets/catfish/`（256×256 RGBA，头朝右；由 OPT-01 压缩，DS-02 降到 256）
   - 海域鱼：`bluecat_trout.png`、`mainecoon_catfish.png`、`persian_angelfish.png`、`fold_moonfish.png`、`abyssinian_comet.png`、`silver_star_whale.png`
   - 天气鱼：`frog_raincoat_cat.png`、`sunflower_ginger.png`、`milktea_sunset_carp.png`、`nebula_bombay.png`
-- `assets/decor/`（384×384 RGBA）：`lotus.png`、`paper_lantern.png`、`shell_castle.png`
+- `assets/decor/`（256×256 RGBA）：`lotus.png`、`paper_lantern.png`、`shell_castle.png`
 - `assets/ui/`（64×64 RGBA）：`icon_shell.png`、`icon_purr.png`、`tab_fishing.png`、`tab_aquarium.png`、`tab_book.png`、`tab_shop.png`、`icon_yarn.png`、`icon_map.png`
 
 ## ART-04 抖音上架物料
@@ -54,3 +54,69 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 - `assets/kitty/skin_orange_tabby.png`、`skin_calico.png`、`skin_tuxedo.png`、`skin_black_cat.png`：256×256 RGBA；共用坐姿与画布，附件锚点为近似对齐，毛色及花纹各异。手绘轮廓有小幅细节差异；双爪留空，可由程序绘制鱼竿。
 - `assets/scenes/pier_wood.png`：320×160 RGBA；彩铅手绘暖棕木板与木桩，透明背景。; 甲板上沿归一化 y 约 24% (y=38/160)
 - 皮肤归一化锚点（x/y，原点为左上）：两耳间帽饰参考 `(50%, 24%)`；颈部围巾 `(50%, 50%)`；双爪交握中心 `(约 69%, 64%)`；坐垫基线 `约 92%`。
+
+## DS-02 包体减重（2026-11-27）
+
+`node minigame/build.mjs` 从 **4.10 MB（超出 103.5 KB）** 降到 **3.28 MB（余量 739.8 KB）**。
+只做降采样与重压，没有换图、没有改文件名、没有动 `assets/scenes/` 的 4 张背景。
+
+| 组 | 处理 | 尺寸 | 体积 |
+| --- | --- | --- | --- |
+| `assets/catfish/*.png`（18 张） | `tools/optimize_assets.py --write --fish-max 256`，LANCZOS 降采样 + `optimize=True, compress_level=9` | 320→256 | 1904.6 KB → 1284.2 KB |
+| `assets/decor/*.png`（3 张） | 同上手法长边缩到 256（脚本的 `plan_other_png` 不降采样，用一次性脚本处理） | 384→256 | 428.8 KB → 202.2 KB |
+
+**为什么是 256**：鱼最大绘制尺寸出现在「钓起弹窗」——`CATFISH_SPRITE_BOX = 72` × `scale 1.55` × `dpr 2` ≈ 223 device px；
+摆件最大是 `shell_castle` 的 128 逻辑 px × `dpr 2` = 256 device px。256 仍 ≥ 实际渲染像素，所以显示不出差异。
+
+**验证**：把压缩前后按实际显示尺寸缩放并合成到水体底色上逐像素比对（21 张全量）——
+猫猫鱼最大通道差 5～9/255，差值 >8/255 的像素最多 0.004%（仅 `tabby_carp` 一张）；摆件完全为 0。对比图见 DS-02 的 PR。
+
+**没有压缩的部分**：`assets/scenes/` 的 4 张 720×1280 背景（全屏铺底，压了看得出）、
+`assets/ui/title_logo.png`（字标，边缘锐度敏感）、`assets/kitty/` 的皮肤与配饰（贴在 256 画布上，已接近 1:1）。
+若后续还要余量，优先走 GPT-05 的分包，而不是继续压这几张。
+
+**原图备份**：`assets/.art-tmp/original/`（已在 `.gitignore` 中，不入库）。
+
+<!-- DS01:MANIFEST:BEGIN -->
+
+## 管线自动清单（tools/asset_pipeline）
+
+> 共 33 个文件 / 0.62 MB ｜ DS-04 与 DS-05 两次运行的结果，集成时手工合并 ｜ 手改会被下次运行覆盖
+
+| 文件 | 组 | 尺寸 | 体积 | 来源 |
+| --- | --- | --- | --- | --- |
+| `assets/gear/bobber_golden_lure.png` | gear | 96×96 | 11.5 KB | DS-04 |
+| `assets/kitty/rig/accessories/hat_beret.png` | kitty | 256×256 | 11.8 KB | DS-05 |
+| `assets/kitty/rig/accessories/hat_frog.png` | kitty | 256×256 | 28.3 KB | DS-05 |
+| `assets/kitty/rig/accessories/hat_sailor.png` | kitty | 256×256 | 19.1 KB | DS-05 |
+| `assets/kitty/rig/accessories/hat_star_nightcap.png` | kitty | 256×256 | 18.2 KB | DS-05 |
+| `assets/kitty/rig/accessories/hat_straw.png` | kitty | 256×256 | 20.3 KB | DS-05 |
+| `assets/kitty/rig/accessories/scarf_bell_ribbon.png` | kitty | 256×256 | 13.6 KB | DS-05 |
+| `assets/kitty/rig/accessories/scarf_fish_pendant.png` | kitty | 256×256 | 15.0 KB | DS-05 |
+| `assets/kitty/rig/accessories/scarf_red_plaid.png` | kitty | 256×256 | 9.5 KB | DS-05 |
+| `assets/kitty/rig/black_cat/arm_front.png` | kitty | 256×256 | 7.2 KB | DS-05 |
+| `assets/kitty/rig/black_cat/body.png` | kitty | 256×256 | 30.0 KB | DS-05 |
+| `assets/kitty/rig/black_cat/head.png` | kitty | 256×256 | 27.7 KB | DS-05 |
+| `assets/kitty/rig/black_cat/tail.png` | kitty | 256×256 | 9.4 KB | DS-05 |
+| `assets/kitty/rig/calico/arm_front.png` | kitty | 256×256 | 7.5 KB | DS-05 |
+| `assets/kitty/rig/calico/body.png` | kitty | 256×256 | 33.1 KB | DS-05 |
+| `assets/kitty/rig/calico/head.png` | kitty | 256×256 | 29.1 KB | DS-05 |
+| `assets/kitty/rig/calico/tail.png` | kitty | 256×256 | 9.8 KB | DS-05 |
+| `assets/kitty/rig/orange_tabby/arm_front.png` | kitty | 256×256 | 8.0 KB | DS-05 |
+| `assets/kitty/rig/orange_tabby/body.png` | kitty | 256×256 | 32.5 KB | DS-05 |
+| `assets/kitty/rig/orange_tabby/head.png` | kitty | 256×256 | 28.6 KB | DS-05 |
+| `assets/kitty/rig/orange_tabby/tail.png` | kitty | 256×256 | 9.5 KB | DS-05 |
+| `assets/kitty/rig/tuxedo/arm_front.png` | kitty | 256×256 | 7.5 KB | DS-05 |
+| `assets/kitty/rig/tuxedo/body.png` | kitty | 256×256 | 31.9 KB | DS-05 |
+| `assets/kitty/rig/tuxedo/head.png` | kitty | 256×256 | 28.9 KB | DS-05 |
+| `assets/kitty/rig/tuxedo/tail.png` | kitty | 256×256 | 9.3 KB | DS-05 |
+| `assets/misc/fx_gold_sparkle.png` | misc | 128×128 | 5.4 KB | DS-04 |
+| `assets/misc/showcase_cabinet.png` | misc | 384×384 | 139.8 KB | DS-04 |
+| `assets/ui/food_pellet.png` | ui | 32×32 | 2.2 KB | DS-04 |
+| `assets/ui/icon_camera.png` | ui | 64×64 | 7.5 KB | DS-04 |
+| `assets/ui/mark_caught.png` | ui | 64×64 | 3.9 KB | DS-04 |
+| `assets/ui/mark_giant.png` | ui | 64×64 | 5.6 KB | DS-04 |
+| `assets/ui/mark_golden.png` | ui | 64×64 | 5.6 KB | DS-04 |
+| `assets/ui/mark_huge.png` | ui | 64×64 | 7.8 KB | DS-04 |
+
+<!-- DS01:MANIFEST:END -->

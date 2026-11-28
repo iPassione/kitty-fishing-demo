@@ -5,6 +5,7 @@
  * 严格对齐 docs/UI_SPEC.md 7.4 节与窄屏双按钮排版规则。
  */
 import {
+  AD_REWARDS,
   AQUARIUM_DECORS,
   BAITS,
   BIOMES,
@@ -12,10 +13,13 @@ import {
   KITTY_HATS,
   KITTY_SCARVES,
   KITTY_SKINS,
+  MAX_AQUARIUM_SLOTS,
+  getSpeciesForBiome,
 } from '../core/catfishData.js';
 import { THEME, font } from './theme.js';
 import {
   drawDashedLine,
+  fmtNum,
   drawStickerRect,
   expandHitRect,
   fitText,
@@ -77,7 +81,31 @@ function measureButtonWidth(ctx, content, minW, maxW, fontSize = 12) {
  * }} opts
  */
 export function drawShopDrawer(ctx, opts) {
-  const { state, layout, scrollView, pressedId, paint = true, actions } = opts;
+  const { state, layout, scrollView, pressedId, paint = true, actions, adsAvailable = false } = opts;
+  // M3-05：激励视频入口只在广告可用、且奖励今天还有次数时出现
+  const adOk = (/** @type {any} */ kind, /** @type {any} */ arg) =>
+    adsAvailable && typeof state.canUseAdReward === 'function' && state.canUseAdReward(kind, arg).ok;
+  /**
+   * 珍稀装扮（不能用咕噜币买）的按钮与说明；不是珍稀装扮或已拥有时返回 null
+   * @param {'skin' | 'hat' | 'scarf'} kind @param {any} item @param {string} prefix
+   */
+  const premiumRow = (kind, item, prefix) => {
+    if (!item.premium || typeof state.getPremiumProgress !== 'function') return null;
+    const pg = state.getPremiumProgress(kind, item.id);
+    if (!pg || pg.owned) return null;
+    const arg = { kind, id: item.id };
+    const can = adOk('unlock_item', arg);
+    const btn = can
+      ? {
+          id: `shop:${prefix}:${item.id}`,
+          content: `▶ 解锁 ${pg.progress}/${pg.need}`,
+          variant: 'orange',
+          minW: 84,
+          onClick: () => actions.onAdOffer?.('unlock_item', arg),
+        }
+      : { id: `shop:${prefix}:${item.id}`, content: adsAvailable ? '明天再来' : '敬请期待', disabled: true, minW: 72 };
+    return { desc: `${item.desc}（珍稀：看广告 ${pg.progress}/${pg.need} 次解锁）`, btn };
+  };
   const d = layout.drawerRect;
   const pad = 14;
   const viewportRect = {
@@ -225,9 +253,9 @@ export function drawShopDrawer(ctx, opts) {
     const rodContent = next
       ? [
           { type: 'text', text: `升级为「${next.name}」` },
-          { type: 'text', text: `${next.costShells}` },
+          { type: 'text', text: `${fmtNum(next.costShells)}` },
           { type: 'icon', id: 'icon_shell', size: 13 },
-          { type: 'text', text: `+ ${next.costPurr}` },
+          { type: 'text', text: `+ ${fmtNum(next.costPurr)}` },
           { type: 'icon', id: 'icon_purr', size: 13 },
         ]
       : [
@@ -390,15 +418,25 @@ export function drawShopDrawer(ctx, opts) {
   const discovered = state.getDiscoveredCount();
   drawGroupCard(
     BIOMES.map((b) => {
+      const hasSpecies = getSpeciesForBiome(b.id).length > 0;
       const unlocked = state.isBiomeUnlocked(b.id);
       const current = state.currentBiomeId === b.id;
-      const desc =
-        unlocked || !b.unlock
+      const desc = !hasSpecies
+        ? `${b.desc}（新鱼种即将开放）`
+        : unlocked || !b.unlock
           ? b.desc
           : `图鉴 ${discovered}/${b.unlock.discovered} 种自动解锁，或花贝壳币解锁`;
 
       let btn;
-      if (current) {
+      if (!hasSpecies) {
+        // GEM-04：空海域不显示解锁/前往按钮，改成灰色的“即将开放”
+        btn = {
+          id: `shop:biomeComingSoon:${b.id}`,
+          content: '即将开放',
+          variant: 'neutral',
+          disabled: true,
+        };
+      } else if (current) {
         btn = { id: `shop:biome:${b.id}`, content: '垂钓中', disabled: true };
       } else if (unlocked) {
         btn = {
@@ -420,7 +458,7 @@ export function drawShopDrawer(ctx, opts) {
           onClick: () => actions.onUnlockBiome(b.id),
         };
       }
-      return { title: b.name, desc, highlight: current, buttons: [btn] };
+      return { title: b.name, desc, highlight: current && hasSpecies, buttons: [btn] };
     })
   );
 
@@ -433,14 +471,25 @@ export function drawShopDrawer(ctx, opts) {
       const title = bait.consumable ? `${bait.name}（剩 ${count}）` : bait.name;
       const buttons = [];
 
-      if (bait.consumable) {
+      // 每天看一次广告免费领一包（占用“购买”按钮的位置）
+      if (bait.id === AD_REWARDS.free_bait.baitId && adOk('free_bait')) {
+        buttons.push({
+          id: 'shop:ad:free_bait',
+          content: `▶ 免费领${AD_REWARDS.free_bait.amount}个`,
+          variant: 'orange',
+          minW: 84,
+          onClick: () => actions.onAdOffer?.('free_bait'),
+        });
+      }
+
+      if (bait.consumable && buttons.length === 0) {
         const canBuy = state.shells >= bait.costShells && state.purrCoins >= bait.costPurr;
         const priceNum = bait.costShells ? bait.costShells : bait.costPurr;
         const priceIcon = bait.costShells ? 'icon_shell' : 'icon_purr';
         buttons.push({
           id: `shop:buyBait:${bait.id}`,
           content: [
-            { type: 'text', text: `买${bait.packSize}个 ${priceNum}` },
+            { type: 'text', text: `买${bait.packSize}个 ${fmtNum(priceNum)}` },
             { type: 'icon', id: priceIcon, size: 12 },
           ],
           variant: 'green',
@@ -495,7 +544,7 @@ export function drawShopDrawer(ctx, opts) {
           : {
               id: `shop:decor:${decor.id}`,
               content: [
-                { type: 'text', text: `解锁 ${priceNum}` },
+                { type: 'text', text: `解锁 ${fmtNum(priceNum)}` },
                 { type: 'icon', id: priceIcon, size: 12 },
               ],
               variant: 'green',
@@ -513,6 +562,8 @@ export function drawShopDrawer(ctx, opts) {
     KITTY_HATS.map((hat) => {
       const owned = state.unlockedHats.includes(hat.id);
       const eq = state.selectedHat === hat.id;
+      const prem = premiumRow('hat', hat, 'hat');
+      if (prem) return { title: hat.name, desc: prem.desc, highlight: false, buttons: [prem.btn] };
       const btn = eq
         ? { id: `shop:hat:${hat.id}`, content: '已佩戴', disabled: true }
         : owned
@@ -525,7 +576,7 @@ export function drawShopDrawer(ctx, opts) {
           : {
               id: `shop:hat:${hat.id}`,
               content: [
-                { type: 'text', text: `解锁 ${hat.costPurr}` },
+                { type: 'text', text: `解锁 ${fmtNum(hat.costPurr)}` },
                 { type: 'icon', id: 'icon_purr', size: 12 },
               ],
               variant: 'green',
@@ -542,6 +593,8 @@ export function drawShopDrawer(ctx, opts) {
     KITTY_SKINS.map((skin) => {
       const owned = state.unlockedSkins.includes(skin.id);
       const eq = state.selectedSkin === skin.id;
+      const prem = premiumRow('skin', skin, 'skin');
+      if (prem) return { title: skin.name, desc: prem.desc, highlight: false, buttons: [prem.btn] };
       const btn = eq
         ? { id: `shop:skin:${skin.id}`, content: '已穿戴', disabled: true }
         : owned
@@ -554,7 +607,7 @@ export function drawShopDrawer(ctx, opts) {
           : {
               id: `shop:skin:${skin.id}`,
               content: [
-                { type: 'text', text: `解锁 ${skin.costPurr}` },
+                { type: 'text', text: `解锁 ${fmtNum(skin.costPurr)}` },
                 { type: 'icon', id: 'icon_purr', size: 12 },
               ],
               variant: 'green',
@@ -571,6 +624,8 @@ export function drawShopDrawer(ctx, opts) {
     KITTY_SCARVES.map((scarf) => {
       const owned = state.unlockedScarves.includes(scarf.id);
       const eq = state.selectedScarf === scarf.id;
+      const prem = premiumRow('scarf', scarf, 'scarf');
+      if (prem) return { title: scarf.name, desc: prem.desc, highlight: false, buttons: [prem.btn] };
       const btn = eq
         ? { id: `shop:scarf:${scarf.id}`, content: '已佩戴', disabled: true }
         : owned
@@ -583,7 +638,7 @@ export function drawShopDrawer(ctx, opts) {
           : {
               id: `shop:scarf:${scarf.id}`,
               content: [
-                { type: 'text', text: `解锁 ${scarf.costPurr}` },
+                { type: 'text', text: `解锁 ${fmtNum(scarf.costPurr)}` },
                 { type: 'icon', id: 'icon_purr', size: 12 },
               ],
               variant: 'green',
@@ -604,16 +659,16 @@ export function drawShopDrawer(ctx, opts) {
       title: `当前 ${capacity} 格`,
       desc: nextCapacity
         ? `扩容后能养 ${nextCapacity.slots} 条喵鱼，已养喵鱼不受影响`
-        : '已经扩到最大的 8 格，生态缸满满当当',
+        : `已经扩到最大的 ${MAX_AQUARIUM_SLOTS} 格，生态缸满满当当`,
       highlight: !nextCapacity,
       buttons: [
         nextCapacity
           ? {
               id: 'shop:upgradeCapacity',
               content: [
-                { type: 'text', text: `扩容 ${nextCapacity.costShells}` },
+                { type: 'text', text: `扩容 ${fmtNum(nextCapacity.costShells)}` },
                 { type: 'icon', id: 'icon_shell', size: 12 },
-                { type: 'text', text: `${nextCapacity.costPurr}` },
+                { type: 'text', text: `${fmtNum(nextCapacity.costPurr)}` },
                 { type: 'icon', id: 'icon_purr', size: 12 },
               ],
               variant: 'green',
@@ -636,12 +691,16 @@ export function drawShopDrawer(ctx, opts) {
       buttons: [
         {
           id: 'shop:buyFishFood',
+          // M3-06 起鱼粮包可能用咕噜币或贝壳币定价：按配置里非 0 的那个显示
           content: [
-            { type: 'text', text: `买${FISH_FOOD_PACK.amount}份 ${FISH_FOOD_PACK.costShells}` },
-            { type: 'icon', id: 'icon_shell', size: 12 },
+            {
+              type: 'text',
+              text: `买${FISH_FOOD_PACK.amount}份 ${fmtNum(FISH_FOOD_PACK.costPurr || FISH_FOOD_PACK.costShells)}`,
+            },
+            { type: 'icon', id: FISH_FOOD_PACK.costPurr ? 'icon_purr' : 'icon_shell', size: 12 },
           ],
           variant: 'green',
-          disabled: state.shells < FISH_FOOD_PACK.costShells,
+          disabled: state.shells < FISH_FOOD_PACK.costShells || state.purrCoins < FISH_FOOD_PACK.costPurr,
           minW: 88,
           onClick: () => actions.onBuyFishFood?.(),
         },
@@ -649,30 +708,46 @@ export function drawShopDrawer(ctx, opts) {
     },
   ]);
 
-  // 11. 每日喵星委托
-  drawSectionTitle('quest', '每日喵星委托');
-  drawGroupCard(
-    state.dailyQuests.map((q) => {
-      const done = q.progress >= q.target;
-      const btn = q.claimed
-        ? { id: `shop:quest:${q.id}`, content: '已领取', disabled: true }
-        : done
-          ? {
-              id: `shop:quest:${q.id}`,
-              content: [
-                { type: 'text', text: `领取 +${q.rewardShells}` },
-                { type: 'icon', id: 'icon_shell', size: 12 },
-                { type: 'text', text: `${q.rewardPurr}` },
-                { type: 'icon', id: 'icon_purr', size: 12 },
-              ],
-              variant: 'green',
-              onClick: () => actions.onClaimQuest(q.id),
-            }
-          : { id: `shop:quest:${q.id}`, content: `${q.progress}/${q.target}`, disabled: true };
+  // 11. 每日 / 每周喵星委托（M3-04：委托从委托池抽取，每周委托周一刷新）
+  /** @param {import('../core/quests.js').Quest} q @param {boolean} [daily] */
+  const questRow = (q, daily = false) => {
+    const done = q.progress >= q.target;
+    const btn = q.claimed
+      ? { id: `shop:quest:${q.id}`, content: '已领取', disabled: true }
+      : done
+        ? {
+            id: `shop:quest:${q.id}`,
+            content: [
+              { type: 'text', text: `领取 +${fmtNum(q.rewardShells)}` },
+              { type: 'icon', id: 'icon_shell', size: 12 },
+              { type: 'text', text: `${fmtNum(q.rewardPurr)}` },
+              { type: 'icon', id: 'icon_purr', size: 12 },
+            ],
+            variant: 'green',
+            onClick: () => actions.onClaimQuest(q.id),
+          }
+        : { id: `shop:quest:${q.id}`, content: `${q.progress}/${q.target}`, disabled: true };
 
-      return { title: q.title, desc: '', highlight: !q.claimed && done, buttons: [btn] };
-    })
-  );
+    const buttons = [btn];
+    // 没完成的每日委托可以看广告换一个
+    if (daily && !done && !q.claimed && adOk('reroll_quest', q.id)) {
+      buttons.unshift({
+        id: `shop:ad:reroll:${q.id}`,
+        content: '▶ 换',
+        variant: 'orange',
+        minW: 44,
+        onClick: () => actions.onAdOffer?.('reroll_quest', q.id),
+      });
+    }
+    return { title: q.title, desc: '', highlight: !q.claimed && done, buttons };
+  };
+  drawSectionTitle('quest', '每日喵星委托');
+  drawGroupCard(state.dailyQuests.map((q) => questRow(q, true)));
+  const weekly = Array.isArray(state.weeklyQuests) ? state.weeklyQuests : [];
+  if (weekly.length > 0) {
+    drawSectionTitle('quest', '每周喵星委托（周一刷新）');
+    drawGroupCard(weekly.map((q) => questRow(q, false)));
+  }
 
   const totalContentH = Math.max(0, y - startY);
   scrollView.setMetrics(viewportRect.h, totalContentH);

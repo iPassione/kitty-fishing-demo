@@ -7,6 +7,7 @@
  * - 全面防护 resume/suspend 非 Promise 返回值与异常降级，绝不阻塞或崩溃游戏逻辑。
  */
 import { SFX_RECIPES } from './recipes/sfxRecipes.js';
+import { ALL_SFX_RECIPES } from './recipes/sfxRecipesV2.js';
 import { renderBgm, renderRain } from './recipes/bgmRecipes.js';
 
 export const AUDIO_PREF_STORAGE_KEY = 'kitty_fishing_audio_v1';
@@ -17,8 +18,40 @@ const BGM_VOLUME = 0.58;
 const RAIN_VOLUME = 0.28;
 const SFX_VOLUME = 0.9;
 const BGM_FADE_SEC = 0.24;
+const PURR_FADE_SEC = 0.14;
 
-/** @typedef {'cast'|'splash'|'nibble'|'bite'|'catch'|'coin'|'meow'|'escape'|'feed'|'expand'|'equip'|'charge'|'reel_tick'} SfxType */
+/** 同一音效短时间内重复触发的最小间隔（毫秒），防止高频事件叠音发吵（GEM-03） */
+export const SFX_THROTTLE_MS = Object.freeze({
+  default: 45,
+  reel_tick: 65,
+  reel_ratchet: 60,
+  nibble: 110,
+  fish_eat: 120,
+  fish_bubble: 140,
+  fish_snore: 450,
+  fish_stretch: 350,
+  kitty_yawn: 400,
+  kitty_cheer: 260,
+  kitty_sad: 260,
+  meow: 220,
+  struggle_warn: 300,
+  golden_shimmer: 200,
+  catch_legendary: 400,
+  catch_mythic: 500,
+});
+
+/** 保持精准和声音高、不做随机音高抖动的音效集合 */
+const EXACT_PITCH_SFX = new Set([
+  'catch',
+  'expand',
+  'perfect_hook',
+  'golden_shimmer',
+  'catch_legendary',
+  'catch_mythic',
+  'purr_loop',
+]);
+
+/** @typedef {keyof typeof ALL_SFX_RECIPES} SfxType */
 /** @typedef {'sunny'|'rainy'|'sunset'|'starry'} WeatherId */
 
 /**
@@ -108,6 +141,12 @@ export class CozyAudioEngine {
     this.activeBgm = null;
     /** @type {AudioBufferSourceNode | null} */
     this.rainSource = null;
+    /** 生态缸撸鱼呼噜循环节点（GEM-03：手指停就停） @type {{ src: AudioBufferSourceNode, gain: GainNode } | null} */
+    this.activePurr = null;
+    /** 同类音效节流时间戳表（毫秒） @type {Map<string, number>} */
+    this.lastSfxAt = new Map();
+    /** @type {() => number} */
+    this.now = typeof options.now === 'function' ? options.now : () => Date.now();
 
     this.enabled = true;
     this.hidden = false;
@@ -298,7 +337,7 @@ export class CozyAudioEngine {
     if (!buf) {
       let pcm = this.sfxPcmCache.get(type);
       if (!pcm) {
-        const recipe = SFX_RECIPES[type];
+        const recipe = /** @type {any} */ (ALL_SFX_RECIPES)[type];
         if (!recipe) return null;
         pcm = recipe(RECIPE_SAMPLE_RATE);
         this.sfxPcmCache.set(type, pcm);
@@ -310,36 +349,157 @@ export class CozyAudioEngine {
     return buf;
   }
 
-  /** @param {SfxType} type */
-  playSfx(type) {
-    if (!this.enabled || this.hidden) return;
+  /**
+   * 根据调用参数解析实际音效名与播放速率/增益（兼容原有无参调用）
+   * @param {string} type
+   * @param {{ power?: number, distance?: number, speed?: number, rate?: number, gain?: number, throttleMs?: number } | null | undefined} opts
+   */
+  resolveSfxPlayback(type, opts) {
+    let resolvedType = type;
+    let rate = Number.isFinite(opts?.rate) ? /** @type {number} */ (opts.rate) : null;
+    let gain = Number.isFinite(opts?.gain) ? Math.max(0.05, Math.min(1.4, /** @type {number} */ (opts.gain))) : 1;
+    let throttleMs =
+      Number.isFinite(opts?.throttleMs) && /** @type {number} */ (opts.throttleMs) >= 0
+        ? /** @type {number} */ (opts.throttleMs)
+        : /** @type {any} */ (SFX_THROTTLE_MS)[type] ?? SFX_THROTTLE_MS.default;
+
+    if (type === 'cast' && Number.isFinite(opts?.power)) {
+      const p = Math.max(0, Math.min(1, /** @type {number} */ (opts.power)));
+      if (p < 0.42) resolvedType = 'cast_light';
+      else if (p > 0.72) resolvedType = 'cast_heavy';
+      if (rate === null) rate = 0.92 + p * 0.22;
+    } else if (type === 'splash' && Number.isFinite(opts?.distance)) {
+      const d = Math.max(0, Math.min(1, /** @type {number} */ (opts.distance)));
+      if (d > 0.62) {
+        resolvedType = 'splash_far';
+        gain *= 0.85 - (d - 0.62) * 0.4;
+      } else if (d < 0.35) {
+        resolvedType = 'splash_near';
+      }
+      if (rate === null) rate = 0.94 + d * 0.2;
+    } else if ((type === 'reel_ratchet' || type === 'reel_tick') && Number.isFinite(opts?.speed)) {
+      const sp = Math.max(0.2, Math.min(2.5, /** @type {number} */ (opts.speed)));
+      if (rate === null) rate = 0.82 + Math.min(1.5, sp) * 0.38;
+      throttleMs = Math.max(38, Math.round(105 / Math.max(0.5, sp)));
+    }
+
+    return { resolvedType, rate, gain, throttleMs };
+  }
+
+  /**
+   * 播放音效（支持静音拦截、同类节流与按力度/距离/速度区分的参数化变体）
+   * @param {SfxType} type
+   * @param {{ power?: number, distance?: number, speed?: number, rate?: number, gain?: number, throttleMs?: number }} [opts]
+   */
+  playSfx(type, opts) {
+    if (!this.enabled || this.hidden) return false;
     try {
+      const { resolvedType, rate, gain, throttleMs } = this.resolveSfxPlayback(type, opts);
+      const nowMs = this.now();
+      const last = this.lastSfxAt.get(resolvedType);
+      if (throttleMs > 0 && last !== undefined && nowMs - last < throttleMs) {
+        return false;
+      }
+
       const ctx = this.ensureContext();
-      if (!ctx || !this.sfxGain || typeof ctx.createBufferSource !== 'function') return;
-      const buf = this.getSfxBuffer(type);
-      if (!buf) return;
+      if (!ctx || !this.sfxGain || typeof ctx.createBufferSource !== 'function') return false;
+      const buf = this.getSfxBuffer(/** @type {SfxType} */ (resolvedType));
+      if (!buf) return false;
+
+      this.lastSfxAt.set(resolvedType, nowMs);
 
       const src = ctx.createBufferSource();
       src.buffer = buf;
 
-      // 轻度随机音高抖动，避免高频垂钓动作听觉疲劳（catch 与 expand 保持精准和声音高）
-      if (type !== 'catch' && type !== 'expand' && src.playbackRate) {
-        const jitter =
-          type === 'nibble'
-            ? 0.06
-            : type === 'reel_tick'
-              ? 0.045
-              : type === 'feed' || type === 'equip' || type === 'coin' || type === 'bite' || type === 'charge'
-                ? 0.024
-                : 0.038;
-        src.playbackRate.value = 1 + (Math.random() * 2 - 1) * jitter;
+      if (src.playbackRate) {
+        if (rate !== null) {
+          src.playbackRate.value = Math.max(0.5, Math.min(2.2, rate));
+        } else if (!EXACT_PITCH_SFX.has(resolvedType)) {
+          // 轻度随机音高抖动，避免高频垂钓动作听觉疲劳
+          const jitter =
+            resolvedType === 'nibble'
+              ? 0.06
+              : resolvedType === 'reel_tick' || resolvedType === 'reel_ratchet'
+                ? 0.045
+                : resolvedType === 'feed' ||
+                    resolvedType === 'equip' ||
+                    resolvedType === 'coin' ||
+                    resolvedType === 'bite' ||
+                    resolvedType === 'charge'
+                  ? 0.024
+                  : 0.038;
+          src.playbackRate.value = 1 + (Math.random() * 2 - 1) * jitter;
+        }
       }
 
-      src.connect(this.sfxGain);
+      if (Math.abs(gain - 1) > 0.01 && typeof ctx.createGain === 'function') {
+        const gNode = ctx.createGain();
+        gNode.gain.value = gain;
+        src.connect(gNode);
+        gNode.connect(this.sfxGain);
+      } else {
+        src.connect(this.sfxGain);
+      }
       src.start();
+      return true;
     } catch {
       // 音频环境异常时静默降级，不中断游戏逻辑
+      return false;
     }
+  }
+
+  /** 开始生态缸撸鱼呼噜循环声（幂等；静音或隐藏时不启动） */
+  startPurrLoop() {
+    if (!this.enabled || this.hidden || this.activePurr) return false;
+    try {
+      const ctx = this.ensureContext();
+      if (!ctx || !this.sfxGain || typeof ctx.createBufferSource !== 'function' || typeof ctx.createGain !== 'function') {
+        return false;
+      }
+      const buf = this.getSfxBuffer('purr_loop');
+      if (!buf) return false;
+      const now = ctx.currentTime || 0;
+      const purrGain = ctx.createGain();
+      purrGain.gain.value = 0.0001;
+      purrGain.connect(this.sfxGain);
+
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.connect(purrGain);
+      src.start();
+      rampGain(purrGain.gain, 0.72, now, PURR_FADE_SEC, 'linear');
+      this.activePurr = { src, gain: purrGain };
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** 停止生态缸撸鱼呼噜循环声（手指离开或静音时平滑淡出） */
+  stopPurrLoop() {
+    if (!this.activePurr) return;
+    const prev = this.activePurr;
+    this.activePurr = null;
+    try {
+      const now = this.ctx?.currentTime || 0;
+      rampGain(prev.gain.gain, 0.0001, now, PURR_FADE_SEC, 'linear');
+      prev.src.onended = () => {
+        try { prev.src.disconnect(); } catch { /* ignore */ }
+        try { prev.gain.disconnect(); } catch { /* ignore */ }
+      };
+      try {
+        prev.src.stop(now + PURR_FADE_SEC + 0.02);
+      } catch {
+        try { prev.src.stop(); } catch { /* ignore */ }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  isPurring() {
+    return Boolean(this.activePurr);
   }
 
   startBgmOnGesture() {
@@ -441,6 +601,7 @@ export class CozyAudioEngine {
   /** @param {boolean} enabled */
   setEnabled(enabled) {
     this.enabled = Boolean(enabled);
+    if (!this.enabled) this.stopPurrLoop();
     this.saveEnabledPreference();
     this.syncGain();
   }
@@ -452,6 +613,7 @@ export class CozyAudioEngine {
   /** @param {boolean} hidden */
   setHidden(hidden) {
     this.hidden = Boolean(hidden);
+    if (this.hidden) this.stopPurrLoop();
     this.syncGain();
     try {
       if (this.ctx) {

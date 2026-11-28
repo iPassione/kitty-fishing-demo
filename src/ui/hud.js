@@ -94,6 +94,7 @@ function drawCurrencyPill(ctx, x, y, h, iconId, text, padX, paint) {
  *     onSelectTab: (tab: TabId) => void,
  *     onOpenShopFromLoadout: () => void,
  *     onTapWeather?: (info: any) => void,
+ *     onTakeAquariumPhoto?: () => void,
  *   }
  * }} opts
  */
@@ -398,6 +399,45 @@ export function drawHudAndBars(ctx, opts) {
       ctx.textBaseline = 'middle';
       ctx.fillText(displayHint, tx, cy + THEME.textYOffset);
     }
+  }
+
+  // 生态缸右上角拍照按钮（GEM-02：隐藏 UI 截屏并加“我的喵鱼缸”水印）
+  if (activeTab === 'aquarium') {
+    const camSize = 34;
+    const camX = layout.innerX + layout.innerW - camSize;
+    const camY = Math.max(
+      layout.hudTopY + layout.hudRowH + 8,
+      menuBtn ? menuBtn.bottom + 8 : 0
+    );
+    const camRect = { x: camX, y: camY, w: camSize, h: camSize };
+    const camMinY = Math.max(row1Y + row1H + 2, menuBtn ? menuBtn.bottom + 2 : 0);
+    const camClamp = {
+      x: 0,
+      y: camMinY,
+      w: layout.width,
+      h: Math.max(0, layout.height - camMinY),
+    };
+    if (paint) {
+      const oy = drawStickerRect(ctx, {
+        x: camRect.x,
+        y: camRect.y,
+        w: camRect.w,
+        h: camRect.h,
+        r: 17,
+        fill: THEME.paperAlpha,
+        stroke: THEME.ink,
+        lineWidth: 2,
+        shadowOffset: 2,
+        pressed: pressedId === 'hud:photo',
+      });
+      drawUiIcon(ctx, 'camera', camRect.x + camRect.w * 0.5, oy + camRect.h * 0.5, 19);
+    }
+    hitTargets.push({
+      id: 'hud:photo',
+      rect: expandHitRect(camRect, 40, camClamp),
+      visualRect: camRect,
+      onClick: () => actions.onTakeAquariumPhoto?.(),
+    });
   }
 
   // 底部 4 Tab 导航栏（上图标 22×22 + 下文字 11px 700）

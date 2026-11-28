@@ -3,7 +3,8 @@
  * 猫猫鱼绘本图鉴抽屉（2 列网格卡片、虚拟裁剪、零 Emoji、支持贴图与手绘双轨缩略图）
  * 对齐 docs/UI_SPEC.md 7.3 节。
  */
-import { CATFISH_SPECIES, RARITY_META, getBiomeById } from '../core/catfishData.js';
+import { AQUARIUM_AFFECTION, CATFISH_SPECIES, COLLECTION_MARKS, RARITY_META, getBiomeById } from '../core/catfishData.js';
+import { affectionLevel } from '../core/aquariumLife.js';
 import { getWeatherById } from '../core/weatherSystem.js';
 import { drawCatfish } from '../render/catfishDraw.js';
 import { THEME, font } from './theme.js';
@@ -17,11 +18,19 @@ import {
   wrapText,
 } from './canvasUtils.js';
 import { drawUiIcon } from './icons.js';
-import { drawRarityBadge } from './widgets.js';
+import { drawRarityBadge, drawRarityFrame, resolveRarityMeta } from './widgets.js';
 
 const HEADER_H = 44;
 const CARD_H = 198;
 const GRID_GAP = 8;
+
+/** 收藏星在卡片上对应的图标 id（GEM-01 / IMG-04，贴图未到时由 icons.js 矢量绘制） @type {Record<string, string>} */
+const MARK_ICONS = {
+  caught: 'mark_caught',
+  huge: 'mark_huge',
+  giant: 'mark_giant',
+  golden: 'mark_golden',
+};
 
 /** @param {import('../core/catfishData.js').CatfishSpecies} sp */
 function speciesBiomeWeatherText(sp) {
@@ -82,7 +91,8 @@ export function drawBookDrawer(ctx, opts) {
   // 吸顶标题栏
   const headCy = d.y + HEADER_H * 0.5 + 2;
   drawUiIcon(ctx, 'tab_book', d.x + pad + 10, headCy, 20);
-  const titleText = `猫猫鱼绘本图鉴 (${state.getDiscoveredCount()}/${state.getTotalSpeciesCount()})`;
+  const prog = state.getCollectionProgress();
+  const titleText = `猫猫鱼绘本图鉴 (${state.getDiscoveredCount()}/${state.getTotalSpeciesCount()}) · 收藏 ${prog.stars}/${prog.total}`;
   ctx.font = font(16, 700);
   ctx.fillStyle = THEME.ink;
   ctx.textAlign = 'left';
@@ -106,7 +116,8 @@ export function drawBookDrawer(ctx, opts) {
       if (idx >= CATFISH_SPECIES.length) break;
       const sp = CATFISH_SPECIES[idx];
       const rec = state.encyclopedia[sp.id];
-      const meta = RARITY_META[sp.rarity] || RARITY_META.common;
+      const meta = resolveRarityMeta(sp.rarity);
+      const artTier = /** @type {any} */ (sp).artTier || sp.rarity;
 
       const cx = viewportRect.x + col * (colW + GRID_GAP);
       const cy = viewportRect.y + row * stepY - scrollView.offset;
@@ -143,8 +154,24 @@ export function drawBookDrawer(ctx, opts) {
         ctx.ellipse(thumbX + thumbW * 0.5, thumbY + thumbH * 0.82, thumbW * 0.24, 5, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        drawCatfish(ctx, sp, thumbX + thumbW * 0.5, thumbY + thumbH * 0.52, 0.94, totalTime, 1);
+        drawCatfish(ctx, sp, thumbX + thumbW * 0.5, thumbY + thumbH * 0.52, 0.94, totalTime, 1, {
+          golden: Boolean(rec.golden),
+        });
         ctx.restore();
+
+        // GEM-02：5 级挚友在图鉴卡片缩略图右上角显示一个小爱心
+        const hasBestFriend =
+          (Array.isArray(state.aquarium) &&
+            state.aquarium.some(
+              (f) => f.speciesId === sp.id && affectionLevel(f.affection) >= AQUARIUM_AFFECTION.bestFriendLevel
+            )) ||
+          (Array.isArray(state.showcase) &&
+            state.showcase.some(
+              (f) => f.speciesId === sp.id && affectionLevel(f.affection) >= AQUARIUM_AFFECTION.bestFriendLevel
+            ));
+        if (hasBestFriend) {
+          drawUiIcon(ctx, 'heart', thumbX + thumbW - 11, thumbY + 11, 13, { color: '#f28482', active: true });
+        }
 
         roundRectPath(ctx, thumbX, thumbY, thumbW, thumbH, 9);
         ctx.strokeStyle = '#eadcc8';
@@ -181,7 +208,25 @@ export function drawBookDrawer(ctx, opts) {
       ctx.fillStyle = THEME.ink;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(fitText(ctx, rec ? sp.name : '？？？', innerW, 14), thumbX, nameY + THEME.textYOffset);
+      // GEM-01 收藏星图标：钓到 / 特大 / 巨型 / 金色（优先 IMG-04 贴图，缺失时矢量图标）
+      const marks = rec ? state.getSpeciesMarks(sp.id) : [];
+      const markStep = 14;
+      const markW = rec ? COLLECTION_MARKS.length * markStep : 0;
+      ctx.fillText(fitText(ctx, rec ? sp.name : '？？？', innerW - markW - (rec ? 4 : 0), 14), thumbX, nameY + THEME.textYOffset);
+      if (rec) {
+        COLLECTION_MARKS.forEach((m, i) => {
+          const lit = marks.includes(m.id);
+          const iconId = MARK_ICONS[m.id] || 'star';
+          const mx = thumbX + innerW - markW + markStep * 0.5 + i * markStep;
+          ctx.save();
+          if (!lit) ctx.globalAlpha = 0.36;
+          drawUiIcon(ctx, iconId, mx, nameY, 12, {
+            color: lit ? (m.id === 'golden' ? '#c98a00' : THEME.ink) : '#b5a792',
+            active: lit,
+          });
+          ctx.restore();
+        });
+      }
 
       // 语录（最多 2 行 11px）
       const quoteY = nameY + 14;
@@ -200,6 +245,11 @@ export function drawBookDrawer(ctx, opts) {
       const bioLines = wrapText(ctx, speciesBiomeWeatherText(sp), innerW, 2, 10.5);
       for (let b = 0; b < bioLines.length; b++) {
         ctx.fillText(bioLines[b], thumbX, bioY + b * 13 + THEME.textYOffset);
+      }
+
+      // GEM-01 稀有度分级边框与光效（已发现的卡片展示）
+      if (rec) {
+        drawRarityFrame(ctx, { x: cx, y: cy, w: colW, h: CARD_H }, 12, artTier, totalTime);
       }
 
       ctx.restore();

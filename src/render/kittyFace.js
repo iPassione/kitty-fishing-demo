@@ -1,0 +1,89 @@
+const INK = '#533729';
+const PINK = '#d88274';
+
+export function drawKittyFace(ctx, pose, anchors, skinId) {
+  const darkFur = skinId === 'black_cat';
+  const ink = darkFur ? '#dfba9f' : INK;
+  const { eyeLeft, eyeRight, nose, mouth, cheekLeft, cheekRight } = anchors;
+  const scale = Math.max(0.45, Math.min(1.8, Math.hypot(eyeRight[0] - eyeLeft[0], eyeRight[1] - eyeLeft[1]) / 80));
+  const oval = (x, y, rx, ry, color, angle = 0) => {
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx * scale, ry * scale, angle, 0, 2 * Math.PI);
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 3.8 * scale;
+
+  for (const [side, [x, y]] of [[-1, cheekLeft], [1, cheekRight]]) {
+    oval(x, y + 8 * scale, 14, 7, pose.blush ? '#ee978ccc' : '#ee978c50', side * 0.15);
+    for (const offset of [-6, 7]) {
+      ctx.beginPath();
+      ctx.moveTo(x + side * 4 * scale, y + offset * scale);
+      ctx.quadraticCurveTo(x + side * 19 * scale, y + (offset - 5) * scale,
+        x + side * 32 * scale, y + (offset + (side < 0 ? 4 : -9)) * scale);
+      ctx.stroke();
+    }
+  }
+
+  for (const [index, [x, y]] of [eyeLeft, eyeRight].entries()) {
+    const far = index === 1 ? 0.84 : 1;
+    const darkEyeArea = darkFur || (skinId === 'tuxedo' && index === 1);
+    ctx.strokeStyle = darkEyeArea ? '#dfba9f' : ink;
+    if (['closed', 'happy', 'sad'].includes(pose.eyes)) {
+      const height = { closed: 6, happy: -17, sad: 11 }[pose.eyes] * scale;
+      const rise = pose.eyes === 'sad' ? (index ? -6 : 6) * scale : 0;
+      ctx.beginPath();
+      ctx.moveTo(x - 10 * scale * far, y + rise);
+      ctx.quadraticCurveTo(x, y + height, x + 10 * scale * far, y - rise);
+      ctx.stroke();
+    } else {
+      const wide = pose.eyes === 'wide';
+      const half = pose.eyes === 'half';
+      const rx = (wide ? 11 : 8) * far;
+      const ry = (half ? 5 : wide ? 16 : 13) * far;
+      const rotation = half ? (index ? -0.22 : 0.22) : -0.12;
+      if (darkEyeArea) oval(x, y, rx + 2, ry + 2, '#dfba9f', rotation);
+      oval(x, y, rx, ry, darkEyeArea ? '#2c201b' : INK, rotation);
+      oval(x - 2 * scale, y - (half ? 1 : 4) * scale, 2.2 * far, 2.5 * far, '#fff4db');
+      if (wide && pose.blush) oval(x + 3 * scale, y + 4 * scale, 2, 2, '#ffe3a3');
+    }
+  }
+
+  ctx.strokeStyle = ink;
+  const [nx, ny] = nose;
+  ctx.beginPath();
+  ctx.moveTo(nx - 8 * scale, ny - 2 * scale);
+  ctx.quadraticCurveTo(nx, ny - 9 * scale, nx + 8 * scale, ny - 2 * scale);
+  ctx.quadraticCurveTo(nx, ny + 12 * scale, nx - 8 * scale, ny - 2 * scale);
+  ctx.fillStyle = PINK;
+  ctx.fill();
+  ctx.stroke();
+
+  const [x, y] = mouth;
+  ctx.beginPath();
+  ctx.moveTo(nx, ny + 5 * scale);
+  ctx.lineTo(x, y - 2 * scale);
+  ctx.stroke();
+  if (pose.mouth === 'open' || pose.mouth === 'strain') {
+    const strain = pose.mouth === 'strain';
+    const rx = strain ? 13 : 14;
+    const ry = strain ? 6 : 12;
+    if (darkFur) oval(x, y + 6 * scale, rx + 1.5, ry + 1.5, ink);
+    oval(x, y + 6 * scale, rx, ry, darkFur ? '#2c201b' : INK);
+    oval(x, y + (strain ? 4 : 10) * scale, strain ? 10 : 8, strain ? 2 : 5, strain ? '#fff1d9' : PINK);
+  } else {
+    ctx.beginPath();
+    if (pose.mouth === 'neutral') {
+      ctx.moveTo(x - 11 * scale, y + 3 * scale);
+      ctx.quadraticCurveTo(x, y + (pose.eyes === 'sad' ? -7 : 1) * scale, x + 11 * scale, y + 3 * scale);
+    } else {
+      ctx.moveTo(x - 19 * scale, y + 2 * scale);
+      ctx.quadraticCurveTo(x - 13 * scale, y + 16 * scale, x, y);
+      ctx.quadraticCurveTo(x + 12 * scale, y + 13 * scale, x + 20 * scale, y - 1 * scale);
+    }
+    ctx.stroke();
+  }
+}
