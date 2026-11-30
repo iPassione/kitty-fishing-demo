@@ -194,12 +194,13 @@ export function resolveFishSizeClass(sp) {
 }
 
 /** 体型档对应的剪影与生态缸显示倍率 */
+// GEM-10：生态缸内鱼整体放大（小/中型约 ×1.3，大型适度收敛避免占满缸；水下剪影比例保持不变）
 export const SIZE_CLASS_SCALES = Object.freeze({
-  tiny: { shadow: 0.52, tank: 0.78 },
-  small: { shadow: 0.72, tank: 0.92 },
-  medium: { shadow: 0.96, tank: 1.06 },
-  large: { shadow: 1.24, tank: 1.22 },
-  huge: { shadow: 1.52, tank: 1.36 },
+  tiny: { shadow: 0.52, tank: 1.04 },
+  small: { shadow: 0.72, tank: 1.2 },
+  medium: { shadow: 0.96, tank: 1.36 },
+  large: { shadow: 1.24, tank: 1.48 },
+  huge: { shadow: 1.52, tank: 1.6 },
 });
 
 /**
@@ -703,7 +704,7 @@ export function drawRiggedKitty(ctx, x, y, pose, rig, skinId, hatId, scarfId) {
       const frame = placeKittyRig(skin, pose, x, y + KITTY_SEAT_Y);
       const draw = (id) => drawKittyLayer(ctx, frame.layers[id], () => {
         if (id === 'face') {
-          if (skin.faceEnabled) drawKittyFace(ctx, pose, skin.anchors, skinId);
+          if (skin.faceEnabled) drawKittyFace(ctx, pose, skin.anchors, skinId, skin.faceColors);
         } else if (id === 'hat' || id === 'scarf') {
           drawRigAccessory(ctx, skin, id, id === 'hat' ? hatId : scarfId, images[id]);
         } else {
@@ -721,15 +722,11 @@ export function drawRiggedKitty(ctx, x, y, pose, rig, skinId, hatId, scarfId) {
   return { grip: base.grip, drawGrip: (angle) => drawKittyGripPaws(ctx, base, angle) };
 }
 
-// The two lowest IMG-05 brims need enough room for the wide-eye face.
-const RIG_HAT_LIFT = { frog: 16, sailor: 12 };
-
 function drawRigAccessory(ctx, skin, id, item, image) {
   if (!item || item === 'none') return;
   if (image) {
-    const { x, y, size } = kittyAccessoryRect(skin, id);
-    const lift = id === 'hat' ? (RIG_HAT_LIFT[item] ?? 0) * skin.accessoryScale.hat : 0;
-    ctx.drawImage(image, x, y - lift, size, size);
+    const { x, y, size } = kittyAccessoryRect(skin, id, item);
+    ctx.drawImage(image, x, y, size, size);
     return;
   }
   // Aligned assets can arrive after the original individual accessory sprites.

@@ -61,6 +61,7 @@ function oneDecimal(v) {
  *     onShowcaseFish?: (uid: string) => void,
  *     onReturnShowcaseFish?: (uid: string) => void,
  *     onBuyShowcaseSlot?: () => void,
+ *     onOpenHelp?: (topic: 'affection') => void,
  *   }
  * }} opts
  */
@@ -144,11 +145,11 @@ export function drawAquariumBar(ctx, opts) {
   const statusText = buffActive
     ? `饱腹增产 +35% · 剩余 ${fmtCountdown(buffRemaining)}`
     : feedStatus.ok
-      ? '投喂 1 份猫猫鱼粮：产出 +35%，持续 10 分钟'
+      ? '撒 1 份猫猫鱼粮：整缸产出 +35%，持续 10 分钟'
       : feedStatus.reason === 'empty_tank'
-        ? '生态缸里还没有喵鱼，先钓一条再来投喂'
+        ? '生态缸里还没有喵鱼，先钓一条再来撒鱼粮'
         : feedStatus.reason === 'buff_full'
-          ? '饱腹增产还剩很久，等快结束再投喂更划算'
+          ? '饱腹增产还剩很久，等快结束再撒鱼粮更划算'
           : '鱼粮不足，去工坊买一包猫猫鱼粮吧';
 
   const fishCount = state.aquarium.length;
@@ -159,7 +160,7 @@ export function drawAquariumBar(ctx, opts) {
     ? [
         bonus.bonds > 0 ? `羁绊 ${pctText(bonus.bonds)}` : '',
         bonus.decor > 0 ? `摆件 ${pctText(bonus.decor)}` : '',
-        bonus.feed > 0 ? `投喂 ${pctText(bonus.feed)}` : '',
+        bonus.feed > 0 ? `撒鱼粮 ${pctText(bonus.feed)}` : '',
       ].filter(Boolean)
     : [];
   const bonusText =
@@ -300,7 +301,7 @@ export function drawAquariumBar(ctx, opts) {
         fillByAd
           ? '▶ 看广告加满增产'
           : [
-              { type: 'text', text: `投喂 ×${state.fishFood}` },
+              { type: 'text', text: `撒鱼粮 ×${state.fishFood}` },
               { type: 'icon', id: 'icon_fish_food', size: 13 },
             ],
         {
@@ -577,6 +578,20 @@ export function drawAquariumBar(ctx, opts) {
               }
             );
           }
+        }
+
+        // GEM-08：点击每条鱼的小爱心与亲密度称呼，弹出亲密度规则说明
+        const affHitRect = intersectRect(
+          { x: viewportRect.x, y: rowY + 30, w: AQUARIUM_AFFECTION.thresholds.length * 11 + 36, h: 24 },
+          viewportRect
+        );
+        if (affHitRect) {
+          hitTargets.push({
+            id: `aq:affectionHelp:${fish.uid}`,
+            rect: affHitRect,
+            visualRect: affHitRect,
+            onClick: () => actions.onOpenHelp?.('affection'),
+          });
         }
 
         if (canName) {

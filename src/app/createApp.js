@@ -3,23 +3,24 @@
  * 跨端统一应用入口（对齐 docs/PLAN_V1_DOUYIN.md 1.2 节 & M4-01）
  * 网页端（src/main.js）与抖音小游戏端（minigame/game.js）共用同一套核心逻辑、场景渲染与纯 Canvas UI。
  */
-import { AQUARIUM_AFFECTION, getSpeciesById } from '../core/catfishData.js';
+import { AQUARIUM_AFFECTION, RETURN_BONUS, getSpeciesById } from '../core/catfishData.js';
 import { createAquariumLife } from '../core/aquariumLife.js';
 import { GameState } from '../core/gameState.js';
 import { FishingEngine } from '../core/fishingEngine.js';
 import { createOffscreenCanvas } from '../render/catfishDraw.js';
-import { SceneRenderer } from '../render/sceneRenderer.js';
+import { SceneRenderer, computeAquariumWaterBounds } from '../render/sceneRenderer.js';
 import { setImageFactory } from '../render/assetLoader.js';
 import { defaultPlatform, isSfxEnabled, setSfxEnabled } from '../platform/adapter.js';
 import { hasKeyboardInput, requestFishNameInput, shareAquariumPhoto } from '../platform/aquariumPlatform.js';
 import { stripEmoji, pointInRect } from '../ui/canvasUtils.js';
-import { computeLayout } from '../ui/layout.js';
+import { computeLayout, computeTopBannerLayout } from '../ui/layout.js';
 import { ScrollView, TAP_MOVE_THRESHOLD } from '../ui/scrollView.js';
 import { drawHudAndBars } from '../ui/hud.js';
 import { drawAquariumBar, drawReleaseConfirmModal } from '../ui/aquariumBar.js';
 import { drawBookDrawer } from '../ui/bookDrawer.js';
 import { drawShopDrawer } from '../ui/shopDrawer.js';
 import { drawCatchModal } from '../ui/catchModal.js';
+import { drawHelpModal } from '../ui/helpModal.js';
 import { drawAdOffers } from '../ui/adOffers.js';
 import { UNAVAILABLE_ADS, createDevAdPort, normalizeAdPort, normalizePaymentPort } from '../platform/adPort.js';
 
@@ -256,6 +257,29 @@ export function createApp(options = {}) {
   let aquariumExpanded = false;
   /** 放生挚友前的二次确认目标 uid（GEM-02） @type {string | null} */
   let pendingReleaseUid = null;
+  /** GEM-08 说明弹窗主题（亲密度 / 双货币 / 图鉴收藏星） @type {'affection'|'currency'|'collection_stars'|null} */
+  let helpTopic = null;
+  /** GEM-08 一次性提示会话兜底（GPT-08 合并后优先走 state.hasSeenHint / state.markHintSeen） */
+  const sessionSeenHints = new Set();
+  const hasSeenHint = (id) =>
+    typeof state.hasSeenHint === 'function' ? Boolean(state.hasSeenHint(id)) : sessionSeenHints.has(id);
+  const markHintSeen = (id) => {
+    sessionSeenHints.add(id);
+    if (typeof state.markHintSeen === 'function') state.markHintSeen(id);
+  };
+  /** GEM-13：当离线结算触发回归加成（+35%）时提示一次“欢迎回来！离线收益多给 35%” */
+  let lastNotifiedOfflineReturn = 0;
+  function maybeNotifyReturnBonus() {
+    const bonus = Math.floor(Number(state.offlineReturnBonus) || 0);
+    if (bonus > 0 && bonus !== lastNotifiedOfflineReturn) {
+      lastNotifiedOfflineReturn = bonus;
+      const pct = Math.round((RETURN_BONUS?.offlineBonus ?? 0.35) * 100);
+      engine.showFeedback(`欢迎回来！离线收益多给 ${pct}%`);
+    } else if (bonus === 0) {
+      lastNotifiedOfflineReturn = 0;
+    }
+  }
+  maybeNotifyReturnBonus();
   let totalTime = 0;
   /** @type {number | null} */
   let lastFrameMs = null;
@@ -336,16 +360,9 @@ export function createApp(options = {}) {
   /** @type {any} */
   let hitSnapshot = null;
 
-  /** 生态缸可游动逻辑坐标区域（避让顶部 HUD 与底部折叠栏） */
+  /** 生态缸可游动逻辑坐标区域（GEM-06：与渲染层摆件、陈列柜共用唯一可用水域计算） */
   function getAquariumBounds() {
-    const top = Math.max(96, layout.hudTopY + layout.hudRowH + 22);
-    const bottom = Math.max(top + 120, layout.tabBarY - 64);
-    return {
-      x: 24,
-      y: top,
-      width: Math.max(80, layout.width - 48),
-      height: Math.max(120, bottom - top),
-    };
+    return computeAquariumWaterBounds(layout.width, layout.height, layout);
   }
 
   /** 消费 aquariumLife 生命事件：结算亲密度、播放 GEM-03 生态缸音效并通知渲染层粒子 */
@@ -368,6 +385,11 @@ export function createApp(options = {}) {
         renderer.onAquariumEvent(ev);
       } else if (ev.type === 'event') {
         resolved.playSfx(ev.event === 'meow' ? 'meow' : 'fish_bubble');
+        renderer.onAquariumEvent(ev);
+      } else if (ev.type === 'toy_hit') {
+        resolved.playSfx('splash');
+        renderer.onAquariumEvent(ev);
+      } else if (ev.type === 'food_contest' || ev.type === 'interaction') {
         renderer.onAquariumEvent(ev);
       }
     }
@@ -394,16 +416,37 @@ export function createApp(options = {}) {
       }
     },
     onCollectPurr: () => {
+      const retBonus = Math.floor(Number(state.offlineReturnBonus) || 0);
       const gained = state.collectPurr();
       if (gained > 0) {
         resolved.playSfx('coin');
-        engine.showFeedback(`收获了 ${gained} 枚咕噜币！`);
+        lastNotifiedOfflineReturn = 0;
+        engine.showFeedback(
+          retBonus > 0
+            ? `收获了 ${gained} 枚咕噜币（含回归加成 +${retBonus}）！`
+            : `收获了 ${gained} 枚咕噜币！`
+        );
       }
     },
     onSelectTab: (tab) => {
       if (tab !== 'fishing') engine.isHolding = false;
       activeTab = tab;
-      if (tab === 'aquarium') state.syncAquariumQuest();
+      if (tab === 'aquarium') {
+        state.syncAquariumQuest();
+        if (!hasSeenHint('aquarium_pet')) {
+          markHintSeen('aquarium_pet');
+          renderer.startAquariumPetHint();
+        }
+      }
+    },
+    onOpenHelp: (topic) => {
+      helpTopic = topic;
+    },
+    onToggleToyMode: () => {
+      const next = !aquariumLife.isToyMode();
+      aquariumLife.setToyMode(next);
+      resolved.playSfx('equip');
+      engine.showFeedback(next ? '逗猫棒已拿出：长按并拖动挥动羽毛逗鱼~' : '已收起逗猫棒');
     },
     onOpenShopFromLoadout: () => {
       engine.isHolding = false;
@@ -476,7 +519,12 @@ export function createApp(options = {}) {
           const prevCtx = renderer.ctx;
           renderer.ctx = /** @type {CanvasRenderingContext2D} */ (pctx);
           try {
-            renderer.renderAquarium(state, 0, totalTime, { aquariumLife, hourOfDay, photoWatermark: true });
+            renderer.renderAquarium(state, 0, totalTime, {
+              aquariumLife,
+              hourOfDay,
+              waterBounds: bounds,
+              photoWatermark: true,
+            });
           } finally {
             renderer.ctx = prevCtx;
           }
@@ -538,8 +586,8 @@ export function createApp(options = {}) {
     onBuyShowcaseSlot: () => {
       if (state.buyShowcaseSlot()) resolved.playSfx('expand');
     },
-    onBuyFishFood: () => {
-      if (state.buyFishFood()) resolved.playSfx('coin');
+    onBuyFishFood: (packId) => {
+      if (state.buyFishFood(packId)) resolved.playSfx('coin');
     },
     onFeedAquarium: () => {
       if (state.feedAquarium()) {
@@ -575,12 +623,20 @@ export function createApp(options = {}) {
    */
   function renderUiLayers(paint) {
     const drawCtx = ctx || createFallbackMeasureCtx();
+    const hasOfflineReturnBonus =
+      (Number(state.offlineEarned) || 0) > 0 && (Number(state.offlineReturnBonus) || 0) > 0;
+    const hasFeedback = Boolean(engine.feedbackTimer > 0 && engine.feedbackText);
+    const topSlots = computeTopBannerLayout(layout, { activeTab, hasOfflineReturnBonus, hasFeedback });
+    const drawerLayout =
+      topSlots.drawerTop !== layout.drawerTop
+        ? { ...layout, drawerTop: topSlots.drawerTop, drawerRect: topSlots.drawerRect }
+        : layout;
 
     let aquariumBar = null;
     if (activeTab === 'aquarium') {
       aquariumBar = drawAquariumBar(drawCtx, {
         state,
-        layout,
+        layout: drawerLayout,
         expanded: aquariumExpanded,
         scrollView: aquariumScroll,
         pressedId,
@@ -596,15 +652,17 @@ export function createApp(options = {}) {
     if (activeTab === 'book') {
       bookDrawer = drawBookDrawer(drawCtx, {
         state,
-        layout,
+        layout: drawerLayout,
         scrollView: bookScroll,
         totalTime,
+        pressedId,
         paint,
+        actions,
       });
     } else if (activeTab === 'shop') {
       shopDrawer = drawShopDrawer(drawCtx, {
         state,
-        layout,
+        layout: drawerLayout,
         scrollView: shopScroll,
         pressedId,
         paint,
@@ -619,6 +677,8 @@ export function createApp(options = {}) {
       layout,
       activeTab,
       audioEnabled: resolved.isAudioEnabled(),
+      toyMode: aquariumLife.isToyMode(),
+      topSlots,
       totalTime,
       pressedId,
       paint,
@@ -656,10 +716,21 @@ export function createApp(options = {}) {
       },
     });
 
+    const helpModalRes = drawHelpModal(drawCtx, {
+      topic: modalRes.active || releaseModalRes.active ? null : helpTopic,
+      layout,
+      pressedId,
+      paint,
+      onClose: () => {
+        helpTopic = null;
+      },
+    });
+
     const adRes = drawAdOffers(drawCtx, {
       state,
       engine,
       layout,
+      topSlots,
       activeTab,
       adsAvailable: resolved.ads.isAvailable('any'),
       adPending,
@@ -671,16 +742,24 @@ export function createApp(options = {}) {
     const hudHits = [...adRes.hitTargets, ...hudRes.hitTargets.filter((t) => t.id.startsWith('hud:'))];
     const tabHits = hudRes.hitTargets.filter((t) => t.id.startsWith('tab:'));
     const subBarHits = hudRes.hitTargets.filter((t) => t.id.startsWith('fishing:'));
-    const activeModalHits = modalRes.active ? modalRes.hitTargets : releaseModalRes.active ? releaseModalRes.hitTargets : [];
+    const activeModalHits = modalRes.active
+      ? modalRes.hitTargets
+      : releaseModalRes.active
+        ? releaseModalRes.hitTargets
+        : helpModalRes.active
+          ? helpModalRes.hitTargets
+          : [];
 
     hitSnapshot = {
-      modalActive: modalRes.active || releaseModalRes.active,
+      modalActive: modalRes.active || releaseModalRes.active || helpModalRes.active,
       modal: activeModalHits,
       hud: hudHits,
       tabs: tabHits,
       subBar: subBarHits,
       drawerRect: activeTab === 'book' ? bookDrawer?.drawerRect : activeTab === 'shop' ? shopDrawer?.drawerRect : null,
+      returnTagRect: hudRes.returnTagRect || null,
       bookViewportRect: bookDrawer?.viewportRect || null,
+      book: bookDrawer?.hitTargets || [],
       shopViewportRect: shopDrawer?.viewportRect || null,
       shop: shopDrawer?.hitTargets || [],
       aquariumBarRect: aquariumBar?.barRect || null,
@@ -742,7 +821,7 @@ export function createApp(options = {}) {
       resolved.audioPort?.unlock?.();
     }
     const modalShouldBeActive =
-      (engine.phase === 'caught' && Boolean(engine.caughtResult)) || Boolean(pendingReleaseUid);
+      (engine.phase === 'caught' && Boolean(engine.caughtResult)) || Boolean(pendingReleaseUid) || Boolean(helpTopic);
     if (!hitSnapshot || hitSnapshot.modalActive !== modalShouldBeActive) {
       renderUiLayers(false);
     }
@@ -783,6 +862,16 @@ export function createApp(options = {}) {
     // 4. 抽屉面板（图鉴 / 工坊）
     if (activeTab === 'book' || activeTab === 'shop') {
       if (pointInRect(x, y, hitSnapshot.drawerRect)) {
+        // 图鉴标题栏上的“？”说明按钮优先于滚动区域
+        if (activeTab === 'book' && Array.isArray(hitSnapshot.book)) {
+          const bookHit = hitSnapshot.book.find((t) => pointInRect(x, y, t.rect));
+          if (bookHit) {
+            pointerOwner = 'ui';
+            activeHit = bookHit;
+            pressedId = bookHit.id;
+            return;
+          }
+        }
         const vp = activeTab === 'book' ? hitSnapshot.bookViewportRect : hitSnapshot.shopViewportRect;
         if (pointInRect(x, y, vp)) {
           pointerOwner = 'scroll';
@@ -994,6 +1083,16 @@ export function createApp(options = {}) {
       engine.feedbackText = stripEmoji(engine.feedbackText);
     }
 
+    // GEM-08：首次获得鱼粮时弹出一次性区分提示（“撒鱼粮” vs “喂大”）
+    if (state.fishFood > 0 && !hasSeenHint('fish_food_diff')) {
+      markHintSeen('fish_food_diff');
+      if (activeTab === 'aquarium') {
+        renderer.startAquariumFoodHint();
+      } else {
+        engine.showFeedback('提示：「撒鱼粮」让整缸产出 +35%，「喂大」只让单条鱼长大');
+      }
+    }
+
     const weatherId = state.getCurrentWeather().id;
     if (weatherId !== lastWeatherId) {
       lastWeatherId = weatherId;
@@ -1005,12 +1104,13 @@ export function createApp(options = {}) {
     aquariumScroll.step(dt);
 
     const hourOfDay = resolveHourOfDay();
-    if (activeTab === 'aquarium') {
-      aquariumLife.sync(state.aquarium, getAquariumBounds());
+    const waterBounds = activeTab === 'aquarium' ? getAquariumBounds() : null;
+    if (activeTab === 'aquarium' && waterBounds) {
+      aquariumLife.sync(state.aquarium, waterBounds);
       aquariumLife.update(dt, {
         hourOfDay,
         activeBonds: state.getActiveBonds(),
-        decor: renderer.getAquariumDecorAnchor(state.equippedDecorId, layout.width, layout.height),
+        decor: renderer.getAquariumDecorAnchor(state.equippedDecorId, layout.width, layout.height, waterBounds),
       });
       drainAquariumEvents();
     }
@@ -1020,7 +1120,7 @@ export function createApp(options = {}) {
         ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
       }
       if (activeTab === 'aquarium') {
-        renderer.renderAquarium(state, dt, totalTime, { aquariumLife, hourOfDay });
+        renderer.renderAquarium(state, dt, totalTime, { aquariumLife, hourOfDay, waterBounds });
       } else {
         renderer.renderFishing(engine, state, dt);
       }
@@ -1044,6 +1144,7 @@ export function createApp(options = {}) {
     // 结算后台期间的生态缸收益、跨天刷新委托（只结算 onHide 之后的时段）
     state.resumeFromBackground();
     state.syncAquariumQuest();
+    maybeNotifyReturnBonus();
     resolved.audioPort?.onShow?.();
     if (!inLifecycleHook && lifecycle && typeof lifecycle.onShow === 'function') {
       inLifecycleHook = true;
@@ -1092,6 +1193,7 @@ export function createApp(options = {}) {
     getRenderer: () => renderer,
     getAquariumLife: () => aquariumLife,
     getPendingReleaseUid: () => pendingReleaseUid,
+    getHelpTopic: () => helpTopic,
     getActiveTab: () => activeTab,
     isAquariumExpanded: () => aquariumExpanded,
     getLayout: () => layout,

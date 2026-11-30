@@ -4,6 +4,7 @@
  * 严格遵循 docs/UI_SPEC.md 第 4.2 & 5 节的胶囊避让与零 Emoji 约束。
  */
 import { THEME, font } from './theme.js';
+import { computeTopBannerLayout } from './layout.js';
 import {
   drawStickerRect,
   expandHitRect,
@@ -26,7 +27,7 @@ const TABS = /** @type {const} */ ([
 /** @type {Record<string, string>} */
 const PHASE_HINTS = {
   idle: '按住画面蓄力 · 甩出毛线球',
-  charging: '松手抛竿！（金色区稀有概率 UP）',
+  charging: '松手抛竿！（完美区稀有概率 UP）',
   casting: '毛线球飞出去了~',
   waiting: '嘘…等贪玩的喵鱼过来试探',
   biting: '快点击屏幕提竿！',
@@ -85,6 +86,8 @@ function drawCurrencyPill(ctx, x, y, h, iconId, text, padX, paint) {
  *   layout: import('./layout.js').UiLayout,
  *   activeTab: TabId,
  *   audioEnabled: boolean,
+ *   toyMode?: boolean,
+ *   topSlots?: ReturnType<typeof computeTopBannerLayout>,
  *   totalTime: number,
  *   pressedId: string | null,
  *   paint?: boolean,
@@ -95,6 +98,8 @@ function drawCurrencyPill(ctx, x, y, h, iconId, text, padX, paint) {
  *     onOpenShopFromLoadout: () => void,
  *     onTapWeather?: (info: any) => void,
  *     onTakeAquariumPhoto?: () => void,
+ *     onToggleToyMode?: () => void,
+ *     onOpenHelp?: (topic: 'currency' | 'affection' | 'collection_stars') => void,
  *   }
  * }} opts
  */
@@ -105,11 +110,18 @@ export function drawHudAndBars(ctx, opts) {
     layout,
     activeTab,
     audioEnabled,
+    toyMode = false,
+    topSlots,
     totalTime,
     pressedId,
     paint = true,
     actions,
   } = opts;
+
+  const offlineBonus = Math.floor(Number(state.offlineReturnBonus) || 0);
+  const offlineTotal = Math.floor(Number(state.offlineEarned) || 0);
+  const hasOfflineReturnBonus = offlineTotal > 0 && offlineBonus > 0;
+  const slots = topSlots || computeTopBannerLayout(layout, { activeTab, hasOfflineReturnBonus });
 
   /** @type {Array<{ id: string, rect: { x: number, y: number, w: number, h: number }, visualRect: { x: number, y: number, w: number, h: number }, onClick: () => void }>} */
   const hitTargets = [];
@@ -250,7 +262,7 @@ export function drawHudAndBars(ctx, opts) {
     18 * 2 + 4 * 2 + measureTextWidth(ctx, shellText, 13) + measureTextWidth(ctx, purrText, 13) + 6 + 40;
   const currencyPad = roughTotalW > availLeftW ? 7 : 10;
   const shellW = drawCurrencyPill(ctx, layout.innerX, row1Y, row1H, 'icon_shell', shellText, currencyPad, paint);
-  drawCurrencyPill(
+  const purrW = drawCurrencyPill(
     ctx,
     layout.innerX + shellW + 6,
     row1Y,
@@ -260,6 +272,15 @@ export function drawHudAndBars(ctx, opts) {
     currencyPad,
     paint
   );
+  // GEM-08：点击顶部贝壳币 / 咕噜币胶囊，弹出双货币说明
+  const currencyRect = { x: layout.innerX, y: row1Y, w: shellW + 6 + purrW, h: row1H };
+  const currencyClamp = { x: 0, y: 0, w: Math.max(0, collectWebLeft - 2), h: layout.height };
+  hitTargets.push({
+    id: 'hud:helpCurrency',
+    rect: expandHitRect(currencyRect, 36, currencyClamp),
+    visualRect: currencyRect,
+    onClick: () => actions.onOpenHelp?.('currency'),
+  });
 
   // 垂钓页次级信息条（海域+鱼饵胶囊、天气+倒计时胶囊）
   if (activeTab === 'fishing') {
@@ -401,14 +422,11 @@ export function drawHudAndBars(ctx, opts) {
     }
   }
 
-  // 生态缸右上角拍照按钮（GEM-02：隐藏 UI 截屏并加“我的喵鱼缸”水印）
+  // 生态缸右上角拍照按钮与逗猫棒切换按钮（统一从 layout.computeTopBannerLayout 取纵坐标）
   if (activeTab === 'aquarium') {
     const camSize = 34;
     const camX = layout.innerX + layout.innerW - camSize;
-    const camY = Math.max(
-      layout.hudTopY + layout.hudRowH + 8,
-      menuBtn ? menuBtn.bottom + 8 : 0
-    );
+    const camY = slots.aquariumActionY;
     const camRect = { x: camX, y: camY, w: camSize, h: camSize };
     const camMinY = Math.max(row1Y + row1H + 2, menuBtn ? menuBtn.bottom + 2 : 0);
     const camClamp = {
@@ -438,6 +456,70 @@ export function drawHudAndBars(ctx, opts) {
       visualRect: camRect,
       onClick: () => actions.onTakeAquariumPhoto?.(),
     });
+
+    // GEM-10：生态缸逗猫棒模式切换按钮（位于拍照按钮左侧）
+    const toyRect = { x: camRect.x - 42, y: camRect.y, w: camSize, h: camSize };
+    if (paint) {
+      const oy = drawStickerRect(ctx, {
+        x: toyRect.x,
+        y: toyRect.y,
+        w: toyRect.w,
+        h: toyRect.h,
+        r: 17,
+        fill: toyMode
+          ? pressedId === 'hud:toyMode'
+            ? THEME.accentOrangePress
+            : THEME.accentOrange
+          : THEME.paperAlpha,
+        stroke: THEME.ink,
+        lineWidth: 2,
+        shadowOffset: 2,
+        pressed: pressedId === 'hud:toyMode',
+      });
+      drawUiIcon(ctx, 'wand', toyRect.x + toyRect.w * 0.5, oy + toyRect.h * 0.5, 19, { active: toyMode });
+    }
+    hitTargets.push({
+      id: 'hud:toyMode',
+      rect: expandHitRect(toyRect, 40, camClamp),
+      visualRect: toyRect,
+      onClick: () => actions.onToggleToyMode?.(),
+    });
+  }
+
+  // GEM-13：触发离线回归加成时，在领取离线收益旁注明“离线收益 +N（含回归加成 +M）”；未触发时不显示
+  /** @type {{ x: number, y: number, w: number, h: number } | null} */
+  let returnTagRect = null;
+  if (hasOfflineReturnBonus && slots.returnTagSlot) {
+    const slot = slots.returnTagSlot;
+    const label = `离线收益 +${fmtNum(offlineTotal)}（含回归加成 +${fmtNum(offlineBonus)}）`;
+    const rH = slot.h;
+    const rPadX = 9;
+    const iconSize = 13;
+    ctx.font = font(11, 700);
+    const rW = Math.min(slot.maxW, Math.ceil(rPadX * 2 + iconSize + 4 + measureTextWidth(ctx, label, 11)));
+    const rX = slot.x;
+    const rY = slot.y;
+    returnTagRect = { x: rX, y: rY, w: rW, h: rH };
+    if (paint) {
+      const oy = drawStickerRect(ctx, {
+        x: rX,
+        y: rY,
+        w: rW,
+        h: rH,
+        r: rH * 0.5,
+        fill: THEME.accentGold,
+        stroke: THEME.ink,
+        lineWidth: 1.8,
+        shadowOffset: 1.5,
+      });
+      const cy = oy + rH * 0.5;
+      drawUiIcon(ctx, 'sparkle', rX + rPadX + iconSize * 0.5, cy, iconSize);
+      ctx.font = font(11, 700);
+      ctx.fillStyle = THEME.ink;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(fitText(ctx, label, rW - rPadX * 2 - iconSize - 4, 11), rX + rPadX + iconSize + 4, cy + THEME.textYOffset);
+    }
   }
 
   // 底部 4 Tab 导航栏（上图标 22×22 + 下文字 11px 700）
@@ -496,5 +578,5 @@ export function drawHudAndBars(ctx, opts) {
     });
   }
 
-  return { hitTargets, muteClamp };
+  return { hitTargets, muteClamp, returnTagRect };
 }

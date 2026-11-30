@@ -1,6 +1,7 @@
 // @ts-check
 import {
   CATFISH_SPECIES,
+  MYTHIC_ENCOUNTER,
   SIZE_TIERS,
   getGoldenChance,
   getHugePity,
@@ -127,7 +128,7 @@ export function getCastProfile(chargePower) {
  *   nibble                                          浮漂轻动（试探）
  *   bite           { window }                       咬钩，开始计提竿窗口
  *   hook           { perfect }                      提竿成功，进入遛鱼
- *   perfect_hook                                    Perfect 提竿（紧跟 hook）
+ *   perfect_hook                                    完美提竿（紧跟 hook）
  *   struggle_warn  { lead }                         挣扎预警开始，lead 秒后挣扎
  *   struggle_start { duration }                     挣扎开始
  *   struggle_end                                    挣扎结束
@@ -396,7 +397,7 @@ export class FishingEngine {
       flightTime: cast.flightTime,
     });
     if (this.isGoldenCast) {
-      this.showFeedback('✨ 金色波纹抛竿！稀有概率 UP');
+      this.showFeedback('✨ 完美抛竿！稀有概率 UP');
     } else if (cast.overshoot) {
       this.showFeedback('用力过猛，鱼线打了个结……');
     }
@@ -416,9 +417,13 @@ export class FishingEngine {
       (this.castBait?.rareBonus || 0) +
       (Number(this.castRareBonus) || 0);
     const pool = this.getCastPool();
+    const gs = /** @type {any} */ (this.gameState);
+    // CLAUDE-03 神话鱼初遇：还没发现的神话鱼越钓越容易遇见
+    const encounterMult = 1 + Math.max(0, Number(gs.totalCaught) || 0) / MYTHIC_ENCOUNTER.rampCatches;
     const weighted = pool.map((sp) => {
       let w = sp.weight * getWeatherWeightMult(sp, this.castWeatherId);
       if (sp.rarity !== 'common') w *= 1 + rareBoost * 2.2;
+      if (sp.rarity === 'mythic' && !gs.encyclopedia?.[sp.id]) w *= encounterMult;
       return { sp, w };
     });
     const total = weighted.reduce((sum, item) => sum + item.w, 0);
@@ -459,7 +464,7 @@ export class FishingEngine {
     this.emitFeel('hook', { perfect: isPerfect });
     if (isPerfect) {
       this.emitFeel('perfect_hook');
-      this.showFeedback('🌟 Perfect 提竿！+15% 进度');
+      this.showFeedback('🌟 完美提竿！+15% 进度');
     }
   }
 

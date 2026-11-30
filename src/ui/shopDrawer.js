@@ -10,6 +10,7 @@ import {
   BAITS,
   BIOMES,
   FISH_FOOD_PACK,
+  FISH_FOOD_PACKS,
   KITTY_HATS,
   KITTY_SCARVES,
   KITTY_SKINS,
@@ -681,32 +682,52 @@ export function drawShopDrawer(ctx, opts) {
     },
   ]);
 
-  // 10. 猫猫鱼粮
-  drawSectionTitle('icon_fish_food', '猫猫鱼粮');
-  drawGroupCard([
-    {
-      title: `猫猫鱼粮（剩 ${state.fishFood}）`,
-      desc: '投喂生态缸：咕噜币产出 +35%，持续 10 分钟，最多叠加到 30 分钟',
-      highlight: typeof state.isFeedBuffActive === 'function' ? state.isFeedBuffActive() : false,
-      buttons: [
-        {
-          id: 'shop:buyFishFood',
-          // M3-06 起鱼粮包可能用咕噜币或贝壳币定价：按配置里非 0 的那个显示
-          content: [
-            {
-              type: 'text',
-              text: `买${FISH_FOOD_PACK.amount}份 ${fmtNum(FISH_FOOD_PACK.costPurr || FISH_FOOD_PACK.costShells)}`,
-            },
-            { type: 'icon', id: FISH_FOOD_PACK.costPurr ? 'icon_purr' : 'icon_shell', size: 12 },
-          ],
-          variant: 'green',
-          disabled: state.shells < FISH_FOOD_PACK.costShells || state.purrCoins < FISH_FOOD_PACK.costPurr,
-          minW: 88,
-          onClick: () => actions.onBuyFishFood?.(),
-        },
-      ],
-    },
-  ]);
+  // 10. 猫猫鱼粮（GEM-09：三档由便宜到贵排列，显示份数、价格、今日限购与置灰原因）
+  drawSectionTitle('icon_fish_food', `猫猫鱼粮（剩 ${state.fishFood} 份）`);
+  const foodPacks = Array.isArray(FISH_FOOD_PACKS) && FISH_FOOD_PACKS.length > 0 ? FISH_FOOD_PACKS : [FISH_FOOD_PACK];
+  drawGroupCard(
+    foodPacks.map((pack) => {
+      const status =
+        typeof state.getFishFoodPackStatus === 'function'
+          ? state.getFishFoodPackStatus(pack.id)
+          : {
+              affordable: state.shells >= pack.costShells && state.purrCoins >= pack.costPurr,
+              remainingToday: pack.dailyLimit > 0 ? pack.dailyLimit : Infinity,
+            };
+      const soldOut = pack.dailyLimit > 0 && status.remainingToday <= 0;
+      const canBuy = status.affordable && !soldOut;
+      const currencyName = pack.costPurr ? '咕噜币' : '贝壳币';
+      const limitText = pack.dailyLimit > 0 ? `今天还能买 ${status.remainingToday} 袋` : '不限购';
+      const desc = soldOut
+        ? '今日限购已用完，明天零点刷新'
+        : !status.affordable
+          ? `${limitText} · ${currencyName}不足`
+          : pack.dailyLimit > 0
+            ? `${limitText} · 新手补粮划算`
+            : `${limitText} · 撒鱼粮整缸 +35%，也可「喂大」单条鱼`;
+      const btnId = pack.id === 'food_pack' ? 'shop:buyFishFood' : `shop:buyFishFood:${pack.id}`;
+      return {
+        title: `${pack.name}（${pack.amount} 份）`,
+        desc,
+        highlight: pack.id === 'food_pack' && typeof state.isFeedBuffActive === 'function' && state.isFeedBuffActive(),
+        buttons: [
+          soldOut
+            ? { id: btnId, content: '已买满', variant: 'neutral', disabled: true, minW: 78 }
+            : {
+                id: btnId,
+                content: [
+                  { type: 'text', text: fmtNum(pack.costPurr || pack.costShells) },
+                  { type: 'icon', id: pack.costPurr ? 'icon_purr' : 'icon_shell', size: 12 },
+                ],
+                variant: 'green',
+                disabled: !canBuy,
+                minW: 78,
+                onClick: () => actions.onBuyFishFood?.(pack.id),
+              },
+        ],
+      };
+    })
+  );
 
   // 11. 每日 / 每周喵星委托（M3-04：委托从委托池抽取，每周委托周一刷新）
   /** @param {import('../core/quests.js').Quest} q @param {boolean} [daily] */

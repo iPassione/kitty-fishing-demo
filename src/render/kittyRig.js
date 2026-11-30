@@ -1,4 +1,5 @@
 import { getKittyRigImage, KITTY_RIG_JSON } from './assetLoader.js';
+import { DEFAULT_FACE_COLORS } from './kittyFace.js';
 
 export const KITTY_RIG_DEFAULTS = {
   canvasSize: 512,
@@ -39,23 +40,42 @@ export function parseKittyRig(raw) {
       const scale = skin.accessoryScale?.[key];
       return [key, Number.isFinite(scale) && scale > 0 && scale <= 4 ? scale : 1];
     })),
+    faceColors: Object.fromEntries(Object.entries(DEFAULT_FACE_COLORS).map(([key, fallback]) => {
+      const color = skin.faceColors?.[key];
+      return [key, typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? color : fallback];
+    })),
     faceEnabled: skin.faceEnabled !== false,
     partsAvailable: skin.partsAvailable === true,
   }]));
-  return { mode: 'parts', canvasSize: raw.canvasSize, layers, skins };
+  const accessoryFits = {};
+  for (const [id, fit] of Object.entries(raw.accessoryFits ?? {})) {
+    if (!/^(hat|scarf)_[a-z0-9_]+$/.test(id) || !fit || typeof fit !== 'object') continue;
+    const { scale, offset } = fit;
+    accessoryFits[id] = {
+      scale: Number.isFinite(scale) && scale > 0 && scale <= 4 ? scale : 1,
+      offset: Array.isArray(offset) && offset.length === 2 &&
+        offset.every((value) => Number.isFinite(value) && Math.abs(value) <= raw.canvasSize) ? offset : [0, 0],
+    };
+  }
+  return { mode: 'parts', canvasSize: raw.canvasSize, layers, skins, accessoryFits };
 }
 
 export function kittySkinRig(rig, id) {
   if (!rig || !Object.prototype.hasOwnProperty.call(rig.skins, id)) return null;
   return { ...rig.skins[id], canvasSize: rig.canvasSize, layers: rig.layers,
-    accessoryReference: rig.skins.orange_tabby?.anchors ?? KITTY_RIG_DEFAULTS.anchors };
+    accessoryReference: rig.skins.orange_tabby?.anchors ?? KITTY_RIG_DEFAULTS.anchors,
+    accessoryFits: rig.accessoryFits };
 }
 
-export function kittyAccessoryRect(rig, id) {
+export function kittyAccessoryRect(rig, id, item) {
   const [x, y] = rig.anchors[id];
   const [originX, originY] = rig.accessoryReference[id];
-  const scale = rig.accessoryScale[id];
-  return { x: x - originX * scale, y: y - originY * scale, size: rig.canvasSize * scale };
+  const baseScale = rig.accessoryScale[id];
+  const fit = rig.accessoryFits?.[`${id}_${item}`];
+  const scale = baseScale * (fit?.scale ?? 1);
+  const [dx, dy] = fit?.offset ?? [0, 0];
+  return { x: x + dx * baseScale - originX * scale, y: y + dy * baseScale - originY * scale,
+    size: rig.canvasSize * scale };
 }
 
 function readKittyRig() {

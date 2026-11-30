@@ -10,6 +10,11 @@
     "hat",
     "arm_front"
   ],
+  "accessoryFits": {
+    "hat_frog": { "offset": [0, -16] },
+    "hat_sailor": { "offset": [0, -12] },
+    "hat_star_nightcap": { "scale": 1.26, "offset": [-8, -11] }
+  },
   "skins": {
     "black_cat": {
       "seat": [
@@ -71,6 +76,13 @@
           269,
           268
         ]
+      },
+      "faceColors": {
+        "stroke": "#efd0ae",
+        "eye": "#e7a33d",
+        "highlight": "#fff1c7",
+        "mouth": "#efd0ae",
+        "blush": "#ee978c"
       },
       "accessoryScale": {
         "hat": 1,
@@ -139,6 +151,13 @@
           268
         ]
       },
+      "faceColors": {
+        "stroke": "#533729",
+        "eye": "#533729",
+        "highlight": "#fff4db",
+        "mouth": "#533729",
+        "blush": "#ee978c"
+      },
       "accessoryScale": {
         "hat": 1,
         "scarf": 1
@@ -206,6 +225,13 @@
           268
         ]
       },
+      "faceColors": {
+        "stroke": "#533729",
+        "eye": "#533729",
+        "highlight": "#fff4db",
+        "mouth": "#533729",
+        "blush": "#ee978c"
+      },
       "accessoryScale": {
         "hat": 1,
         "scarf": 1
@@ -272,6 +298,13 @@
           267,
           269
         ]
+      },
+      "faceColors": {
+        "stroke": "#533729",
+        "eye": "#533729",
+        "highlight": "#fff4db",
+        "mouth": "#533729",
+        "blush": "#ee978c"
       },
       "accessoryScale": {
         "hat": 1,

@@ -726,6 +726,31 @@ function drawVectorIcon(ctx, id, cx, cy, size, opts = {}) {
       break;
     }
 
+    case 'wand': {
+      // GEM-10 生态缸逗猫棒图标（木柄 + 弯绳 + 彩羽）
+      ctx.strokeStyle = opts.active ? '#fff9ee' : THEME.ink;
+      ctx.lineWidth = Math.max(1.8, lw * 1.1);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.72, s * 0.68);
+      ctx.lineTo(s * 0.25, -s * 0.48);
+      ctx.stroke();
+      // 弯绳
+      ctx.lineWidth = Math.max(1.2, lw * 0.75);
+      ctx.beginPath();
+      ctx.moveTo(s * 0.25, -s * 0.48);
+      ctx.quadraticCurveTo(s * 0.68, -s * 0.56, s * 0.52, s * 0.08);
+      ctx.stroke();
+      // 羽毛
+      ctx.fillStyle = opts.active ? '#ffe082' : '#f6a6b7';
+      ctx.strokeStyle = THEME.ink;
+      ctx.lineWidth = Math.max(1.1, lw * 0.8);
+      ctx.beginPath();
+      ctx.ellipse(s * 0.52, s * 0.34, s * 0.24, s * 0.38, 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
     default: {
       ctx.fillStyle = THEME.accentGold;
       ctx.beginPath();

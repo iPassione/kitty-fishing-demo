@@ -17,6 +17,8 @@ import {
   DEFAULT_SKIN_ID,
   FEED_BUFF,
   FISH_FOOD_PACK,
+  FISH_FOOD_PACKS,
+  RETURN_BONUS,
   FISH_GROWTH,
   getGiantCm,
   getGrowthCapCm,
@@ -67,8 +69,11 @@ const SAVE_KEY = 'kitty_fishing_save_v1';
  *      生态缸的鱼可带 golden: true；追加 collectionMilestones（已发放的收藏里程碑个数）。原有字段不变。
  * - 8：M3-08 追加 showcase（收藏陈列柜里的鱼，结构同 aquarium）和 showcaseSlots（已扩建的陈列柜格数）。原有字段不变。
  * - 9：GPT-03 为生态缸与陈列柜里的个体追加亲密度、名字、撸鱼时间与每日计数。
+ * - 10：GPT-08 追加 seenHints，记录已展示的一次性提示。
+ * - 11：GPT-09 追加鱼粮限购记录和回归奖励结束时间。
  */
-export const SAVE_SCHEMA_VERSION = 9;
+export const SAVE_SCHEMA_VERSION = 11;
+const MAX_SEEN_HINTS = 64;
 const MAX_OFFLINE_SECONDS = 8 * 3600;
 
 /** @typedef {{ uid: string, speciesId: string, cm: number, caughtAt: number, fedAt?: number, golden?: boolean,
@@ -95,11 +100,12 @@ function createDailyQuests() {
 
 /**
  * 把任意版本的存档数据迁移成当前版本（纯函数，不修改入参）。
- * 只补齐与清洗 M2-02 新字段；原有字段原样保留，交给 load() 照旧容错。
+ * 未涉及迁移的字段保留原值，交给 load() 照旧容错。
  * @param {any} data
+ * @param {number} [nowMs]
  * @returns {any}
  */
-export function migrateSave(data) {
+export function migrateSave(data, nowMs = Date.now()) {
   if (!data || typeof data !== 'object') return data;
   const out = { ...data };
   const version = Number(out.schemaVersion) || 1;
@@ -222,6 +228,21 @@ export function migrateSave(data) {
 
   sanitizeCoreFields(out, version);
   sanitizeAdFields(out);
+  const hints = version >= 10 && Array.isArray(out.seenHints) ? out.seenHints : [];
+  out.seenHints = [...new Set(hints.filter((id) => typeof id === 'string'))].slice(-MAX_SEEN_HINTS);
+
+  const today = todayKey(nowMs);
+  const foodCounts = version >= 11 && out.fishFoodPurchaseDate === today ? out.fishFoodPurchaseCounts : null;
+  out.fishFoodPurchaseDate = foodCounts ? today : '';
+  out.fishFoodPurchaseCounts = {};
+  if (foodCounts && typeof foodCounts === 'object') {
+    for (const pack of FISH_FOOD_PACKS) {
+      if (pack.dailyLimit <= 0) continue;
+      const count = Math.min(pack.dailyLimit, Math.floor(nonNegative(foodCounts[pack.id])));
+      if (count > 0) out.fishFoodPurchaseCounts[pack.id] = count;
+    }
+  }
+  delete out.returnBonusUntil;
 
   out.schemaVersion = SAVE_SCHEMA_VERSION;
   return out;
@@ -436,9 +457,15 @@ export class GameState {
     this.purrCoins = 0;
     this.pendingPurr = 0;
     this.offlineEarned = 0;
+    this.offlineReturnBonus = 0;
     this.rodLevel = 1;
     this.selectedHat = 'straw';
     this.unlockedHats = ['straw'];
+    /** @type {string[]} */
+    this.seenHints = [];
+    this.fishFoodPurchaseDate = '';
+    /** @type {Record<string, number>} */
+    this.fishFoodPurchaseCounts = {};
     /** @type {AquariumFish[]} */
     this.aquarium = [];
     /** @type {Record<string, {count: number, maxCm: number, huge?: boolean, giant?: boolean, golden?: number}>} */
@@ -508,7 +535,11 @@ export class GameState {
   load() {
     const raw = this.platform.loadStorage(SAVE_KEY);
     if (!raw || typeof raw !== 'object') return;
-    const data = migrateSave(raw);
+    const nowMs = this.now();
+    const data = migrateSave(raw, nowMs);
+    this.seenHints = data.seenHints;
+    this.fishFoodPurchaseDate = data.fishFoodPurchaseDate;
+    this.fishFoodPurchaseCounts = data.fishFoodPurchaseCounts;
     this.shells = Number(data.shells) || 0;
     this.purrCoins = Number(data.purrCoins) || 0;
     this.pendingPurr = Number(data.pendingPurr) || 0;
@@ -538,7 +569,6 @@ export class GameState {
     this.showcase = Array.isArray(data.showcase) ? data.showcase : [];
     this.showcaseSlots = Number(data.showcaseSlots) || 0;
 
-    const nowMs = this.now();
     this.questDate = data.questDate;
     this.dailyQuests = Array.isArray(data.dailyQuests) ? data.dailyQuests : [];
     this.weeklyKey = data.weeklyKey;
@@ -548,11 +578,13 @@ export class GameState {
     // 投喂 Buff 最多比现在晚 30 分钟（防止手改存档或系统时钟回拨带来超长 Buff）
     this.feedBuffUntil = Math.min(data.feedBuffUntil, nowMs + FEED_BUFF.maxSeconds * 1000);
 
-    this.settleOfflineEarnings(Number(data.lastActiveAt) || nowMs, nowMs);
+    const sinceMs = Number(data.lastActiveAt) || nowMs;
+    const earned = this.settleOfflineEarnings(sinceMs, nowMs);
     this.lastActiveAt = nowMs;
     this.syncAquariumQuest();
     // 老玩家的图鉴进度已达标时，读档即解锁对应海域
     this.refreshBiomeUnlocks();
+    if (earned > 0) this.save();
   }
 
   /**
@@ -607,19 +639,24 @@ export class GameState {
   /**
    * 结算 [sinceMs, nowMs] 这段不在前台的时间的生态缸收益：封顶 getOfflineCapSeconds()，
    * 不足 15 秒不算；与投喂 Buff 重叠的部分按增产后的速率结算（没有 Buff 时与 M3-01 之前的公式一致）。
-   * 结果累加到 offlineEarned 与 pendingPurr。
+   * 实际离开超过回归门槛时，对封顶后的收益加成。待领取金额累加，离线明细只记录本批。
    * @param {number} sinceMs
    * @param {number} nowMs
    * @returns {number} 本次结算的咕噜币
    */
   settleOfflineEarnings(sinceMs, nowMs) {
-    const elapsedSec = Math.min(this.getOfflineCapSeconds(), Math.max(0, (nowMs - sinceMs) / 1000));
+    const offlineSec = (nowMs - sinceMs) / 1000;
+    const elapsedSec = Math.min(this.getOfflineCapSeconds(), Math.max(0, offlineSec));
     const ratePerSec = this.computePurrPerMinute(false) / 60;
     if (!(elapsedSec > 15 && ratePerSec > 0)) return 0;
     const buffSec = Math.min(elapsedSec, Math.max(0, (this.feedBuffUntil - sinceMs) / 1000));
     const buffRatePerSec = this.computePurrPerMinute(true) / 60;
-    const earned = Math.floor((elapsedSec - buffSec) * ratePerSec + buffSec * buffRatePerSec);
-    this.offlineEarned += earned;
+    const base = Math.floor((elapsedSec - buffSec) * ratePerSec + buffSec * buffRatePerSec);
+    if (base <= 0) return 0;
+    const earned = offlineSec > RETURN_BONUS.minOfflineHours * 3600
+      ? Math.floor(base * (1 + RETURN_BONUS.offlineBonus)) : base;
+    this.offlineEarned = earned;
+    this.offlineReturnBonus = earned - base;
     this.pendingPurr += earned;
     this.offlineDoubled = false;
     return earned;
@@ -653,6 +690,9 @@ export class GameState {
     this.lastActiveAt = this.now();
     this.platform.saveStorage(SAVE_KEY, {
       schemaVersion: SAVE_SCHEMA_VERSION,
+      seenHints: this.seenHints,
+      fishFoodPurchaseDate: this.fishFoodPurchaseDate,
+      fishFoodPurchaseCounts: this.fishFoodPurchaseCounts,
       shells: this.shells,
       purrCoins: this.purrCoins,
       pendingPurr: this.pendingPurr,
@@ -688,6 +728,19 @@ export class GameState {
       showcase: this.showcase,
       showcaseSlots: this.showcaseSlots,
     });
+  }
+
+  /** @param {string} id */
+  hasSeenHint(id) {
+    return this.seenHints.includes(id);
+  }
+
+  /** @param {string} id */
+  markHintSeen(id) {
+    if (typeof id !== 'string' || this.hasSeenHint(id)) return false;
+    this.seenHints = [...this.seenHints, id].slice(-MAX_SEEN_HINTS);
+    this.save();
+    return true;
   }
 
   getCurrentRod() {
@@ -881,6 +934,7 @@ export class GameState {
     this.purrCoins += amount;
     this.pendingPurr -= amount;
     this.offlineEarned = 0;
+    this.offlineReturnBonus = 0;
     this.offlineDoubled = false;
     this.save();
     return amount;
@@ -1376,14 +1430,41 @@ export class GameState {
     return { shells, food };
   }
 
-  /** 花贝壳币买一包鱼粮 */
-  buyFishFood() {
-    if (this.shells < FISH_FOOD_PACK.costShells || this.purrCoins < FISH_FOOD_PACK.costPurr) return false;
-    this.shells -= FISH_FOOD_PACK.costShells;
-    this.purrCoins -= FISH_FOOD_PACK.costPurr;
-    this.fishFood += FISH_FOOD_PACK.amount;
+  /** 无限购时 remainingToday 为 Infinity；无效档位为 0。 */
+  getFishFoodPackStatus(packId = FISH_FOOD_PACK.id, nowMs = this.now()) {
+    const pack = FISH_FOOD_PACKS.find(({ id }) => id === packId);
+    if (!pack) return { affordable: false, remainingToday: 0 };
+    const bought = this.fishFoodPurchaseDate === todayKey(nowMs) ? this.fishFoodPurchaseCounts[packId] || 0 : 0;
+    return {
+      affordable: this.shells >= pack.costShells && this.purrCoins >= pack.costPurr,
+      remainingToday: pack.dailyLimit > 0 ? Math.max(0, pack.dailyLimit - bought) : Infinity,
+    };
+  }
+
+  buyFishFood(packId = FISH_FOOD_PACK.id) {
+    const pack = FISH_FOOD_PACKS.find(({ id }) => id === packId);
+    if (!pack) return false;
+    const nowMs = this.now();
+    const { affordable, remainingToday } = this.getFishFoodPackStatus(packId, nowMs);
+    if (!affordable || remainingToday <= 0) return false;
+    if (pack.dailyLimit > 0) {
+      const date = todayKey(nowMs);
+      if (this.fishFoodPurchaseDate !== date) {
+        this.fishFoodPurchaseDate = date;
+        this.fishFoodPurchaseCounts = {};
+      }
+      this.fishFoodPurchaseCounts[packId] = pack.dailyLimit - remainingToday + 1;
+    }
+    this.shells -= pack.costShells;
+    this.purrCoins -= pack.costPurr;
+    this.fishFood += pack.amount;
     this.save();
     return true;
+  }
+
+  /** @deprecated 旧界面兼容，回归奖励已改为离线结算。 */
+  getReturnBonusRemainingSeconds() {
+    return 0;
   }
 
   getFeedBuffRemainingSeconds() {
@@ -1577,9 +1658,11 @@ export class GameState {
     switch (kind) {
       case 'double_offline': {
         // 这批离线收益变成 multiplier 倍：额外发 (multiplier - 1) 份
-        const bonus = this.offlineEarned * (Math.max(1, Number(AD_REWARDS.double_offline.multiplier) || 2) - 1);
+        const multiplier = Math.max(1, Number(cfg.multiplier) || 2);
+        const bonus = this.offlineEarned * (multiplier - 1);
         this.pendingPurr += bonus;
         this.offlineEarned += bonus;
+        this.offlineReturnBonus *= multiplier;
         this.offlineDoubled = true;
         result = { bonusPurr: bonus };
         break;

@@ -12,13 +12,14 @@ import {
   drawDashedLine,
   drawDashedRect,
   drawStickerRect,
+  expandHitRect,
   fitText,
   measureTextWidth,
   roundRectPath,
   wrapText,
 } from './canvasUtils.js';
 import { drawUiIcon } from './icons.js';
-import { drawRarityBadge, drawRarityFrame, resolveRarityMeta } from './widgets.js';
+import { drawButton, drawRarityBadge, drawRarityFrame, resolveRarityMeta } from './widgets.js';
 
 const HEADER_H = 44;
 const CARD_H = 198;
@@ -54,11 +55,13 @@ function speciesBiomeWeatherText(sp) {
  *   layout: import('./layout.js').UiLayout,
  *   scrollView: import('./scrollView.js').ScrollView,
  *   totalTime: number,
+ *   pressedId?: string | null,
  *   paint?: boolean,
+ *   actions?: { onOpenHelp?: (topic: 'collection_stars') => void },
  * }} opts
  */
 export function drawBookDrawer(ctx, opts) {
-  const { state, layout, scrollView, totalTime, paint = true } = opts;
+  const { state, layout, scrollView, totalTime, pressedId = null, paint = true, actions } = opts;
   const d = layout.drawerRect;
   const pad = 14;
   const viewportRect = {
@@ -72,8 +75,26 @@ export function drawBookDrawer(ctx, opts) {
   const contentH = totalRows > 0 ? totalRows * CARD_H + (totalRows - 1) * GRID_GAP + 6 : 0;
   scrollView.setMetrics(viewportRect.h, contentH);
 
+  // GEM-08：图鉴标题右侧的“？”说明按钮（解释四颗收藏星）
+  const headCy = d.y + HEADER_H * 0.5 + 2;
+  const helpSize = 24;
+  const helpRect = {
+    x: d.x + d.w - pad - helpSize,
+    y: headCy - helpSize * 0.5,
+    w: helpSize,
+    h: helpSize,
+  };
+  const hitTargets = [
+    {
+      id: 'book:starsHelp',
+      rect: expandHitRect(helpRect, 40, d),
+      visualRect: helpRect,
+      onClick: () => actions?.onOpenHelp?.('collection_stars'),
+    },
+  ];
+
   if (!paint) {
-    return { drawerRect: d, viewportRect };
+    return { drawerRect: d, viewportRect, hitTargets };
   }
 
   drawStickerRect(ctx, {
@@ -89,7 +110,6 @@ export function drawBookDrawer(ctx, opts) {
   });
 
   // 吸顶标题栏
-  const headCy = d.y + HEADER_H * 0.5 + 2;
   drawUiIcon(ctx, 'tab_book', d.x + pad + 10, headCy, 20);
   const prog = state.getCollectionProgress();
   const titleText = `猫猫鱼绘本图鉴 (${state.getDiscoveredCount()}/${state.getTotalSpeciesCount()}) · 收藏 ${prog.stars}/${prog.total}`;
@@ -97,7 +117,19 @@ export function drawBookDrawer(ctx, opts) {
   ctx.fillStyle = THEME.ink;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(fitText(ctx, titleText, d.w - pad * 2 - 28, 16), d.x + pad + 26, headCy + THEME.textYOffset);
+  ctx.fillText(
+    fitText(ctx, titleText, Math.max(60, helpRect.x - 8 - (d.x + pad + 26)), 16),
+    d.x + pad + 26,
+    headCy + THEME.textYOffset
+  );
+  drawButton(ctx, helpRect, '?', {
+    variant: 'neutral',
+    pressed: pressedId === 'book:starsHelp',
+    radius: 12,
+    fontSize: 13,
+    shadowOffset: 1.4,
+    lineWidth: 1.6,
+  });
   drawDashedLine(ctx, d.x + pad, d.y + HEADER_H, d.x + d.w - pad, d.y + HEADER_H, THEME.divider, 1.5);
 
   // 可裁剪滚动区域 + 虚拟行裁剪
@@ -259,5 +291,5 @@ export function drawBookDrawer(ctx, opts) {
   ctx.restore();
   scrollView.drawScrollbar(ctx, { x: d.x, y: viewportRect.y, w: d.w, h: viewportRect.h });
 
-  return { drawerRect: d, viewportRect };
+  return { drawerRect: d, viewportRect, hitTargets };
 }

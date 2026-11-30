@@ -81,12 +81,13 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 
 ## 管线自动清单（tools/asset_pipeline）
 
-> 共 46 个文件 / 2.07 MB ｜ 生成时间 2026-11-28 13:46 ｜ 手改会被下次运行覆盖
+> 共 49 个文件 / 2.32 MB ｜ 生成时间 2026-11-30 09:35 ｜ 手改会被下次运行覆盖
 
 | 文件 | 组 | 尺寸 | 体积 | 来源 |
 | --- | --- | --- | --- | --- |
 | `assets/catfish/aurora_leopard_ray.png` | catfish | 448×448 | 174.1 KB | IMG-03 |
-| `assets/catfish/bengal_catfish.png` | catfish | 320×320 | 84.8 KB | IMG-03 |
+| `assets/catfish/bengal_catfish.png` | catfish | 320×320 | 81.5 KB | IMG-03 |
+| `assets/catfish/bluecat_trout.png` | catfish | 320×320 | 84.7 KB | IMG-07 |
 | `assets/catfish/british_pomfret.png` | catfish | 320×320 | 93.7 KB | IMG-03 |
 | `assets/catfish/chinchilla_butterfly.png` | catfish | 320×320 | 125.0 KB | IMG-03 |
 | `assets/catfish/chinchilla_sturgeon.png` | catfish | 384×384 | 98.2 KB | IMG-03 |
@@ -94,6 +95,8 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 | `assets/catfish/forest_pike.png` | catfish | 320×320 | 103.1 KB | IMG-03 |
 | `assets/catfish/mandarin_tabby.png` | catfish | 320×320 | 103.7 KB | IMG-03 |
 | `assets/catfish/ninelives_dragon.png` | catfish | 448×448 | 171.5 KB | IMG-03 |
+| `assets/catfish/ragdoll_jelly.png` | catfish | 320×320 | 117.9 KB | IMG-07 |
+| `assets/catfish/siamese_eel.png` | catfish | 320×320 | 52.6 KB | IMG-07 |
 | `assets/catfish/silver_minnow.png` | catfish | 320×320 | 57.1 KB | IMG-03 |
 | `assets/catfish/tabby_loach.png` | catfish | 320×320 | 53.8 KB | IMG-03 |
 | `assets/catfish/van_arowana.png` | catfish | 384×384 | 114.2 KB | IMG-03 |
@@ -106,10 +109,10 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 | `assets/kitty/rig/accessories/scarf_bell_ribbon.png` | kitty | 256×256 | 13.6 KB | DS-05 |
 | `assets/kitty/rig/accessories/scarf_fish_pendant.png` | kitty | 256×256 | 15.0 KB | DS-05 |
 | `assets/kitty/rig/accessories/scarf_red_plaid.png` | kitty | 256×256 | 9.5 KB | DS-05 |
-| `assets/kitty/rig/black_cat/arm_front.png` | kitty | 256×256 | 7.2 KB | DS-05 |
-| `assets/kitty/rig/black_cat/body.png` | kitty | 256×256 | 30.0 KB | DS-05 |
-| `assets/kitty/rig/black_cat/head.png` | kitty | 256×256 | 27.7 KB | DS-05 |
-| `assets/kitty/rig/black_cat/tail.png` | kitty | 256×256 | 9.4 KB | DS-05 |
+| `assets/kitty/rig/black_cat/arm_front.png` | kitty | 256×256 | 7.5 KB | DS-07 |
+| `assets/kitty/rig/black_cat/body.png` | kitty | 256×256 | 31.2 KB | DS-07 |
+| `assets/kitty/rig/black_cat/head.png` | kitty | 256×256 | 29.2 KB | DS-07 |
+| `assets/kitty/rig/black_cat/tail.png` | kitty | 256×256 | 10.0 KB | DS-07 |
 | `assets/kitty/rig/calico/arm_front.png` | kitty | 256×256 | 7.5 KB | DS-05 |
 | `assets/kitty/rig/calico/body.png` | kitty | 256×256 | 33.1 KB | DS-05 |
 | `assets/kitty/rig/calico/head.png` | kitty | 256×256 | 29.1 KB | DS-05 |

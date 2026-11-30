@@ -144,3 +144,84 @@ export function computeLayout(input) {
     hintH,
   };
 }
+
+/**
+ * 统一管理顶部横排浮层槽位（GEM-11 / GEM-13）：
+ * 离线回归明细横幅、离线翻倍广告按钮、生态缸右上按钮与抽屉顶边均由这里按优先级排开，绝不重叠。
+ * @param {UiLayout} layout
+ * @param {{
+ *   activeTab?: string,
+ *   hasOfflineReturnBonus?: boolean,
+ *   hasFeedback?: boolean,
+ * }} [opts]
+ */
+export function computeTopBannerLayout(layout, opts = {}) {
+  const activeTab = opts.activeTab || 'fishing';
+  const hasOfflineReturnBonus = Boolean(opts.hasOfflineReturnBonus);
+  const hasFeedback = Boolean(opts.hasFeedback);
+  const menuBottom = layout.menuButton ? layout.menuButton.bottom : 0;
+  const belowHudY = Math.max(layout.hudTopY + layout.hudRowH + 8, menuBottom > 0 ? menuBottom + 8 : 0);
+  const returnTagH = 26;
+  const offlineAdH = 30;
+  const aqActionSize = 34;
+
+  /** @type {{ x: number, y: number, maxW: number, h: number } | null} */
+  let returnTagSlot = null;
+  let offlineAdY = layout.subBarY + layout.subBarH + 8;
+  let drawerTop = layout.drawerTop;
+
+  if (activeTab === 'fishing') {
+    let cursorY = layout.subBarY + layout.subBarH + 8;
+    if (hasOfflineReturnBonus) {
+      returnTagSlot = {
+        x: layout.innerX,
+        y: cursorY,
+        maxW: layout.innerW,
+        h: returnTagH,
+      };
+      cursorY += returnTagH + 6;
+    }
+    // GEM-13：当回来飘字提示正在显示时（sceneRenderer 画在 h * 0.2，高 34），广告按钮自动避开提示区
+    if (hasFeedback) {
+      const feedbackTop = Math.floor(layout.height * 0.2);
+      const feedbackBottom = feedbackTop + 34;
+      if (cursorY + offlineAdH > feedbackTop - 4 && cursorY < feedbackBottom + 6) {
+        cursorY = feedbackBottom + 8;
+      }
+    }
+    offlineAdY = cursorY;
+  } else if (activeTab === 'aquarium') {
+    if (hasOfflineReturnBonus) {
+      returnTagSlot = {
+        x: layout.innerX,
+        y: belowHudY + Math.round((aqActionSize - returnTagH) * 0.5),
+        maxW: Math.max(120, layout.innerW - 86),
+        h: returnTagH,
+      };
+    }
+  } else if (hasOfflineReturnBonus) {
+    returnTagSlot = {
+      x: layout.innerX,
+      y: belowHudY,
+      maxW: layout.innerW,
+      h: returnTagH,
+    };
+    drawerTop = belowHudY + returnTagH + 8;
+  }
+
+  const drawerRect = {
+    x: layout.innerX,
+    y: drawerTop,
+    w: layout.innerW,
+    h: Math.max(120, layout.drawerBottom - drawerTop),
+  };
+
+  return {
+    returnTagSlot,
+    offlineAdY,
+    offlineAdH,
+    drawerTop,
+    drawerRect,
+    aquariumActionY: belowHudY,
+  };
+}

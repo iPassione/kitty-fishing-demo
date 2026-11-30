@@ -8,6 +8,7 @@
  */
 import { AD_REWARDS } from '../core/catfishData.js';
 import { THEME, font } from './theme.js';
+import { computeTopBannerLayout } from './layout.js';
 import { expandHitRect, fitText, measureTextWidth } from './canvasUtils.js';
 import { drawButton } from './widgets.js';
 
@@ -17,6 +18,7 @@ import { drawButton } from './widgets.js';
  *   state: import('../core/gameState.js').GameState,
  *   engine: import('../core/fishingEngine.js').FishingEngine,
  *   layout: import('./layout.js').UiLayout,
+ *   topSlots?: ReturnType<typeof computeTopBannerLayout>,
  *   activeTab: string,
  *   adsAvailable: boolean,
  *   adPending: boolean,
@@ -26,10 +28,14 @@ import { drawButton } from './widgets.js';
  * }} opts
  */
 export function drawAdOffers(ctx, opts) {
-  const { state, engine, layout, activeTab, adsAvailable, adPending, pressedId, paint = true, actions } = opts;
+  const { state, engine, layout, topSlots, activeTab, adsAvailable, adPending, pressedId, paint = true, actions } = opts;
   /** @type {Array<{ id: string, rect: { x: number, y: number, w: number, h: number }, visualRect: { x: number, y: number, w: number, h: number }, onClick: () => void }>} */
   const hitTargets = [];
   if (activeTab !== 'fishing' || !adsAvailable) return { hitTargets };
+
+  const hasOfflineReturnBonus = (Number(state.offlineEarned) || 0) > 0 && (Number(state.offlineReturnBonus) || 0) > 0;
+  const hasFeedback = Boolean(engine?.feedbackTimer > 0 && engine?.feedbackText);
+  const slots = topSlots || computeTopBannerLayout(layout, { activeTab, hasOfflineReturnBonus, hasFeedback });
 
   const centered = (/** @type {string} */ text, /** @type {number} */ y, /** @type {number} */ h) => {
     ctx.font = font(12, 700);
@@ -38,17 +44,17 @@ export function drawAdOffers(ctx, opts) {
   };
 
   if (adPending) {
-    const rect = centered('广告播放中…', layout.subBarY + layout.subBarH + 8, 30);
+    const rect = centered('广告播放中…', slots.offlineAdY, slots.offlineAdH);
     if (paint) drawButton(ctx, rect, '广告播放中…', { variant: 'neutral', disabled: true, radius: 15, fontSize: 12 });
     return { hitTargets };
   }
 
-  // 离线收益双倍
+  // 离线收益双倍（GEM-11：纵坐标由 layout.computeTopBannerLayout 统一排在回归标签下方）
   if (state.canUseAdReward('double_offline').ok) {
     const mult = Math.max(1, Number(AD_REWARDS.double_offline.multiplier) || 2);
     const amount = Math.floor(state.offlineEarned * (mult - 1));
     const label = mult === 2 ? `▶ 看广告双倍 +${amount}` : `▶ 看广告 ×${mult} +${amount}`;
-    const rect = centered(label, layout.subBarY + layout.subBarH + 8, 30);
+    const rect = centered(label, slots.offlineAdY, slots.offlineAdH);
     if (paint) {
       drawButton(ctx, rect, fitText(ctx, label, rect.w - 16, 12), {
         variant: 'orange',

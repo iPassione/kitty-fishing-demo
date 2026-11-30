@@ -1,9 +1,13 @@
 const INK = '#533729';
 const PINK = '#d88274';
 
-export function drawKittyFace(ctx, pose, anchors, skinId) {
+export const DEFAULT_FACE_COLORS = Object.freeze({
+  stroke: INK, eye: INK, highlight: '#fff4db', mouth: INK, blush: '#ee978c',
+});
+
+export function drawKittyFace(ctx, pose, anchors, skinId, colors = DEFAULT_FACE_COLORS) {
   const darkFur = skinId === 'black_cat';
-  const ink = darkFur ? '#dfba9f' : INK;
+  const { stroke, eye, highlight, mouth: mouthInk, blush } = colors;
   const { eyeLeft, eyeRight, nose, mouth, cheekLeft, cheekRight } = anchors;
   const scale = Math.max(0.45, Math.min(1.8, Math.hypot(eyeRight[0] - eyeLeft[0], eyeRight[1] - eyeLeft[1]) / 80));
   const oval = (x, y, rx, ry, color, angle = 0) => {
@@ -14,11 +18,11 @@ export function drawKittyFace(ctx, pose, anchors, skinId) {
   };
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = ink;
+  ctx.strokeStyle = stroke;
   ctx.lineWidth = 3.8 * scale;
 
   for (const [side, [x, y]] of [[-1, cheekLeft], [1, cheekRight]]) {
-    oval(x, y + 8 * scale, 14, 7, pose.blush ? '#ee978ccc' : '#ee978c50', side * 0.15);
+    oval(x, y + 8 * scale, 14, 7, blush + (pose.blush ? 'cc' : '50'), side * 0.15);
     for (const offset of [-6, 7]) {
       ctx.beginPath();
       ctx.moveTo(x + side * 4 * scale, y + offset * scale);
@@ -30,8 +34,9 @@ export function drawKittyFace(ctx, pose, anchors, skinId) {
 
   for (const [index, [x, y]] of [eyeLeft, eyeRight].entries()) {
     const far = index === 1 ? 0.84 : 1;
-    const darkEyeArea = darkFur || (skinId === 'tuxedo' && index === 1);
-    ctx.strokeStyle = darkEyeArea ? '#dfba9f' : ink;
+    const tuxedoPatch = skinId === 'tuxedo' && index === 1;
+    const eyeRim = tuxedoPatch ? '#dfba9f' : stroke;
+    ctx.strokeStyle = eyeRim;
     if (['closed', 'happy', 'sad'].includes(pose.eyes)) {
       const height = { closed: 6, happy: -17, sad: 11 }[pose.eyes] * scale;
       const rise = pose.eyes === 'sad' ? (index ? -6 : 6) * scale : 0;
@@ -45,14 +50,15 @@ export function drawKittyFace(ctx, pose, anchors, skinId) {
       const rx = (wide ? 11 : 8) * far;
       const ry = (half ? 5 : wide ? 16 : 13) * far;
       const rotation = half ? (index ? -0.22 : 0.22) : -0.12;
-      if (darkEyeArea) oval(x, y, rx + 2, ry + 2, '#dfba9f', rotation);
-      oval(x, y, rx, ry, darkEyeArea ? '#2c201b' : INK, rotation);
-      oval(x - 2 * scale, y - (half ? 1 : 4) * scale, 2.2 * far, 2.5 * far, '#fff4db');
+      if (darkFur || tuxedoPatch) oval(x, y, rx + 2, ry + 2, eyeRim, rotation);
+      oval(x, y, rx, ry, tuxedoPatch && eye === INK ? '#2c201b' : eye, rotation);
+      if (darkFur) oval(x + scale, y, rx * 0.4, ry * 0.65, '#2c201b', rotation);
+      oval(x - 2 * scale, y - (half ? 1 : 4) * scale, 2.2 * far, 2.5 * far, highlight);
       if (wide && pose.blush) oval(x + 3 * scale, y + 4 * scale, 2, 2, '#ffe3a3');
     }
   }
 
-  ctx.strokeStyle = ink;
+  ctx.strokeStyle = stroke;
   const [nx, ny] = nose;
   ctx.beginPath();
   ctx.moveTo(nx - 8 * scale, ny - 2 * scale);
@@ -63,6 +69,7 @@ export function drawKittyFace(ctx, pose, anchors, skinId) {
   ctx.stroke();
 
   const [x, y] = mouth;
+  ctx.strokeStyle = mouthInk;
   ctx.beginPath();
   ctx.moveTo(nx, ny + 5 * scale);
   ctx.lineTo(x, y - 2 * scale);
@@ -71,7 +78,7 @@ export function drawKittyFace(ctx, pose, anchors, skinId) {
     const strain = pose.mouth === 'strain';
     const rx = strain ? 13 : 14;
     const ry = strain ? 6 : 12;
-    if (darkFur) oval(x, y + 6 * scale, rx + 1.5, ry + 1.5, ink);
+    if (darkFur) oval(x, y + 6 * scale, rx + 1.5, ry + 1.5, mouthInk);
     oval(x, y + 6 * scale, rx, ry, darkFur ? '#2c201b' : INK);
     oval(x, y + (strain ? 4 : 10) * scale, strain ? 10 : 8, strain ? 2 : 5, strain ? '#fff1d9' : PINK);
   } else {

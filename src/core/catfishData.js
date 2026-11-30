@@ -576,7 +576,7 @@ export const CATFISH_SPECIES = [
     name: '九命猫龙鱼',
     rarity: 'mythic',
     sizeClass: 'huge',
-    weight: 0.3,
+    weight: 0.03,
     minCm: 120,
     maxCm: 240,
     baseShells: 600,
@@ -595,7 +595,7 @@ export const CATFISH_SPECIES = [
     name: '极光雪豹鳐',
     rarity: 'mythic',
     sizeClass: 'huge',
-    weight: 0.3,
+    weight: 0.03,
     minCm: 150,
     maxCm: 280,
     baseShells: 650,
@@ -720,7 +720,7 @@ export function getWeatherWeightMult(sp, weatherId) {
 export const AQUARIUM_DECORS = [
   { id: 'lotus', name: '睡莲小叶', desc: '生态缸咕噜币产出 +10%', costShells: 0, costPurr: 50000, purrBonus: 0.1, rareBonus: 0, offlineHoursBonus: 0 },
   { id: 'paper_lantern', name: '纸灯笼', desc: '稀有喵鱼概率 +5%', costShells: 0, costPurr: 120000, purrBonus: 0, rareBonus: 0.05, offlineHoursBonus: 0 },
-  { id: 'shell_castle', name: '贝壳城堡', desc: '离线收益上限 +2 小时（8 → 10 小时）', costShells: 3000, costPurr: 0, purrBonus: 0, rareBonus: 0, offlineHoursBonus: 2 },
+  { id: 'shell_castle', name: '贝壳城堡', desc: '离线收益上限 +10 小时（8 → 18 小时）', costShells: 3000, costPurr: 0, purrBonus: 0, rareBonus: 0, offlineHoursBonus: 10 },
 ];
 
 /** @param {string} id */
@@ -757,8 +757,8 @@ export function getSpeciesForBiome(biomeId) {
 export const ROD_UPGRADES = [
   { level: 1, name: '竹制毛线竿', costShells: 0, costPurr: 0, control: 0, zoneBonus: 0, reelSpeed: 1.0, rareBonus: 0 },
   { level: 2, name: '铃铛枫木竿', costShells: 300, costPurr: 5000, control: 0.08, zoneBonus: 0.01, reelSpeed: 1.06, rareBonus: 0.06 },
-  { level: 3, name: '樱花羽毛竿', costShells: 1500, costPurr: 400000, control: 0.16, zoneBonus: 0.02, reelSpeed: 1.12, rareBonus: 0.14 },
-  { level: 4, name: '星光逗猫竿', costShells: 8000, costPurr: 4500000, control: 0.24, zoneBonus: 0.03, reelSpeed: 1.2, rareBonus: 0.25 },
+  { level: 3, name: '樱花羽毛竿', costShells: 1500, costPurr: 500000, control: 0.16, zoneBonus: 0.02, reelSpeed: 1.12, rareBonus: 0.14 },
+  { level: 4, name: '星光逗猫竿', costShells: 5000, costPurr: 2200000, control: 0.24, zoneBonus: 0.03, reelSpeed: 1.2, rareBonus: 0.25 },
 ];
 
 /**
@@ -850,8 +850,8 @@ export const LEGACY_AQUARIUM_SLOTS = 6;
 export const AQUARIUM_CAPACITY_UPGRADES = [
   { slots: 5, costShells: 500, costPurr: 20000 },
   { slots: 6, costShells: 2000, costPurr: 150000 },
-  { slots: 7, costShells: 6000, costPurr: 1200000 },
-  { slots: 8, costShells: 22000, costPurr: 4500000 },
+  { slots: 7, costShells: 5000, costPurr: 1000000 },
+  { slots: 8, costShells: 10000, costPurr: 2400000 },
 ];
 
 /**
@@ -863,7 +863,16 @@ export const FISH_FOOD_REWARDS = {
   common: 0, rare: 0, epic: 1, legendary: 2,
   mythic: 3,
 };
-export const FISH_FOOD_PACK = { amount: 5, costShells: 0, costPurr: 20000 };
+// CLAUDE-03：保持 GPT-09 的价格。小袋是每日限量的便宜货（新手第一次上线 1 分钟内就买得起），
+// 一包和大桶越买越便宜。模拟里把小袋涨到 800 会让每天 5 分钟的轻度玩家主线慢 2~5 天，所以没涨。
+export const FISH_FOOD_PACKS = [
+  { id: 'food_small', name: '小袋鱼粮', amount: 1, costPurr: 150, costShells: 0, dailyLimit: 5 },
+  { id: 'food_pack', name: '一包鱼粮', amount: 5, costPurr: 5000, costShells: 0, dailyLimit: 0 },
+  { id: 'food_barrel', name: '鱼粮大桶', amount: 30, costPurr: 20000, costShells: 0, dailyLimit: 0 },
+];
+export const FISH_FOOD_PACK = FISH_FOOD_PACKS[1];
+
+export const RETURN_BONUS = { minOfflineHours: 12, offlineBonus: 0.35 };
 export const FEED_BUFF = { purrBonus: 0.35, durationSeconds: 10 * 60, maxSeconds: 30 * 60 };
 
 /**
@@ -939,7 +948,7 @@ export const DAILY_QUEST_POOL = [
   { id: 'd_big_1', title: '钓到 1 条大个子（体长达到该鱼种上限的九成）', kind: 'catch_big', target: 1, rewardShells: 80, rewardPurr: 5000, tier: 'directed' },
   { id: 'd_new_1', title: '发现 1 种新喵鱼', kind: 'discover_new', target: 1, rewardShells: 100, rewardPurr: 6000, tier: 'directed', requires: { undiscovered: 1 } },
   { id: 'd_feed_fish_3', title: '单独喂大生态缸里的喵鱼 3 次', kind: 'feed_fish', target: 3, rewardShells: 60, rewardPurr: 4000, tier: 'directed' },
-  { id: 'd_feed_tank_1', title: '给生态缸投喂 1 次', kind: 'feed_tank', target: 1, rewardShells: 40, rewardPurr: 3000, tier: 'directed' },
+  { id: 'd_feed_tank_1', title: '给生态缸撒鱼粮 1 次', kind: 'feed_tank', target: 1, rewardShells: 40, rewardPurr: 3000, tier: 'directed' },
   { id: 'd_release_3', title: '温柔放生 3 条喵鱼', kind: 'release', target: 3, rewardShells: 60, rewardPurr: 2000, tier: 'directed' },
 ];
 
@@ -1033,8 +1042,8 @@ export const GOLDEN_PURR_MULTIPLIER = 2;
  * 只对这种鱼的第一条金色生效，用来压住“最后一两种总也不出”的运气尾巴。
  */
 export const GOLDEN_PITY = {
-  common: 160, rare: 120, epic: 80, legendary: 50,
-  mythic: 9,
+  common: 40, rare: 25, epic: 15, legendary: 6,
+  mythic: 1,
 };
 
 /**
@@ -1042,7 +1051,15 @@ export const GOLDEN_PITY = {
  * 和金色保底一样只管第一次，用来让很少能钓到的神话 / 传说鱼也能在合理时间里点亮“特大”星。
  * 由 FishingEngine 在掷体长时处理，不改存档格式（用的是图鉴已有的 count 和 huge）。
  */
-export const HUGE_PITY = { common: 25, rare: 20, epic: 12, legendary: 8, mythic: 5 };
+export const HUGE_PITY = { common: 8, rare: 6, epic: 4, legendary: 2, mythic: 1 };
+
+/**
+ * 神话鱼初遇（CLAUDE-03）：还没发现的神话鱼，抽取权重随累计钓起条数线性上涨：
+ *   有效权重 = weight × (1 + totalCaught / rampCatches)
+ * 钓过一次就恢复原权重。用途：让“第一次遇见神话鱼”跟钓了多少条挂钩，而不是纯看运气，
+ * 普通玩家（钓得多）大约第 5 天、每天 5 分钟的轻度玩家大约第 25 天遇见。不改存档格式（用的是已有的 totalCaught）。
+ */
+export const MYTHIC_ENCOUNTER = { rampCatches: 60 };
 
 /** @param {string} rarity */
 export function getHugePity(rarity) {
@@ -1088,7 +1105,7 @@ export const COLLECTION_MILESTONES = [
  * 按 purrShare 比例计入生态缸产出（再吃同一套加成）。格子用咕噜币逐个扩建，价格按 costGrowth 指数上涨，
  * 是后期咕噜币的长期花处。
  */
-export const SHOWCASE = { maxSlots: 10, firstCostPurr: 2500000, costGrowth: 1.4, purrShare: 0.5 };
+export const SHOWCASE = { maxSlots: 10, firstCostPurr: 200000, costGrowth: 1.65, purrShare: 0.5 };
 
 /**
  * 扩建第 n 格（从 1 开始）要花的咕噜币；超过上限返回 null。
