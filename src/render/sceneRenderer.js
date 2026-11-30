@@ -5,6 +5,8 @@ import {
   getBobberImage,
   getCatfishImage,
   getDecorImage,
+  getLoadedImage,
+  preloadImage,
   getMiscImage,
   getPierImage,
   getSceneImage,
@@ -149,6 +151,81 @@ function drawImageCover(ctx, img, w, h) {
 /**
  * 垂钓主场景 + 喵鱼生态缸 Canvas 2D 渲染器（风格 A 暖色调绘本风）
  */
+const AQUARIUM_LIGHT_KEYS = [
+  { h: 0.0, r: 16, g: 30, b: 62, a: 0.36, glow: 1.0 },   // 深夜暗蓝
+  { h: 5.0, r: 34, g: 48, b: 82, a: 0.28, glow: 0.72 },  // 拂晓前
+  { h: 7.2, r: 255, g: 214, b: 158, a: 0.22, glow: 0.08 }, // 清晨偏暖
+  { h: 10.5, r: 255, g: 250, b: 238, a: 0.04, glow: 0.0 }, // 白天明亮
+  { h: 15.5, r: 255, g: 245, b: 224, a: 0.06, glow: 0.0 }, // 午后明亮
+  { h: 18.2, r: 246, g: 148, b: 128, a: 0.26, glow: 0.32 }, // 黄昏橙粉
+  { h: 20.5, r: 36, g: 46, b: 86, a: 0.30, glow: 0.85 },  // 入夜
+  { h: 22.5, r: 16, g: 30, b: 62, a: 0.36, glow: 1.0 },   // 夜里暗蓝
+];
+
+/**
+ * GEM-14：按连续本地小时（含分钟小数）与当前天气平滑插值生态缸光线参数
+ * @param {number} hourFloat 0..24 连续小时（如 6.5 表示 06:30）
+ * @param {string} [weatherId='sunny']
+ */
+export function computeAquariumLighting(hourFloat, weatherId = 'sunny') {
+  const h = Number.isFinite(hourFloat) ? ((hourFloat % 24) + 24) % 24 : 12;
+  let k0 = AQUARIUM_LIGHT_KEYS[AQUARIUM_LIGHT_KEYS.length - 1];
+  let k1 = AQUARIUM_LIGHT_KEYS[0];
+  let span = 24 - k0.h + k1.h;
+  let offset = h >= k0.h ? h - k0.h : 24 - k0.h + h;
+
+  for (let i = 0; i < AQUARIUM_LIGHT_KEYS.length - 1; i++) {
+    const a = AQUARIUM_LIGHT_KEYS[i];
+    const b = AQUARIUM_LIGHT_KEYS[i + 1];
+    if (h >= a.h && h <= b.h) {
+      k0 = a;
+      k1 = b;
+      span = Math.max(0.001, b.h - a.h);
+      offset = h - a.h;
+      break;
+    }
+  }
+  const t = Math.max(0, Math.min(1, offset / span));
+  const s = t * t * (3 - 2 * t);
+  let r = k0.r + (k1.r - k0.r) * s;
+  let g = k0.g + (k1.g - k0.g) * s;
+  let b = k0.b + (k1.b - k0.b) * s;
+  let alpha = k0.a + (k1.a - k0.a) * s;
+  let nightGlow = k0.glow + (k1.glow - k0.glow) * s;
+
+  const rainyFactor = weatherId === 'rainy' ? 1 : 0;
+  const starryFactor = weatherId === 'starry' ? 1 : 0;
+
+  if (rainyFactor > 0) {
+    r = r * 0.55 + 118 * 0.45;
+    g = g * 0.55 + 132 * 0.45;
+    b = b * 0.55 + 146 * 0.45;
+    alpha = Math.min(0.46, Math.max(alpha, 0.2) + 0.08);
+  } else if (starryFactor > 0) {
+    r = r * 0.72 + 24 * 0.28;
+    g = g * 0.72 + 36 * 0.28;
+    b = b * 0.72 + 76 * 0.28;
+    alpha = Math.min(0.44, Math.max(alpha, 0.16) + 0.06);
+    nightGlow = Math.max(nightGlow, 0.55);
+  }
+
+  const ri = Math.round(r);
+  const gi = Math.round(g);
+  const bi = Math.round(b);
+  return {
+    r: ri,
+    g: gi,
+    b: bi,
+    alpha,
+    nightGlow,
+    rainyFactor,
+    starryFactor,
+    topRgba: `rgba(${ri}, ${gi}, ${bi}, ${(alpha * 1.05).toFixed(3)})`,
+    midRgba: `rgba(${ri}, ${gi}, ${bi}, ${(alpha * 0.72).toFixed(3)})`,
+    botRgba: `rgba(${ri}, ${gi}, ${bi}, ${(alpha * 1.12).toFixed(3)})`,
+  };
+}
+
 export class SceneRenderer {
   /** @param {HTMLCanvasElement} canvas */
   constructor(canvas) {
@@ -197,6 +274,11 @@ export class SceneRenderer {
     this.rodBendVel = 0;
     this.kitty = new KittyAnimator();
     this.kittyRig = null;
+    /** GEM-16：摸小猫头时的爱心 / 呼噜泡泡粒子 @type {Array<{ kind: 'heart'|'purr_bubble', x: number, y: number, vx: number, vy: number, life: number, maxLife: number, size: number }>} */
+    this.kittyEffects = [];
+    this.kittyPetEmitTimer = 0;
+    this.lastKittyHeadPos = { x: 80, y: 210 };
+    this.autoCatchFlashTimer = 0;
     this.castCamera = new CastCamera();
     this.landingEffects = new WeakMap();
   }
@@ -282,13 +364,21 @@ export class SceneRenderer {
     ctx.restore();
     const pose = this.updateKittyPose(engine, dt);
     const kittyRig = drawRiggedKitty(ctx, kittyX, kittyY, pose, this.kittyRig,
-      state.selectedSkin || 'orange_tabby', state.selectedHat, state.selectedScarf);
+      state.selectedSkin || 'orange_tabby', state.selectedHat, state.selectedScarf, state.accessories);
 
     const { rodTipX, rodTipY } = this.getBobberCoords(engine);
     const rod = this.resolveRod(engine, dt, rodTipX, rodTipY);
-    const rodGrip = this.drawRod(ctx, kittyRig.grip, rod, state.rodLevel || 1, engine.time);
+    if (engine.autoFishingActive) {
+      // GEM-17：自动钓鱼挂机时竿尖轻微周期抖动
+      rod.tipY += Math.sin(engine.time * 7.5) * 2.5 + Math.sin(engine.time * 2.3) * 1.4;
+    }
+    const rodGrip = this.drawRod(ctx, kittyRig.grip, rod, state.rodLevel || 1, engine.time,
+      state.accessories?.rod_charm?.equipped);
     // 前爪握竿遮挡层：必须在鱼竿之后绘制，让爪子真正压住握柄，避免竿子悬空（DEV-05）
     kittyRig.drawGrip(rodGrip.gripAngle);
+    this.lastKittyHeadPos = { x: kittyX, y: kittyY - 26 };
+    this.updateAndDrawKittyEffects(dt, engine.time, kittyX, kittyY - 26, pose);
+    this.drawAutoFishingEffects(dt, engine.time, kittyX, kittyY - 38, Boolean(engine.autoFishingActive));
 
     const tip = { x: rod.tipX, y: rod.tipY };
     const bobber = getCastTrajectory(engine, w, h, tip);
@@ -1125,8 +1215,17 @@ export class SceneRenderer {
   renderAquarium(state, dt, time, opts = {}) {
     const { ctx, width: w, height: h } = this;
     const safeDt = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0));
-    const hourOfDay = Number.isFinite(opts.hourOfDay) ? /** @type {number} */ (opts.hourOfDay) : new Date().getHours();
-    const isNight = hourOfDay >= 22 || hourOfDay < 6;
+    const nowDate = Number.isFinite(opts.hourOfDay) ? null : new Date();
+    const hourOfDay = Number.isFinite(opts.hourOfDay)
+      ? /** @type {number} */ (opts.hourOfDay)
+      : nowDate.getHours() + nowDate.getMinutes() / 60;
+    const weatherId =
+      typeof opts.weatherId === 'string' && opts.weatherId
+        ? opts.weatherId
+        : typeof state?.getCurrentWeather === 'function'
+          ? state.getCurrentWeather().id
+          : 'sunny';
+    const lighting = computeAquariumLighting(hourOfDay, weatherId);
     const waterBounds = opts.waterBounds || computeAquariumWaterBounds(w, h);
 
     // 独立调用 renderAquarium（如单测或预览）未传 aquariumLife 时，自动使用内置兜底实例
@@ -1172,18 +1271,26 @@ export class SceneRenderer {
       }
     }
 
-    // 夜间作息柔暗滤镜（22:00~6:00）：让打盹的喵鱼与灯笼氛围更治愈
-    if (isNight) {
-      const nightGrad = ctx.createLinearGradient(0, 0, 0, h);
-      nightGrad.addColorStop(0, 'rgba(18, 32, 62, 0.3)');
-      nightGrad.addColorStop(0.7, 'rgba(16, 30, 56, 0.22)');
-      nightGrad.addColorStop(1, 'rgba(12, 22, 42, 0.34)');
-      ctx.fillStyle = nightGrad;
+    // GEM-14：生态缸昼夜与天气平滑光线滤镜（按分钟插值，清晨暖/白天亮/黄昏橙粉/夜里暗蓝，雨天偏灰，星夜偏深蓝）
+    if (lighting.alpha > 0.01) {
+      const tintGrad = ctx.createLinearGradient(0, 0, 0, h);
+      tintGrad.addColorStop(0, lighting.topRgba);
+      tintGrad.addColorStop(0.65, lighting.midRgba);
+      tintGrad.addColorStop(1, lighting.botRgba);
+      ctx.fillStyle = tintGrad;
       ctx.fillRect(0, 0, w, h);
     }
 
+    // GEM-14：雨天水面涟漪 / 星夜水面洒下的星光束与星尘
+    this.drawAquariumWeatherOverlay(weatherId, time, w, h, waterBounds);
+
     // 生态缸已装备摆件（睡莲小叶 / 纸灯笼 / 贝壳城堡），按可用水域定位不与底栏或陈列柜重叠
     this.drawAquariumDecor(state.equippedDecorId, time, w, h, waterBounds);
+
+    // GEM-14：夜里纸灯笼柔和发光，照亮周围一小圈水域
+    if (state.equippedDecorId === 'paper_lantern' && lighting.nightGlow > 0.05) {
+      this.drawAquariumLanternGlow(lighting.nightGlow, time, w, h, waterBounds);
+    }
 
     // GEM-01 / GEM-06 收藏陈列柜（在可用水域右上角展示，与所有摆件和底栏互不遮挡）
     this.drawShowcaseCabinet(state, time, w, h, waterBounds);
@@ -1246,6 +1353,90 @@ export class SceneRenderer {
       ctx.fillRect(0, 0, w, h);
       ctx.restore();
     }
+  }
+
+  /** GEM-14：夜里纸灯笼照亮周围一小圈水域的暖色径向光晕 */
+  drawAquariumLanternGlow(nightGlow, time, w, h, waterBounds) {
+    const anchor = this.getAquariumDecorAnchor('paper_lantern', w, h, waterBounds);
+    if (!anchor) return;
+    const { ctx } = this;
+    const breath = 1 + 0.045 * Math.sin(time * 2.1);
+    const radius = 82 * breath;
+    const gx = anchor.x;
+    const gy = anchor.y;
+    ctx.save();
+    if (typeof ctx.createRadialGradient === 'function') {
+      const glow = ctx.createRadialGradient(gx, gy, 6, gx, gy, radius);
+      glow.addColorStop(0, `rgba(255, 226, 148, ${(0.42 * nightGlow).toFixed(3)})`);
+      glow.addColorStop(0.45, `rgba(255, 198, 102, ${(0.18 * nightGlow).toFixed(3)})`);
+      glow.addColorStop(1, 'rgba(255, 198, 102, 0)');
+      ctx.fillStyle = glow;
+    } else {
+      ctx.fillStyle = `rgba(255, 214, 128, ${(0.22 * nightGlow).toFixed(3)})`;
+    }
+    ctx.beginPath();
+    ctx.arc(gx, gy, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** GEM-14：生态缸天气表现（雨天水面雨点涟漪；星夜从水面洒下的柔和星光） */
+  drawAquariumWeatherOverlay(weatherId, time, w, h, waterBounds) {
+    if (weatherId !== 'rainy' && weatherId !== 'starry') return;
+    const { ctx } = this;
+    const topY = waterBounds ? waterBounds.y : 68;
+    const usableW = Math.max(120, w - 32);
+
+    ctx.save();
+    if (weatherId === 'rainy') {
+      // 水面附近周期性扩散的雨点涟漪圈（7 个相位错开的轻量椭圆，零分配）
+      ctx.lineWidth = 1.3;
+      for (let i = 0; i < 7; i++) {
+        const phase = (time * 0.72 + i * 0.143) % 1;
+        const rx = 24 + (((i * 113 + Math.floor(time * 0.72 + i * 0.143) * 47) % 100) / 100) * (usableW - 24);
+        const ry = topY + 6 + (i % 3) * 7;
+        const rad = 4 + phase * 18;
+        ctx.strokeStyle = `rgba(232, 244, 248, ${((1 - phase) * 0.45).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(rx, ry, rad, rad * 0.34, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (weatherId === 'starry') {
+      // 星夜从水面斜洒下来的柔和星光束 + 轻盈星光微粒
+      const beamH = Math.min(260, h * 0.42);
+      for (let b = 0; b < 3; b++) {
+        const bx = w * (0.2 + b * 0.3) + Math.sin(time * 0.5 + b) * 8;
+        const topW = 18 + (b % 2) * 8;
+        const botW = topW * 2.4;
+        const alpha = 0.08 + 0.03 * Math.sin(time * 1.4 + b * 1.7);
+        if (typeof ctx.createLinearGradient === 'function') {
+          const g = ctx.createLinearGradient(bx, topY, bx + 24, topY + beamH);
+          g.addColorStop(0, `rgba(224, 236, 255, ${(alpha * 1.4).toFixed(3)})`);
+          g.addColorStop(0.55, `rgba(196, 218, 255, ${alpha.toFixed(3)})`);
+          g.addColorStop(1, 'rgba(196, 218, 255, 0)');
+          ctx.fillStyle = g;
+        } else {
+          ctx.fillStyle = `rgba(216, 232, 255, ${alpha.toFixed(3)})`;
+        }
+        ctx.beginPath();
+        ctx.moveTo(bx - topW * 0.5, topY);
+        ctx.lineTo(bx + topW * 0.5, topY);
+        ctx.lineTo(bx + 26 + botW * 0.5, topY + beamH);
+        ctx.lineTo(bx + 26 - botW * 0.5, topY + beamH);
+        ctx.closePath();
+        ctx.fill();
+      }
+      for (let s = 0; s < 12; s++) {
+        const sx = 20 + ((s * 83 + 17) % Math.max(40, Math.floor(w - 40))) + Math.sin(time * 0.9 + s) * 6;
+        const sy = topY + 10 + ((time * (10 + (s % 4) * 3) + s * 37) % Math.max(80, beamH * 0.85));
+        const tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(time * 3.1 + s * 1.4));
+        ctx.fillStyle = `rgba(255, 248, 214, ${(tw * 0.72).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.2 + (s % 3) * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   /** 绘制从顶部撒落的猫猫鱼粮颗粒 @param {Array<{ id: number, x: number, y: number }>} pellets @param {number} time */
@@ -2150,6 +2341,126 @@ export class SceneRenderer {
     return true;
   }
 
+  /** GEM-17：自动钓起一条鱼时触发小猫惊醒闪光提示 */
+  triggerAutoCatchVisual() {
+    this.autoCatchFlashTimer = 1.1;
+  }
+
+  /** GEM-17：自动钓鱼挂机 Zzz 漂浮与自动钓起惊醒闪光（不修改小猫骨骼） */
+  drawAutoFishingEffects(dt, time, headX, headY, autoActive) {
+    const safeDt = Math.max(0, Math.min(0.05, Number.isFinite(dt) ? dt : 0));
+    const { ctx } = this;
+    if (this.autoCatchFlashTimer > 0) {
+      this.autoCatchFlashTimer = Math.max(0, this.autoCatchFlashTimer - safeDt);
+      const p = 1 - this.autoCatchFlashTimer / 1.1;
+      ctx.save();
+      ctx.globalAlpha = Math.sin(Math.PI * Math.min(1, p));
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillStyle = '#ffbe5c';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.5;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const wy = headY - 12 - p * 12;
+      ctx.strokeText('!', headX + 18, wy);
+      ctx.fillText('!', headX + 18, wy);
+      ctx.restore();
+      return;
+    }
+    if (!autoActive) return;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const labels = ['z', 'Z', 'Z'];
+    for (let i = 0; i < 3; i++) {
+      const phase = (time * 0.55 + i * 0.33) % 1;
+      const zx = headX + 18 + phase * 18 + Math.sin(time * 2 + i) * 3;
+      const zy = headY - 4 - phase * 28;
+      ctx.globalAlpha = Math.sin(Math.PI * phase) * 0.85;
+      ctx.font = `bold ${10 + i * 2}px sans-serif`;
+      ctx.fillStyle = '#fff9ee';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.strokeText(labels[i], zx, zy);
+      ctx.fillText(labels[i], zx, zy);
+    }
+    ctx.restore();
+  }
+
+  /** GEM-16：摸小猫时立刻冒出一小簇爱心和呼噜泡泡（与生态缸撸鱼统一） */
+  spawnKittyPetBurst(x = this.lastKittyHeadPos.x, y = this.lastKittyHeadPos.y) {
+    for (let i = 0; i < 3; i++) {
+      if (this.kittyEffects.length >= 24) this.kittyEffects.shift();
+      this.kittyEffects.push({
+        kind: i === 0 ? 'heart' : 'purr_bubble',
+        x: x + (i - 1) * 11,
+        y: y - 4 - i * 4,
+        vx: (i - 1) * 7,
+        vy: -(18 + i * 5),
+        life: 0,
+        maxLife: 0.95 + i * 0.14,
+        size: i === 0 ? 5.5 : 3.2 + (i % 2) * 1.3,
+      });
+    }
+  }
+
+  /** GEM-16：更新并绘制主角猫摸头粒子 */
+  updateAndDrawKittyEffects(dt, time, headX, headY, pose) {
+    const safeDt = Math.max(0, Math.min(0.05, Number.isFinite(dt) ? dt : 0));
+    const enjoy = Number(pose?.enjoyment) || 0;
+    if (pose?.purring || enjoy > 0.25) {
+      this.kittyPetEmitTimer += safeDt;
+      const interval = pose?.purring ? 0.28 : 0.48;
+      if (this.kittyPetEmitTimer >= interval) {
+        this.kittyPetEmitTimer = 0;
+        if (this.kittyEffects.length >= 24) this.kittyEffects.shift();
+        const isHeart = pose?.purring ? this.kittyEffects.length % 2 === 0 : this.kittyEffects.length % 3 === 0;
+        const spread = Math.sin(time * 5.7 + this.kittyEffects.length) * 14;
+        this.kittyEffects.push({
+          kind: isHeart ? 'heart' : 'purr_bubble',
+          x: headX + spread,
+          y: headY - 4,
+          vx: spread * 0.35,
+          vy: -(16 + enjoy * 10),
+          life: 0,
+          maxLife: 0.95 + (isHeart ? 0.18 : 0.08),
+          size: isHeart ? 5.2 : 3.2 + enjoy * 1.4,
+        });
+      }
+    } else {
+      this.kittyPetEmitTimer = 0;
+    }
+    if (this.kittyEffects.length === 0) return;
+    const { ctx } = this;
+    for (let i = this.kittyEffects.length - 1; i >= 0; i--) {
+      const fx = this.kittyEffects[i];
+      fx.life += safeDt;
+      if (fx.life >= fx.maxLife) {
+        this.kittyEffects.splice(i, 1);
+        continue;
+      }
+      fx.x += fx.vx * safeDt;
+      fx.y += fx.vy * safeDt;
+      const t = fx.life / fx.maxLife;
+      const alpha = Math.sin(Math.PI * Math.min(1, t));
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      if (fx.kind === 'heart') {
+        ctx.translate(fx.x, fx.y);
+        this.drawMiniHeart(ctx, fx.size, '#f28482');
+      } else {
+        ctx.strokeStyle = 'rgba(255, 250, 240, 0.95)';
+        ctx.fillStyle = 'rgba(255, 232, 236, 0.45)';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(fx.x + Math.sin(time * 4 + i) * 2, fx.y, fx.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   /**
    * 2.5D 小猫姿态：弹簧平滑，消除 phase 切换时的瞬跳
    * @param {import('../core/fishingEngine.js').FishingEngine} engine
@@ -2249,9 +2560,10 @@ export class SceneRenderer {
    * @param {{ tipX: number, tipY: number, bend: number }} rod
    * @param {number} rodLevel
    * @param {number} time
+   * @param {string | null} [charmId]
    * @returns {{ gripAngle: number }} 握把处竿身切线方向（屏幕空间弧度），供前爪遮挡层沿竿握持
    */
-  drawRod(ctx, grip, rod, rodLevel, time) {
+  drawRod(ctx, grip, rod, rodLevel, time, charmId) {
     const style = ROD_STYLES[rodLevel] || ROD_STYLES[1];
     // 名义竿形以握点为参照：起点在握点后下方（竿尾），控制点在握点前上方
     let startX = grip.x - 11;
@@ -2373,7 +2685,7 @@ export class SceneRenderer {
       ctx.globalAlpha = 1;
     }
 
-    this.drawRodTrinket(ctx, style.trinket, tipX, tipY, time);
+    this.drawRodTrinket(ctx, style.trinket, tipX, tipY, time, charmId);
 
     // 握把处竿身切线方向（取握点处导数），供前爪遮挡层沿竿身握持（DEV-05）
     const gDir = dq(ROD_GRIP_T);
@@ -2387,11 +2699,22 @@ export class SceneRenderer {
    * @param {number} x
    * @param {number} y
    * @param {number} time
+   * @param {string | null} [charmId]
    */
-  drawRodTrinket(ctx, kind, x, y, time) {
+  drawRodTrinket(ctx, kind, x, y, time, charmId = null) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(Math.sin(time * 3.1) * 0.18);
+    if (charmId && /^[a-z0-9_]+$/.test(charmId)) {
+      const key = `rod_charm:${charmId}`;
+      preloadImage(key, `assets/gear/rod_charm_${charmId}.png`);
+      const image = getLoadedImage(key);
+      if (image) {
+        ctx.drawImage(image, -11, 0, 22, 22);
+        ctx.restore();
+        return;
+      }
+    }
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.6;
     if (kind === 'bell') {

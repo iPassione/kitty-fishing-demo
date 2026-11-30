@@ -3,7 +3,7 @@
  * 跨端统一应用入口（对齐 docs/PLAN_V1_DOUYIN.md 1.2 节 & M4-01）
  * 网页端（src/main.js）与抖音小游戏端（minigame/game.js）共用同一套核心逻辑、场景渲染与纯 Canvas UI。
  */
-import { AQUARIUM_AFFECTION, RETURN_BONUS, getSpeciesById } from '../core/catfishData.js';
+import { AQUARIUM_AFFECTION, AUTO_FISHING, RETURN_BONUS, getSpeciesById } from '../core/catfishData.js';
 import { createAquariumLife } from '../core/aquariumLife.js';
 import { GameState } from '../core/gameState.js';
 import { FishingEngine } from '../core/fishingEngine.js';
@@ -18,9 +18,16 @@ import { ScrollView, TAP_MOVE_THRESHOLD } from '../ui/scrollView.js';
 import { drawHudAndBars } from '../ui/hud.js';
 import { drawAquariumBar, drawReleaseConfirmModal } from '../ui/aquariumBar.js';
 import { drawBookDrawer } from '../ui/bookDrawer.js';
-import { drawShopDrawer } from '../ui/shopDrawer.js';
+import { drawBookDetailModal, renderDexShareCard } from '../ui/bookDetailModal.js';
+import { SHOP_TABS, computeShopTabBadges, drawShopDrawer } from '../ui/shopDrawer.js';
 import { drawCatchModal } from '../ui/catchModal.js';
+import {
+  drawReplaceConfirmModal,
+  drawReplaceTankModal,
+  getReplaceProtectionReasons,
+} from '../ui/replaceModal.js';
 import { drawHelpModal } from '../ui/helpModal.js';
+import { drawBasketModal } from '../ui/basketModal.js';
 import { drawAdOffers } from '../ui/adOffers.js';
 import { UNAVAILABLE_ADS, createDevAdPort, normalizeAdPort, normalizePaymentPort } from '../platform/adPort.js';
 
@@ -76,6 +83,15 @@ function buildAudioMethods(raw, fallback) {
         if (typeof secondary.onShow === 'function') secondary.onShow();
         else if (typeof secondary.setHidden === 'function') secondary.setHidden(false);
       }
+    },
+    startPurrLoop: () => {
+      if (typeof primary.startPurrLoop === 'function') return primary.startPurrLoop();
+      if (secondary && typeof secondary.startPurrLoop === 'function') return secondary.startPurrLoop();
+      return false;
+    },
+    stopPurrLoop: () => {
+      if (typeof primary.stopPurrLoop === 'function') primary.stopPurrLoop();
+      if (secondary && typeof secondary.stopPurrLoop === 'function') secondary.stopPurrLoop();
     },
   };
 }
@@ -320,12 +336,62 @@ export function createApp(options = {}) {
   }
 
   const bookScroll = new ScrollView();
-  const shopScroll = new ScrollView();
+  /** @type {Record<string, ScrollView>} */
+  const shopScrolls = Object.fromEntries(SHOP_TABS.map((t) => [t.id, new ScrollView()]));
+  let shopTab = 'gear';
+  let shopTabTransition = 1;
+  let shopTabDir = 1;
+  let hasNewBiomeBadge = false;
   const aquariumScroll = new ScrollView();
+  const replaceScroll = new ScrollView();
+  let replaceMode = false;
+  /** @type {string | null} */
+  let pendingReplaceUid = null;
+  /** @type {string | null} */
+  let bookDetailSpeciesId = null;
+  let bookDetailGolden = false;
+  let basketModalOpen = false;
+  const basketScroll = new ScrollView();
+  let autoCatchPopupTimer = 0;
+  let isAppHidden = false;
+
+  /** 切换工坊分区：各自保留滚动位置并播放缓入缓出过渡 @param {string} nextTabId */
+  function selectShopTab(nextTabId) {
+    const nextIdx = SHOP_TABS.findIndex((t) => t.id === nextTabId);
+    if (nextIdx === -1) return;
+    const prevIdx = SHOP_TABS.findIndex((t) => t.id === shopTab);
+    if (nextTabId !== shopTab) {
+      shopTabDir = nextIdx >= prevIdx ? 1 : -1;
+      shopTab = nextTabId;
+      shopTabTransition = 0;
+    }
+    if (nextTabId === 'biomes') hasNewBiomeBadge = false;
+  }
 
   // 指针交互状态
   let pointerActive = false;
-  /** @type {'none'|'modal'|'ui'|'scroll'|'canvas'} */
+  /** GEM-04 / GEM-16：小猫骨骼与互动事件音效（blink/ear_flick 静默；purr 循环停手即停） */
+  function drainKittyEvents() {
+    if (!renderer.kitty || typeof renderer.kitty.drainEvents !== 'function') return;
+    const kittyEvents = renderer.kitty.drainEvents();
+    for (const ev of kittyEvents) {
+      if (ev === 'meow') resolved.playSfx('meow');
+      else if (ev === 'annoyed') resolved.playSfx('kitty_annoyed');
+      else if (ev === 'purr_start') {
+        resolved.audioPort?.startPurrLoop?.();
+        renderer.spawnKittyPetBurst?.();
+      } else if (ev === 'purr_end') {
+        resolved.audioPort?.stopPurrLoop?.();
+      } else if (ev === 'soothed') {
+        resolved.playSfx('meow');
+        renderer.spawnKittyPetBurst?.();
+      } else if (ev === 'yawn') resolved.playSfx('kitty_yawn');
+      else if (ev === 'cheer') resolved.playSfx('kitty_cheer');
+      else if (ev === 'sad') resolved.playSfx('kitty_sad');
+    }
+  }
+
+  /** @type {'none'|'modal'|'ui'|'scroll'|'kitty'|'canvas'} */
   let pointerOwner = 'none';
   /** @type {string | null} */
   let pressedId = null;
@@ -429,8 +495,16 @@ export function createApp(options = {}) {
       }
     },
     onSelectTab: (tab) => {
-      if (tab !== 'fishing') engine.isHolding = false;
+      if (tab !== 'fishing') {
+        engine.isHolding = false;
+        renderer.kitty?.cancelInteraction?.();
+        drainKittyEvents();
+      }
+      const enteringShop = tab === 'shop' && activeTab !== 'shop';
       activeTab = tab;
+      if (enteringShop && computeShopTabBadges(state).quests) {
+        selectShopTab('quests');
+      }
       if (tab === 'aquarium') {
         state.syncAquariumQuest();
         if (!hasSeenHint('aquarium_pet')) {
@@ -439,8 +513,24 @@ export function createApp(options = {}) {
         }
       }
     },
+    onSelectShopTab: (tabId) => {
+      selectShopTab(tabId);
+    },
+    onOpenShopTab: (tabId) => {
+      engine.isHolding = false;
+      activeTab = 'shop';
+      selectShopTab(tabId);
+    },
     onOpenHelp: (topic) => {
       helpTopic = topic;
+    },
+    onOpenBookDetail: (speciesId) => {
+      bookDetailSpeciesId = speciesId;
+      bookDetailGolden = false;
+    },
+    onOpenBasket: () => {
+      basketModalOpen = true;
+      basketScroll.offset = 0;
     },
     onToggleToyMode: () => {
       const next = !aquariumLife.isToyMode();
@@ -448,10 +538,10 @@ export function createApp(options = {}) {
       resolved.playSfx('equip');
       engine.showFeedback(next ? '逗猫棒已拿出：长按并拖动挥动羽毛逗鱼~' : '已收起逗猫棒');
     },
-    onOpenShopFromLoadout: () => {
+    onOpenShopFromLoadout: (tabId = 'biomes') => {
       engine.isHolding = false;
       activeTab = 'shop';
-      shopScroll.offset = 0;
+      selectShopTab(tabId === 'gear' ? 'gear' : 'biomes');
     },
     onTapWeather: (wInfo) => {
       if (wInfo?.weather) {
@@ -544,7 +634,15 @@ export function createApp(options = {}) {
       });
     },
     onUpgradeRod: () => {
-      if (state.upgradeRod()) resolved.playSfx('catch');
+      if (state.upgradeRod()) {
+        resolved.playSfx('catch');
+        if (state.rodLevel >= AUTO_FISHING.rodLevel && !hasSeenHint('auto_fishing_intro')) {
+          markHintSeen('auto_fishing_intro');
+          engine.showFeedback(
+            `已解锁招财猫竿！停在钓鱼页 ${AUTO_FISHING.idleSeconds} 秒不操作就会自动钓鱼，鱼会先放进鱼篓`
+          );
+        }
+      }
     },
     onSwitchBiome: (id) => {
       if (state.switchBiome(id)) resolved.playSfx('splash');
@@ -608,14 +706,67 @@ export function createApp(options = {}) {
         engine.dismissResult();
       }
     },
+    onStartReplaceTank: () => {
+      if (!engine.caughtResult) return;
+      if (state.aquarium.length < state.getAquariumCapacity()) return;
+      replaceMode = true;
+      pendingReplaceUid = null;
+      replaceScroll.offset = 0;
+    },
     onReleaseShells: () => {
       if (!engine.caughtResult) return;
       const { food } = state.releaseCatchWithFood(engine.caughtResult);
       resolved.playSfx('coin');
+      replaceMode = false;
+      pendingReplaceUid = null;
       engine.dismissResult();
       if (food > 0) engine.showFeedback(`温柔放生，返还 ${food} 份猫猫鱼粮`);
     },
   };
+
+  /**
+   * 执行生态缸替换：放生旧鱼（返还贝壳与鱼粮并计入放生委托）+ 放入新钓起的鱼
+   * @param {string} uid
+   */
+  function executeReplaceFish(uid) {
+    if (!engine.caughtResult) return;
+    const res = engine.caughtResult;
+    const oldFish = state.aquarium.find((f) => f.uid === uid);
+    if (!oldFish) return;
+    const oldSp = getSpeciesById(oldFish.speciesId);
+    const oldName = oldFish.name || oldSp.name;
+    const shellsGained = state.releaseFromAquarium(uid);
+    const added = state.addToAquarium(res.species.id, res.cm, { golden: res.golden });
+    replaceMode = false;
+    pendingReplaceUid = null;
+    replaceScroll.offset = 0;
+    if (added) {
+      resolved.playSfx('meow');
+      engine.dismissResult();
+      engine.showFeedback(
+        `已用 ${res.species.name} 替换 ${oldName}${shellsGained > 0 ? `（返还 +${shellsGained} 贝壳）` : ''}`
+      );
+    }
+  }
+
+  /**
+   * 将受保护的鱼移入陈列柜腾出位置，再放入新钓起的鱼
+   * @param {string} uid
+   */
+  function executeShowcaseAndKeep(uid) {
+    if (!engine.caughtResult) return;
+    const res = engine.caughtResult;
+    if (!state.moveToShowcase(uid)) return;
+    const added = state.addToAquarium(res.species.id, res.cm, { golden: res.golden });
+    replaceMode = false;
+    pendingReplaceUid = null;
+    replaceScroll.offset = 0;
+    if (added) {
+      resolved.playSfx('equip');
+      engine.dismissResult();
+      engine.showFeedback(`已将原鱼移入陈列柜，${res.species.name} 已放入生态缸`);
+    }
+  }
 
   /**
    * 渲染或 dry-run 计算当前帧全部 UI 与交互热区
@@ -663,11 +814,15 @@ export function createApp(options = {}) {
       shopDrawer = drawShopDrawer(drawCtx, {
         state,
         layout: drawerLayout,
-        scrollView: shopScroll,
+        scrollView: shopScrolls[shopTab],
         pressedId,
         paint,
         actions,
         adsAvailable: !adPending && resolved.ads.isAvailable('any'),
+        shopTab,
+        transitionProgress: shopTabTransition,
+        transitionDir: shopTabDir,
+        hasNewBiome: hasNewBiomeBadge,
       });
     }
 
@@ -680,6 +835,7 @@ export function createApp(options = {}) {
       toyMode: aquariumLife.isToyMode(),
       topSlots,
       totalTime,
+      autoCatchPopupTimer,
       pressedId,
       paint,
       actions,
@@ -690,9 +846,72 @@ export function createApp(options = {}) {
       engine,
       layout,
       totalTime,
+      autoCatchPopupTimer,
       pressedId,
       paint,
       actions,
+    });
+
+    if (!modalRes.active && (replaceMode || pendingReplaceUid)) {
+      replaceMode = false;
+      pendingReplaceUid = null;
+      replaceScroll.offset = 0;
+    }
+
+    const replaceModalRes = drawReplaceTankModal(drawCtx, {
+      active: modalRes.active && replaceMode,
+      state,
+      caughtResult: engine.caughtResult,
+      layout,
+      scrollView: replaceScroll,
+      pressedId,
+      paint,
+      actions: {
+        onSelectFish: (uid) => {
+          const targetFish = state.aquarium.find((f) => f.uid === uid);
+          if (!targetFish) return;
+          const reasons = getReplaceProtectionReasons(state, targetFish);
+          if (reasons.length > 0) {
+            pendingReplaceUid = uid;
+            return;
+          }
+          executeReplaceFish(uid);
+        },
+        onCancel: () => {
+          replaceMode = false;
+          pendingReplaceUid = null;
+          replaceScroll.offset = 0;
+        },
+      },
+    });
+
+    const pendingReplaceFish =
+      modalRes.active && replaceMode && pendingReplaceUid
+        ? state.aquarium.find((f) => f.uid === pendingReplaceUid) || null
+        : null;
+    if (!pendingReplaceFish && pendingReplaceUid) pendingReplaceUid = null;
+    const replaceConfirmRes = drawReplaceConfirmModal(drawCtx, {
+      fish: pendingReplaceFish,
+      reasons: pendingReplaceFish ? getReplaceProtectionReasons(state, pendingReplaceFish) : [],
+      canShowcase: Boolean(
+        pendingReplaceFish && typeof state.canShowcase === 'function' && state.canShowcase(pendingReplaceFish.uid).ok
+      ),
+      layout,
+      pressedId,
+      paint,
+      actions: {
+        onCancel: () => {
+          pendingReplaceUid = null;
+        },
+        onConfirm: () => {
+          if (!pendingReplaceUid) return;
+          executeReplaceFish(pendingReplaceUid);
+        },
+        onMoveToShowcase: () => {
+          if (!pendingReplaceUid) return;
+          executeShowcaseAndKeep(pendingReplaceUid);
+        },
+      },
     });
 
     const pendingFish = pendingReleaseUid ? state.aquarium.find((f) => f.uid === pendingReleaseUid) || null : null;
@@ -726,6 +945,98 @@ export function createApp(options = {}) {
       },
     });
 
+    const bookDetailRes = drawBookDetailModal(drawCtx, {
+      speciesId: modalRes.active || releaseModalRes.active || helpModalRes.active ? null : bookDetailSpeciesId,
+      goldenPreview: bookDetailGolden,
+      state,
+      layout,
+      totalTime,
+      autoCatchPopupTimer,
+      pressedId,
+      paint,
+      actions: {
+        onClose: () => {
+          bookDetailSpeciesId = null;
+          bookDetailGolden = false;
+        },
+        onToggleGolden: () => {
+          bookDetailGolden = !bookDetailGolden;
+        },
+        onShare: (spId, golden) => {
+          const sp = getSpeciesById(spId);
+          const off = createOffscreenCanvas(360, 460);
+          let targetCanvas = canvas;
+          if (off) {
+            const pctx = off.getContext('2d');
+            if (pctx) {
+              renderDexShareCard(/** @type {CanvasRenderingContext2D} */ (pctx), {
+                speciesId: spId,
+                golden,
+                state,
+                width: 360,
+                height: 460,
+                totalTime,
+              });
+              targetCanvas = off;
+            }
+          }
+          resolved.playSfx('equip');
+          const title = sp ? `图鉴收藏·${golden ? '金色' : ''}${sp.name}` : '猫猫鱼图鉴';
+          Promise.resolve(sharePort(targetCanvas, { title, filename: `kitty-dex-${spId}.png` })).then((res) => {
+            if (res?.mode === 'douyin_share') {
+              engine.showFeedback(res.ok ? '已打开图鉴分享~' : '分享已取消');
+            } else if (res?.ok) {
+              engine.showFeedback(`已保存「${title}」分享卡~`);
+            } else {
+              engine.showFeedback(`已生成「${title}」分享卡~`);
+            }
+          });
+        },
+      },
+    });
+
+    const basketModalRes = drawBasketModal(drawCtx, {
+      active:
+        !(modalRes.active || releaseModalRes.active || helpModalRes.active || bookDetailRes.active) &&
+        basketModalOpen,
+      state,
+      layout,
+      scrollView: basketScroll,
+      pressedId,
+      paint,
+      actions: {
+        onClose: () => {
+          basketModalOpen = false;
+        },
+        onKeepFish: (uid) => {
+          if (state.moveBasketFishToAquarium(uid)) {
+            resolved.playSfx('meow');
+            engine.showFeedback('已将鱼篓里的喵鱼放入生态缸~');
+          } else {
+            engine.showFeedback('生态缸已满，先放生或扩容再放入吧');
+          }
+        },
+        onReleaseFish: (uid) => {
+          const res = state.releaseBasketFish(uid);
+          if (res.count > 0) {
+            resolved.playSfx('coin');
+            engine.showFeedback(
+              `温柔放生，获得 +${res.shells} 贝壳${res.food > 0 ? ` +${res.food} 鱼粮` : ''}`
+            );
+          }
+        },
+        onReleaseAll: () => {
+          const res = state.releaseAllBasketFish();
+          if (res.count > 0) {
+            resolved.playSfx('coin');
+            engine.showFeedback(
+              `已放生鱼篓全部 ${res.count} 条喵鱼，获得 +${res.shells} 贝壳${res.food > 0 ? ` +${res.food} 鱼粮` : ''}`
+            );
+          }
+        },
+      },
+    });
+
     const adRes = drawAdOffers(drawCtx, {
       state,
       engine,
@@ -742,16 +1053,39 @@ export function createApp(options = {}) {
     const hudHits = [...adRes.hitTargets, ...hudRes.hitTargets.filter((t) => t.id.startsWith('hud:'))];
     const tabHits = hudRes.hitTargets.filter((t) => t.id.startsWith('tab:'));
     const subBarHits = hudRes.hitTargets.filter((t) => t.id.startsWith('fishing:'));
-    const activeModalHits = modalRes.active
-      ? modalRes.hitTargets
-      : releaseModalRes.active
-        ? releaseModalRes.hitTargets
-        : helpModalRes.active
-          ? helpModalRes.hitTargets
-          : [];
+    const activeModalHits = replaceConfirmRes.active
+      ? replaceConfirmRes.hitTargets
+      : replaceModalRes.active
+        ? replaceModalRes.hitTargets
+        : modalRes.active
+          ? modalRes.hitTargets
+          : releaseModalRes.active
+            ? releaseModalRes.hitTargets
+            : helpModalRes.active
+              ? helpModalRes.hitTargets
+              : bookDetailRes.active
+                ? bookDetailRes.hitTargets
+                : basketModalRes.active
+                  ? basketModalRes.hitTargets
+                  : [];
 
     hitSnapshot = {
-      modalActive: modalRes.active || releaseModalRes.active || helpModalRes.active,
+      modalActive:
+        modalRes.active ||
+        replaceModalRes.active ||
+        replaceConfirmRes.active ||
+        releaseModalRes.active ||
+        helpModalRes.active ||
+        bookDetailRes.active ||
+        basketModalRes.active,
+      modalViewportRect: replaceConfirmRes.active
+        ? null
+        : replaceModalRes.active
+          ? replaceModalRes.viewportRect || null
+          : basketModalRes.active
+            ? basketModalRes.viewportRect || null
+            : null,
+      modalScrollKind: replaceModalRes.active ? 'replace' : basketModalRes.active ? 'basket' : null,
       modal: activeModalHits,
       hud: hudHits,
       tabs: tabHits,
@@ -761,6 +1095,7 @@ export function createApp(options = {}) {
       bookViewportRect: bookDrawer?.viewportRect || null,
       book: bookDrawer?.hitTargets || [],
       shopViewportRect: shopDrawer?.viewportRect || null,
+      shopTab: activeTab === 'shop' ? shopTab : null,
       shop: shopDrawer?.hitTargets || [],
       aquariumBarRect: aquariumBar?.barRect || null,
       aquariumViewportRect: aquariumBar?.viewportRect || null,
@@ -820,8 +1155,15 @@ export function createApp(options = {}) {
       audioUnlocked = true;
       resolved.audioPort?.unlock?.();
     }
+    if (typeof engine.resetAutoFishing === 'function') {
+      engine.resetAutoFishing();
+    }
     const modalShouldBeActive =
-      (engine.phase === 'caught' && Boolean(engine.caughtResult)) || Boolean(pendingReleaseUid) || Boolean(helpTopic);
+      (engine.phase === 'caught' && Boolean(engine.caughtResult)) ||
+      Boolean(pendingReleaseUid) ||
+      Boolean(helpTopic) ||
+      Boolean(bookDetailSpeciesId) ||
+      basketModalOpen;
     if (!hitSnapshot || hitSnapshot.modalActive !== modalShouldBeActive) {
       renderUiLayers(false);
     }
@@ -833,8 +1175,19 @@ export function createApp(options = {}) {
     activeScroll = null;
     pendingScrollButton = null;
 
-    // 1. 钓起结算弹窗拦截全屏一切底层点击
+    // 1. 钓起结算弹窗 / 替换弹窗 / 确认弹窗拦截全屏一切底层点击
     if (hitSnapshot.modalActive) {
+      if (hitSnapshot.modalViewportRect && pointInRect(x, y, hitSnapshot.modalViewportRect)) {
+        pointerOwner = 'scroll';
+        activeScroll = hitSnapshot.modalScrollKind === 'basket' ? basketScroll : replaceScroll;
+        activeScroll.beginDrag(y, resolved.corePlatform.now());
+        const hit = hitSnapshot.modal.find((t) => pointInRect(x, y, t.rect));
+        if (hit) {
+          pendingScrollButton = hit;
+          pressedId = hit.id;
+        }
+        return;
+      }
       pointerOwner = 'modal';
       const hit = hitSnapshot.modal.find((t) => pointInRect(x, y, t.rect));
       if (hit) pressedId = hit.id;
@@ -864,24 +1217,40 @@ export function createApp(options = {}) {
       if (pointInRect(x, y, hitSnapshot.drawerRect)) {
         // 图鉴标题栏上的“？”说明按钮优先于滚动区域
         if (activeTab === 'book' && Array.isArray(hitSnapshot.book)) {
-          const bookHit = hitSnapshot.book.find((t) => pointInRect(x, y, t.rect));
-          if (bookHit) {
+          const bookHelpHit = hitSnapshot.book.find((t) => t.id === 'book:starsHelp' && pointInRect(x, y, t.rect));
+          if (bookHelpHit) {
             pointerOwner = 'ui';
-            activeHit = bookHit;
-            pressedId = bookHit.id;
+            activeHit = bookHelpHit;
+            pressedId = bookHelpHit.id;
+            return;
+          }
+        }
+        // 工坊顶部分区标签优先于滚动区域
+        if (activeTab === 'shop' && Array.isArray(hitSnapshot.shop)) {
+          const shopTabHit = hitSnapshot.shop.find((t) => t.id.startsWith('shop:tab:') && pointInRect(x, y, t.rect));
+          if (shopTabHit) {
+            pointerOwner = 'ui';
+            activeHit = shopTabHit;
+            pressedId = shopTabHit.id;
             return;
           }
         }
         const vp = activeTab === 'book' ? hitSnapshot.bookViewportRect : hitSnapshot.shopViewportRect;
         if (pointInRect(x, y, vp)) {
           pointerOwner = 'scroll';
-          activeScroll = activeTab === 'book' ? bookScroll : shopScroll;
+          activeScroll = activeTab === 'book' ? bookScroll : shopScrolls[shopTab];
           activeScroll.beginDrag(y, resolved.corePlatform.now());
           if (activeTab === 'shop') {
-            const btnHit = hitSnapshot.shop.find((t) => pointInRect(x, y, t.rect));
+            const btnHit = hitSnapshot.shop.find((t) => !t.id.startsWith('shop:tab:') && pointInRect(x, y, t.rect));
             if (btnHit) {
               pendingScrollButton = btnHit;
               pressedId = btnHit.id;
+            }
+          } else if (activeTab === 'book') {
+            const cardHit = hitSnapshot.book.find((t) => t.id.startsWith('book:card:') && pointInRect(x, y, t.rect));
+            if (cardHit) {
+              pendingScrollButton = cardHit;
+              pressedId = cardHit.id;
             }
           }
         } else {
@@ -903,7 +1272,17 @@ export function createApp(options = {}) {
         return;
       }
 
-      // 6. 垂钓主画布
+      // 6. 垂钓主画布：优先把点在小猫身上的指针交给 GPT-13 互动接口（蓄力/甩竿/遛鱼阶段内部自动拒绝，照旧按钓鱼处理）
+      if (
+        renderer.kitty &&
+        typeof renderer.kitty.pointerDown === 'function' &&
+        renderer.kitty.pointerDown(x, y, engine.phase)
+      ) {
+        pointerOwner = 'kitty';
+        drainKittyEvents();
+        return;
+      }
+
       pointerOwner = 'canvas';
       if (engine.phase === 'escaped') {
         engine.dismissResult();
@@ -974,6 +1353,12 @@ export function createApp(options = {}) {
       return;
     }
 
+    if (pointerOwner === 'kitty' && activeTab === 'fishing') {
+      renderer.kitty?.pointerMove?.(x, y, engine.phase);
+      drainKittyEvents();
+      return;
+    }
+
     if (pointerOwner === 'canvas' && activeTab === 'aquarium') {
       aquariumLife.pointerMove(x, y);
       renderer.setAquariumPointer(x, y, true);
@@ -1001,6 +1386,9 @@ export function createApp(options = {}) {
       if (wasTap && pendingScrollButton && pointInRect(x, y, pendingScrollButton.rect)) {
         pendingScrollButton.onClick();
       }
+    } else if (pointerOwner === 'kitty' && activeTab === 'fishing') {
+      renderer.kitty?.pointerUp?.(x, y, engine.phase);
+      drainKittyEvents();
     } else if (pointerOwner === 'canvas' && activeTab === 'fishing') {
       engine.onPointerUp();
     } else if (pointerOwner === 'canvas' && activeTab === 'aquarium') {
@@ -1020,12 +1408,19 @@ export function createApp(options = {}) {
 
   /** 桌面鼠标滚轮辅助（可选，不影响小游戏端） @param {number} deltaY @param {number} [x] @param {number} [y] */
   function wheel(deltaY, x, y) {
-    if (hitSnapshot?.modalActive) return;
+    if (hitSnapshot?.modalActive) {
+      if (hitSnapshot.modalViewportRect) {
+        const modalSv = hitSnapshot.modalScrollKind === 'basket' ? basketScroll : replaceScroll;
+        modalSv.wheel(deltaY);
+        renderUiLayers(false);
+      }
+      return;
+    }
     if (activeTab === 'book') {
       bookScroll.wheel(deltaY);
       renderUiLayers(false);
     } else if (activeTab === 'shop') {
-      shopScroll.wheel(deltaY);
+      shopScrolls[shopTab].wheel(deltaY);
       renderUiLayers(false);
     } else if (
       activeTab === 'aquarium' &&
@@ -1051,6 +1446,20 @@ export function createApp(options = {}) {
     state.tickPassivePurr(dt);
     const bob = renderer.getBobberCoords(engine);
     engine.update(dt, bob.x, bob.y);
+
+    // GEM-17：推进招财猫竿自动钓鱼（仅前台且停在钓鱼页无弹窗时）
+    if (autoCatchPopupTimer > 0) autoCatchPopupTimer = Math.max(0, autoCatchPopupTimer - dt);
+    if (typeof engine.updateAutoFishing === 'function') {
+      const autoCaught = engine.updateAutoFishing(dt, {
+        foreground: !isAppHidden,
+        fishingPage: activeTab === 'fishing' && !hitSnapshot?.modalActive,
+      });
+      if (autoCaught) {
+        resolved.playSfx('catch');
+        renderer.triggerAutoCatchVisual?.();
+        autoCatchPopupTimer = 1.4;
+      }
+    }
 
     // GEM-05：改用 CLAUDE-01 手感事件队列驱动抛竿/落水/打结/Perfect/预警/稀有度/逃脱音效
     // 每帧仅在 createApp 里 drainFeelEvents() 一次，避免重复清空；直接改 engine.phase 不会误触发。
@@ -1099,9 +1508,18 @@ export function createApp(options = {}) {
       resolved.audioPort?.setBgm?.(weatherId);
     }
 
+    if (engine.caughtResult?.newlyUnlockedBiomes?.length > 0) {
+      hasNewBiomeBadge = true;
+    }
+
     bookScroll.step(dt);
-    shopScroll.step(dt);
+    shopScrolls[shopTab].step(dt);
     aquariumScroll.step(dt);
+    replaceScroll.step(dt);
+    basketScroll.step(dt);
+    if (shopTabTransition < 1) {
+      shopTabTransition = Math.min(1, shopTabTransition + (dt > 0 ? dt / 0.18 : 1));
+    }
 
     const hourOfDay = resolveHourOfDay();
     const waterBounds = activeTab === 'aquarium' ? getAquariumBounds() : null;
@@ -1126,20 +1544,25 @@ export function createApp(options = {}) {
       }
     }
 
-    // GEM-04：小猫骨骼事件音效（blink/ear_flick 静默；yawn/cheer/sad 播放对应音效）
-    if (renderer.kitty && typeof renderer.kitty.drainEvents === 'function') {
-      const kittyEvents = renderer.kitty.drainEvents();
-      for (const ev of kittyEvents) {
-        if (ev === 'yawn') resolved.playSfx('kitty_yawn');
-        else if (ev === 'cheer') resolved.playSfx('kitty_cheer');
-        else if (ev === 'sad') resolved.playSfx('kitty_sad');
-      }
+    // GEM-16：第一次进钓鱼页时提示一次“摸摸小猫的头，它会打呼噜”（不覆盖已有反馈）
+    if (
+      activeTab === 'fishing' &&
+      engine.phase === 'idle' &&
+      !hasSeenHint('kitty_pet') &&
+      !(engine.feedbackTimer > 0 && engine.feedbackText)
+    ) {
+      markHintSeen('kitty_pet');
+      engine.showFeedback('摸摸小猫的头，它会打呼噜');
     }
+
+    // GEM-04 / GEM-16：小猫骨骼与互动事件音效
+    drainKittyEvents();
 
     renderUiLayers(Boolean(ctx));
   }
 
   function onShow() {
+    isAppHidden = false;
     lastFrameMs = null;
     // 结算后台期间的生态缸收益、跨天刷新委托（只结算 onHide 之后的时段）
     state.resumeFromBackground();
@@ -1157,8 +1580,12 @@ export function createApp(options = {}) {
   }
 
   function onHide() {
+    isAppHidden = true;
     pointerActive = false;
     pointerOwner = 'none';
+    engine.resetAutoFishing?.();
+    renderer.kitty?.cancelInteraction?.();
+    drainKittyEvents();
     pressedId = null;
     activeHit = null;
     activeScroll = null;

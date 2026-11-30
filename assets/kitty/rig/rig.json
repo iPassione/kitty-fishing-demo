@@ -2,13 +2,16 @@
   "mode": "parts",
   "canvasSize": 512,
   "layers": [
+    "back",
     "tail",
     "body",
     "scarf",
     "head",
     "face",
+    "face_accessory",
     "hat",
-    "arm_front"
+    "arm_front",
+    "neck"
   ],
   "accessoryFits": {
     "hat_frog": { "offset": [0, -16] },
@@ -75,7 +78,10 @@
         "scarf": [
           269,
           268
-        ]
+        ],
+        "face_accessory": [307, 173],
+        "back": [187, 307],
+        "neck": [269, 268]
       },
       "faceColors": {
         "stroke": "#efd0ae",
@@ -86,7 +92,10 @@
       },
       "accessoryScale": {
         "hat": 1,
-        "scarf": 1
+        "scarf": 1,
+        "face_accessory": 1,
+        "back": 1,
+        "neck": 1
       },
       "partsAvailable": true
     },
@@ -149,7 +158,10 @@
         "scarf": [
           266,
           268
-        ]
+        ],
+        "face_accessory": [304, 173],
+        "back": [184, 307],
+        "neck": [266, 268]
       },
       "faceColors": {
         "stroke": "#533729",
@@ -160,7 +172,10 @@
       },
       "accessoryScale": {
         "hat": 1,
-        "scarf": 1
+        "scarf": 1,
+        "face_accessory": 1,
+        "back": 1,
+        "neck": 1
       },
       "partsAvailable": true
     },
@@ -223,7 +238,10 @@
         "scarf": [
           267,
           268
-        ]
+        ],
+        "face_accessory": [305, 173],
+        "back": [185, 307],
+        "neck": [267, 268]
       },
       "faceColors": {
         "stroke": "#533729",
@@ -234,7 +252,10 @@
       },
       "accessoryScale": {
         "hat": 1,
-        "scarf": 1
+        "scarf": 1,
+        "face_accessory": 1,
+        "back": 1,
+        "neck": 1
       },
       "partsAvailable": true
     },
@@ -297,7 +318,10 @@
         "scarf": [
           267,
           269
-        ]
+        ],
+        "face_accessory": [303.5, 177.5],
+        "back": [185, 308],
+        "neck": [267, 269]
       },
       "faceColors": {
         "stroke": "#533729",
@@ -308,7 +332,10 @@
       },
       "accessoryScale": {
         "hat": 1,
-        "scarf": 1
+        "scarf": 1,
+        "face_accessory": 1,
+        "back": 1,
+        "neck": 1
       },
       "partsAvailable": true
     }

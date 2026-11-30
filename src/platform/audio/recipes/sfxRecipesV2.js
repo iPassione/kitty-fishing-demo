@@ -552,6 +552,27 @@ export function renderCatchMythic(sr = 22050) {
   return finalizeBuffer(out, sr, { targetPeak: 0.85, fadeInSec: 0.005, fadeOutSec: 0.05 });
 }
 
+/** 不耐烦的短叫（GEM-16：连点主角猫触发）：短促略带鼻音的上挑急收“喵！” */
+export function renderKittyAnnoyed(sr = 22050) {
+  const dur = 0.22;
+  const out = new Float32Array(Math.floor(sr * dur));
+  addVoice(
+    out,
+    sr,
+    0.0,
+    0.19,
+    (u) => {
+      const base = u < 0.35 ? 620 + (u / 0.35) * 260 : 880 - ((u - 0.35) / 0.65) * 320;
+      return base * (1 + 0.03 * Math.sin(u * Math.PI * 10));
+    },
+    (t) => padEnv(t, 0.008, 0.085, 0.08) * 0.58,
+    (p) => Math.sin(p) * 0.62 + Math.sin(p * 2) * 0.28 + Math.sin(p * 3) * 0.14
+  );
+  applyCozyReverb(out, sr, { wet: 0.12, feedback: 0.2, dampHz: 2400, scale: 0.6 });
+  removeDcBlock(out, sr, 50);
+  return finalizeBuffer(out, sr, { targetPeak: 0.76, fadeInSec: 0.003, fadeOutSec: 0.018 });
+}
+
 /** GEM-03 新增的 18 个扩充音效配方 */
 export const SFX_RECIPES_V2 = {
   cast_light: renderCastLight,
@@ -574,8 +595,9 @@ export const SFX_RECIPES_V2 = {
   catch_mythic: renderCatchMythic,
 };
 
-/** 全部音效配方（原有 13 个核心音效 + GEM-03 18 个扩充音效 = 31 个） */
+/** 全部音效配方（原有 13 个核心音效 + GEM-03 18 个扩充音效 + GEM-16 不耐烦短叫 = 32 个） */
 export const ALL_SFX_RECIPES = {
   ...SFX_RECIPES,
   ...SFX_RECIPES_V2,
+  kitty_annoyed: renderKittyAnnoyed,
 };

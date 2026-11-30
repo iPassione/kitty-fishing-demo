@@ -19,7 +19,7 @@ import {
   wrapText,
 } from './canvasUtils.js';
 import { drawUiIcon } from './icons.js';
-import { drawBadge, drawButton } from './widgets.js';
+import { drawBadge, drawButton, drawRarityBadge } from './widgets.js';
 
 const HEAD_H = 44;
 const ROW_H = 58;
@@ -364,12 +364,12 @@ export function drawAquariumBar(ctx, opts) {
       });
     }
     const upgradeHit = intersectRect(expandHitRect(upgradeRect, 40), viewportRect);
-    if (upgradeHit && canUpgrade) {
+    if (upgradeHit && nextUpgrade) {
       hitTargets.push({
         id: 'aq:upgrade',
         rect: upgradeHit,
         visualRect: upgradeRect,
-        onClick: () => actions.onUpgradeAquarium?.(),
+        onClick: () => (canUpgrade ? actions.onUpgradeAquarium?.() : actions.onOpenShopTab?.('aquarium')),
       });
     }
 
@@ -485,11 +485,19 @@ export function drawAquariumBar(ctx, opts) {
             ? `${fish.name}·${fish.golden ? '金' : ''}${sp.name} (${fish.cm}cm)`
             : `${fish.golden ? '金色 ' : ''}${sp.name} (${fish.cm}cm)${growth?.isGiant ? ' 巨型' : ''}`;
           const maxTextW = Math.max(40, (showcaseOk ? showcaseRect.x : feedLabel ? fishFeedRect.x : btnRect.x) - 6 - viewportRect.x);
+          const raritySize = drawRarityBadge(ctx, 0, 0, sp.rarity, { compact: true, paint: false });
+          const rarityGap = 5;
+          const nameMaxW = Math.max(36, maxTextW - raritySize.w - rarityGap);
           ctx.font = font(12, 600);
+          const fittedTitle = fitText(ctx, displayTitle, nameMaxW, 12);
           ctx.fillStyle = THEME.ink;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.fillText(fitText(ctx, displayTitle, maxTextW, 12), viewportRect.x, rowY + 17 + THEME.textYOffset);
+          ctx.fillText(fittedTitle, viewportRect.x, rowY + 17 + THEME.textYOffset);
+          const badgeX = viewportRect.x + measureTextWidth(ctx, fittedTitle, 12) + rarityGap;
+          if (badgeX + raritySize.w <= viewportRect.x + maxTextW + 2) {
+            drawRarityBadge(ctx, badgeX, rowY + 17 - raritySize.h * 0.5, sp.rarity, { compact: true });
+          }
 
           // 第二行：亲密度小爱心 + 等级称呼 + 每分钟产出
           const heartY = rowY + 42;
@@ -691,11 +699,19 @@ export function drawAquariumBar(ctx, opts) {
         const label = fish.name
           ? `${fish.name}·${fish.golden ? '金' : ''}${sp.name} (${fish.cm}cm)`
           : `${fish.golden ? '金色 ' : ''}${sp.name} (${fish.cm}cm)`;
+        const raritySize = drawRarityBadge(ctx, 0, 0, sp.rarity, { compact: true, paint: false });
+        const rarityGap = 5;
+        const nameMaxW = Math.max(36, maxTextW - raritySize.w - rarityGap);
         ctx.font = font(12, 600);
+        const fittedLabel = fitText(ctx, label, nameMaxW, 12);
         ctx.fillStyle = THEME.ink;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(fitText(ctx, label, maxTextW, 12), viewportRect.x, rowY + 15 + THEME.textYOffset);
+        ctx.fillText(fittedLabel, viewportRect.x, rowY + 15 + THEME.textYOffset);
+        const badgeX = viewportRect.x + measureTextWidth(ctx, fittedLabel, 12) + rarityGap;
+        if (badgeX + raritySize.w <= viewportRect.x + maxTextW + 2) {
+          drawRarityBadge(ctx, badgeX, rowY + 15 - raritySize.h * 0.5, sp.rarity, { compact: true });
+        }
         if (info) {
           ctx.font = font(11, 500);
           ctx.fillStyle = THEME.inkMuted;

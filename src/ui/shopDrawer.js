@@ -7,6 +7,7 @@
 import {
   AD_REWARDS,
   AQUARIUM_DECORS,
+  AUTO_FISHING,
   BAITS,
   BIOMES,
   FISH_FOOD_PACK,
@@ -34,7 +35,90 @@ import {
 import { drawDecorThumb, drawUiIcon } from './icons.js';
 import { drawButton } from './widgets.js';
 
-const HEADER_H = 44;
+const HEADER_H = 40;
+const TAB_BAR_H = 34;
+
+/** @type {ReadonlyArray<{ id: 'gear' | 'biomes' | 'aquarium' | 'wardrobe' | 'quests', label: string }>} */
+export const SHOP_TABS = [
+  { id: 'gear', label: '钓具' },
+  { id: 'biomes', label: '海域' },
+  { id: 'aquarium', label: '生态缸' },
+  { id: 'wardrobe', label: '装扮' },
+  { id: 'quests', label: '委托' },
+];
+
+/**
+ * 纯函数：计算工坊 5 个分区标签的小红点状态
+ * 规则：有能领的委托、有买得起的升级/道具、或有新解锁的海域
+ * @param {import('../core/gameState.js').GameState} state
+ * @param {{ adsAvailable?: boolean, hasNewBiome?: boolean }} [opts]
+ * @returns {{ gear: boolean, biomes: boolean, aquarium: boolean, wardrobe: boolean, quests: boolean, any: boolean }}
+ */
+export function computeShopTabBadges(state, opts = {}) {
+  const adsAvailable = Boolean(opts.adsAvailable);
+  const hasNewBiome = Boolean(opts.hasNewBiome);
+  const shells = Number(state?.shells) || 0;
+  const purr = Number(state?.purrCoins) || 0;
+
+  // 1. 钓具：买得起下一级逗猫竿，或今天有免费鱼饵广告可领
+  const nextRod = typeof state?.getNextRod === 'function' ? state.getNextRod() : null;
+  const canUpgradeRod = Boolean(nextRod && shells >= nextRod.costShells && purr >= nextRod.costPurr);
+  const hasFreeBaitAd = Boolean(
+    adsAvailable && typeof state?.canUseAdReward === 'function' && state.canUseAdReward('free_bait').ok
+  );
+  const gear = canUpgradeRod || hasFreeBaitAd;
+
+  // 2. 海域：有新解锁的海域，或有未解锁且带鱼种、贝壳币买得起的海域
+  const canUnlockBiome = BIOMES.some((b) => {
+    if (!b.unlock || !b.unlock.costShells) return false;
+    if (getSpeciesForBiome(b.id).length === 0) return false;
+    if (typeof state?.isBiomeUnlocked === 'function' && state.isBiomeUnlocked(b.id)) return false;
+    return shells >= b.unlock.costShells;
+  });
+  const biomes = hasNewBiome || canUnlockBiome;
+
+  // 3. 生态缸：买得起扩容 / 陈列柜扩建 / 未拥有的摆件
+  const nextCap = typeof state?.getNextCapacityUpgrade === 'function' ? state.getNextCapacityUpgrade() : null;
+  const canUpgradeCap = Boolean(nextCap && shells >= nextCap.costShells && purr >= nextCap.costPurr);
+  const nextShowcaseCost = typeof state?.getNextShowcaseSlotCost === 'function' ? state.getNextShowcaseSlotCost() : null;
+  const canBuyShowcase = Boolean(nextShowcaseCost !== null && purr >= nextShowcaseCost);
+  const unlockedDecors = Array.isArray(state?.unlockedDecors) ? state.unlockedDecors : [];
+  const canBuyDecor = AQUARIUM_DECORS.some(
+    (d) => !unlockedDecors.includes(d.id) && shells >= (d.costShells || 0) && purr >= (d.costPurr || 0)
+  );
+  const aquarium = canUpgradeCap || canBuyShowcase || canBuyDecor;
+
+  // 4. 装扮：买得起未拥有的非珍稀帽子 / 皮肤 / 颈饰
+  const unlockedHats = Array.isArray(state?.unlockedHats) ? state.unlockedHats : [];
+  const unlockedSkins = Array.isArray(state?.unlockedSkins) ? state.unlockedSkins : [];
+  const unlockedScarves = Array.isArray(state?.unlockedScarves) ? state.unlockedScarves : [];
+  const canBuyHat = KITTY_HATS.some((h) => !h.premium && !unlockedHats.includes(h.id) && purr >= (h.costPurr || 0));
+  const canBuySkin = KITTY_SKINS.some((s) => !s.premium && !unlockedSkins.includes(s.id) && purr >= (s.costPurr || 0));
+  const canBuyScarf = KITTY_SCARVES.some(
+    (sc) => !sc.premium && !unlockedScarves.includes(sc.id) && purr >= (sc.costPurr || 0)
+  );
+  const wardrobe = canBuyHat || canBuySkin || canBuyScarf;
+
+  // 5. 委托：有已完成未领取的每日或每周委托
+  const daily = Array.isArray(state?.dailyQuests) ? state.dailyQuests : [];
+  const weekly = Array.isArray(state?.weeklyQuests) ? state.weeklyQuests : [];
+  const quests = [...daily, ...weekly].some((q) => !q.claimed && q.progress >= q.target);
+
+  return {
+    gear,
+    biomes,
+    aquarium,
+    wardrobe,
+    quests,
+    any: gear || biomes || aquarium || wardrobe || quests,
+  };
+}
+
+/** 缓入缓出曲线（0..1） @param {number} p */
+function easeInOutQuad(p) {
+  const t = Math.max(0, Math.min(1, p));
+  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+}
 
 /**
  * 测量按钮内容宽度并限制在可用范围内
@@ -82,7 +166,21 @@ function measureButtonWidth(ctx, content, minW, maxW, fontSize = 12) {
  * }} opts
  */
 export function drawShopDrawer(ctx, opts) {
-  const { state, layout, scrollView, pressedId, paint = true, actions, adsAvailable = false } = opts;
+  const {
+    state,
+    layout,
+    scrollView,
+    pressedId,
+    paint = true,
+    actions,
+    adsAvailable = false,
+    shopTab = 'gear',
+    transitionProgress = 1,
+    transitionDir = 1,
+    hasNewBiome = false,
+  } = opts;
+  const activeShopTab = SHOP_TABS.some((t) => t.id === shopTab) ? shopTab : 'gear';
+  const badges = computeShopTabBadges(state, { adsAvailable, hasNewBiome });
   // M3-05：激励视频入口只在广告可用、且奖励今天还有次数时出现
   const adOk = (/** @type {any} */ kind, /** @type {any} */ arg) =>
     adsAvailable && typeof state.canUseAdReward === 'function' && state.canUseAdReward(kind, arg).ok;
@@ -109,12 +207,21 @@ export function drawShopDrawer(ctx, opts) {
   };
   const d = layout.drawerRect;
   const pad = 14;
+  const tabBarRect = {
+    x: d.x + pad,
+    y: d.y + HEADER_H + 4,
+    w: d.w - pad * 2,
+    h: TAB_BAR_H,
+  };
   const viewportRect = {
     x: d.x + pad,
-    y: d.y + HEADER_H + 6,
+    y: tabBarRect.y + tabBarRect.h + 6,
     w: d.w - pad * 2,
-    h: Math.max(40, d.h - HEADER_H - 16),
+    h: Math.max(40, d.y + d.h - (tabBarRect.y + tabBarRect.h + 6) - 10),
   };
+
+  /** @type {Array<{ id: string, rect: { x: number, y: number, w: number, h: number }, visualRect: { x: number, y: number, w: number, h: number }, onClick: () => void }>} */
+  const hitTargets = [];
 
   if (paint) {
     drawStickerRect(ctx, {
@@ -129,22 +236,92 @@ export function drawShopDrawer(ctx, opts) {
       shadowOffset: 3,
     });
 
-    const headCy = d.y + HEADER_H * 0.5 + 2;
-    drawUiIcon(ctx, 'tab_shop', d.x + pad + 10, headCy, 20);
-    ctx.font = font(16, 700);
+    const headCy = d.y + HEADER_H * 0.5 + 1;
+    drawUiIcon(ctx, 'tab_shop', d.x + pad + 10, headCy, 19);
+    ctx.font = font(15.5, 700);
     ctx.fillStyle = THEME.ink;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText('逗猫竿与装扮', d.x + pad + 26, headCy + THEME.textYOffset);
     drawDashedLine(ctx, d.x + pad, d.y + HEADER_H, d.x + d.w - pad, d.y + HEADER_H, THEME.divider, 1.5);
+  }
 
+  // 顶部分区标签栏（钓具 / 海域 / 生态缸 / 装扮 / 委托）+ 红点提示
+  const tabGap = 5;
+  const tabW = (tabBarRect.w - tabGap * (SHOP_TABS.length - 1)) / SHOP_TABS.length;
+  const tabH = 28;
+  const tabY = tabBarRect.y + (tabBarRect.h - tabH) * 0.5;
+  for (let i = 0; i < SHOP_TABS.length; i++) {
+    const tab = SHOP_TABS[i];
+    const tx = tabBarRect.x + i * (tabW + tabGap);
+    const tRect = { x: tx, y: tabY, w: tabW, h: tabH };
+    const isActive = activeShopTab === tab.id;
+    const hitId = `shop:tab:${tab.id}`;
+    if (paint) {
+      const oy = drawStickerRect(ctx, {
+        x: tRect.x,
+        y: tRect.y,
+        w: tRect.w,
+        h: tRect.h,
+        r: 11,
+        fill: isActive
+          ? pressedId === hitId
+            ? THEME.accentOrangePress
+            : THEME.accentOrange
+          : pressedId === hitId
+            ? THEME.cardHighlightBg
+            : THEME.cardBg,
+        stroke: THEME.ink,
+        lineWidth: isActive ? 2 : 1.5,
+        shadowOffset: isActive ? 1.8 : 1,
+        pressed: pressedId === hitId && !isActive,
+      });
+      ctx.font = font(11.5, 700);
+      ctx.fillStyle = isActive ? THEME.btnTextLight : THEME.ink;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tab.label, tRect.x + tRect.w * 0.5, oy + tRect.h * 0.5 + THEME.textYOffset);
+
+      if (badges[tab.id]) {
+        ctx.save();
+        ctx.fillStyle = '#e5534b';
+        ctx.strokeStyle = THEME.paper;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(tRect.x + tRect.w - 4, oy + 4, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    hitTargets.push({
+      id: hitId,
+      rect: expandHitRect(tRect, 36, { x: d.x, y: d.y, w: d.w, h: HEADER_H + TAB_BAR_H + 10 }),
+      visualRect: tRect,
+      onClick: () => actions.onSelectShopTab?.(tab.id),
+    });
+  }
+
+  const eased = easeInOutQuad(transitionProgress);
+  const slideOffsetX = (1 - eased) * 18 * (transitionDir >= 0 ? 1 : -1);
+  if (paint) {
+    drawDashedLine(
+      ctx,
+      d.x + pad,
+      tabBarRect.y + tabBarRect.h + 2,
+      d.x + d.w - pad,
+      tabBarRect.y + tabBarRect.h + 2,
+      THEME.divider,
+      1.2
+    );
     ctx.save();
     roundRectPath(ctx, viewportRect.x - 2, viewportRect.y, viewportRect.w + 4, viewportRect.h, 10);
     ctx.clip();
+    if (eased < 1) {
+      ctx.globalAlpha = 0.25 + 0.75 * eased;
+      ctx.translate(slideOffsetX, 0);
+    }
   }
-
-  /** @type {Array<{ id: string, rect: { x: number, y: number, w: number, h: number }, visualRect: { x: number, y: number, w: number, h: number }, onClick: () => void }>} */
-  const hitTargets = [];
 
   const boxW = viewportRect.w;
   const boxPad = 10;
@@ -174,8 +351,8 @@ export function drawShopDrawer(ctx, opts) {
     y += 26;
   };
 
-  // 1. 天气预告卡
-  {
+  // 1. 天气预告卡（海域分区顶部，方便按天气挑海域）
+  if (activeShopTab === 'biomes') {
     const wInfo = state.getCurrentWeatherInfo();
     ctx.font = font(11, 500);
     const descLines = wrapText(ctx, wInfo.weather.desc, innerW, 2, 11);
@@ -217,11 +394,29 @@ export function drawShopDrawer(ctx, opts) {
     y += boxH + 10;
   }
 
-  // 2. 当前逗猫竿卡
-  {
+  // 2. 当前逗猫竿卡（钓具分区；GEM-17 补齐 Lv.5 招财猫竿条件与自动钓鱼说明）
+  if (activeShopTab === 'gear') {
     const rod = state.getCurrentRod();
     const next = state.getNextRod();
-    const boxH = boxPad * 2 + 22 + 8 + 34;
+    const upgradeStatus =
+      typeof state.getRodUpgradeStatus === 'function'
+        ? state.getRodUpgradeStatus()
+        : {
+            ok: Boolean(next && state.shells >= next.costShells && state.purrCoins >= next.costPurr),
+            reason: !next ? 'max' : 'funds',
+          };
+    const isLv5Owned = rod.level >= AUTO_FISHING.rodLevel;
+    const needTankCap = Boolean(next && next.level === AUTO_FISHING.rodLevel && upgradeStatus.reason === 'aquarium_capacity');
+    const rodNote = isLv5Owned
+      ? `停在钓鱼页 ${AUTO_FISHING.idleSeconds} 秒不操作就会自动钓鱼，鱼会先放进鱼篓`
+      : needTankCap
+        ? `解锁条件：先将生态缸扩至 ${MAX_AQUARIUM_SLOTS} 格（当前 ${state.getAquariumCapacity()} 格）`
+        : next && next.level === AUTO_FISHING.rodLevel
+          ? `满级后停在钓鱼页 ${AUTO_FISHING.idleSeconds} 秒不操作就会自动钓鱼`
+          : '';
+    const noteLines = rodNote ? wrapText(ctx, rodNote, innerW, 2, 11) : [];
+    const noteH = noteLines.length > 0 ? noteLines.length * 14 + 6 : 0;
+    const boxH = boxPad * 2 + 22 + 8 + 34 + noteH;
 
     if (paint && y + boxH >= viewportRect.y && y <= viewportRect.y + viewportRect.h) {
       roundRectPath(ctx, viewportRect.x, y, boxW, boxH, 12);
@@ -249,19 +444,21 @@ export function drawShopDrawer(ctx, opts) {
       w: innerW,
       h: 34,
     };
-    const canUpgrade = Boolean(next && state.shells >= next.costShells && state.purrCoins >= next.costPurr);
+    const canUpgrade = Boolean(next && upgradeStatus.ok);
     /** @type {import('./canvasUtils.js').InlinePart[]} */
     const rodContent = next
-      ? [
-          { type: 'text', text: `升级为「${next.name}」` },
-          { type: 'text', text: `${fmtNum(next.costShells)}` },
-          { type: 'icon', id: 'icon_shell', size: 13 },
-          { type: 'text', text: `+ ${fmtNum(next.costPurr)}` },
-          { type: 'icon', id: 'icon_purr', size: 13 },
-        ]
+      ? needTankCap
+        ? [{ type: 'text', text: `需先将生态缸扩至 ${MAX_AQUARIUM_SLOTS} 格` }]
+        : [
+            { type: 'text', text: `升级为「${next.name}」` },
+            { type: 'text', text: `${fmtNum(next.costShells)}` },
+            { type: 'icon', id: 'icon_shell', size: 13 },
+            { type: 'text', text: `+ ${fmtNum(next.costPurr)}` },
+            { type: 'icon', id: 'icon_purr', size: 13 },
+          ]
       : [
           { type: 'icon', id: 'sparkle', size: 13 },
-          { type: 'text', text: '已升至最高级' },
+          { type: 'text', text: '已升至最高级（招财猫竿）' },
         ];
 
     if (paint && y + boxH >= viewportRect.y && y <= viewportRect.y + viewportRect.h) {
@@ -272,6 +469,15 @@ export function drawShopDrawer(ctx, opts) {
         radius: 10,
         fontSize: 12,
       });
+      if (noteLines.length > 0) {
+        ctx.font = font(11, 500);
+        ctx.fillStyle = needTankCap ? '#b85c2e' : THEME.inkSoft;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        for (let i = 0; i < noteLines.length; i++) {
+          ctx.fillText(noteLines[i], viewportRect.x + boxPad, btnRect.y + btnRect.h + 12 + i * 14 + THEME.textYOffset);
+        }
+      }
     }
     if (canUpgrade) {
       registerButton('shop:upgradeRod', btnRect, actions.onUpgradeRod);
@@ -414,7 +620,8 @@ export function drawShopDrawer(ctx, opts) {
     y += totalBoxH + 10;
   };
 
-  // 3. 童话海域
+  // 3. 童话海域（海域分区）
+  if (activeShopTab === 'biomes') {
   drawSectionTitle('icon_map', '童话海域');
   const discovered = state.getDiscoveredCount();
   drawGroupCard(
@@ -463,7 +670,9 @@ export function drawShopDrawer(ctx, opts) {
     })
   );
 
-  // 4. 鱼饵
+  // 4. 鱼饵（钓具分区）
+  }
+  if (activeShopTab === 'gear') {
   drawSectionTitle('icon_yarn', '鱼饵');
   drawGroupCard(
     BAITS.map((bait) => {
@@ -518,7 +727,9 @@ export function drawShopDrawer(ctx, opts) {
     '消耗型鱼饵在抛竿出手时扣 1 个，用完自动换回普通毛线球。'
   );
 
-  // 5. 生态缸摆件
+  // 5. 生态缸摆件（生态缸分区）
+  }
+  if (activeShopTab === 'aquarium') {
   drawSectionTitle('decor', '生态缸摆件');
   drawGroupCard(
     AQUARIUM_DECORS.map((decor) => {
@@ -557,7 +768,9 @@ export function drawShopDrawer(ctx, opts) {
     })
   );
 
-  // 6. 小猫帽子
+  // 6. 小猫帽子（装扮分区）
+  }
+  if (activeShopTab === 'wardrobe') {
   drawSectionTitle('hat', '小猫帽子');
   drawGroupCard(
     KITTY_HATS.map((hat) => {
@@ -650,7 +863,9 @@ export function drawShopDrawer(ctx, opts) {
     })
   );
 
-  // 9. 生态缸扩容
+  // 9. 生态缸扩容 & 收藏陈列柜（生态缸分区）
+  }
+  if (activeShopTab === 'aquarium') {
   drawSectionTitle('tab_aquarium', '生态缸扩容');
   const nextCapacity =
     typeof state.getNextCapacityUpgrade === 'function' ? state.getNextCapacityUpgrade() : null;
@@ -678,6 +893,38 @@ export function drawShopDrawer(ctx, opts) {
               onClick: () => actions.onUpgradeAquarium?.(),
             }
           : { id: 'shop:upgradeCapacity', content: '已满级', disabled: true },
+      ],
+    },
+  ]);
+
+  // 9b. 收藏陈列柜（生态缸分区）
+  const showcaseSlots = Number(state.showcaseSlots) || 0;
+  const showcaseCount = Array.isArray(state.showcase) ? state.showcase.length : 0;
+  const nextShowcaseCost =
+    typeof state.getNextShowcaseSlotCost === 'function' ? state.getNextShowcaseSlotCost() : null;
+  drawSectionTitle('sparkle', '收藏陈列柜');
+  drawGroupCard([
+    {
+      title: showcaseSlots > 0 ? `陈列柜 ${showcaseCount}/${showcaseSlots} 格` : '尚未扩建陈列柜',
+      desc:
+        nextShowcaseCost !== null
+          ? '只收巨型或金色个体，按一半产出计入且不占生态缸位置'
+          : '收藏陈列柜已扩建至满格，珍藏满满当当',
+      highlight: nextShowcaseCost === null && showcaseSlots > 0,
+      buttons: [
+        nextShowcaseCost !== null
+          ? {
+              id: 'shop:buyShowcaseSlot',
+              content: [
+                { type: 'text', text: `扩建 ${fmtNum(nextShowcaseCost)}` },
+                { type: 'icon', id: 'icon_purr', size: 12 },
+              ],
+              variant: 'green',
+              disabled: state.purrCoins < nextShowcaseCost,
+              minW: 84,
+              onClick: () => actions.onBuyShowcaseSlot?.(),
+            }
+          : { id: 'shop:buyShowcaseSlot', content: '已满格', disabled: true },
       ],
     },
   ]);
@@ -729,7 +976,9 @@ export function drawShopDrawer(ctx, opts) {
     })
   );
 
-  // 11. 每日 / 每周喵星委托（M3-04：委托从委托池抽取，每周委托周一刷新）
+  // 11. 每日 / 每周喵星委托（委托分区；M3-04：委托从委托池抽取，每周委托周一刷新）
+  }
+  if (activeShopTab === 'quests') {
   /** @param {import('../core/quests.js').Quest} q @param {boolean} [daily] */
   const questRow = (q, daily = false) => {
     const done = q.progress >= q.target;
@@ -769,6 +1018,7 @@ export function drawShopDrawer(ctx, opts) {
     drawSectionTitle('quest', '每周喵星委托（周一刷新）');
     drawGroupCard(weekly.map((q) => questRow(q, false)));
   }
+  }
 
   const totalContentH = Math.max(0, y - startY);
   scrollView.setMetrics(viewportRect.h, totalContentH);
@@ -778,5 +1028,5 @@ export function drawShopDrawer(ctx, opts) {
     scrollView.drawScrollbar(ctx, { x: d.x, y: viewportRect.y, w: d.w, h: viewportRect.h });
   }
 
-  return { drawerRect: d, viewportRect, hitTargets };
+  return { drawerRect: d, viewportRect, tabBarRect, hitTargets, badges, shopTab: activeShopTab };
 }

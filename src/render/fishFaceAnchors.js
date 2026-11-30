@@ -25,20 +25,20 @@ export const DEFAULT_FISH_FACE_ANCHOR = {
 /** @type {Record<string, FishFaceAnchor>} */
 export const FISH_FACE_ANCHORS = {
   orange_goldfish: {
-    mouth: { x: 0.83, y: 0.46 },
+    mouth: { x: 0.838, y: 0.456 },
     eyes: [
-      { x: 0.73, y: 0.42, r: 0.024 },
-      { x: 0.86, y: 0.41, r: 0.02 },
+      { x: 0.748, y: 0.422, r: 0.022 },
+      { x: 0.87, y: 0.405, r: 0.02 },
     ],
-    cheek: { x: 0.72, y: 0.48 },
+    cheek: { x: 0.748, y: 0.468 },
   },
   tuxedo_clown: {
-    mouth: { x: 0.9, y: 0.48 },
+    mouth: { x: 0.896, y: 0.504 },
     eyes: [
-      { x: 0.82, y: 0.43, r: 0.028 },
-      { x: 0.93, y: 0.42, r: 0.022 },
+      { x: 0.818, y: 0.464, r: 0.032 },
+      { x: 0.914, y: 0.448, r: 0.024 },
     ],
-    cheek: { x: 0.8, y: 0.5 },
+    cheek: { x: 0.8, y: 0.52 },
   },
   tabby_carp: {
     mouth: { x: 0.91, y: 0.51 },
@@ -57,9 +57,12 @@ export const FISH_FACE_ANCHORS = {
     cheek: { x: 0.82, y: 0.48 },
   },
   sphynx_puffer: {
-    mouth: { x: 0.89, y: 0.43 },
-    eyes: [{ x: 0.77, y: 0.36, r: 0.034 }],
-    cheek: { x: 0.76, y: 0.44 },
+    mouth: { x: 0.865, y: 0.424 },
+    eyes: [
+      { x: 0.758, y: 0.354, r: 0.044 },
+      { x: 0.846, y: 0.332, r: 0.024 },
+    ],
+    cheek: { x: 0.728, y: 0.418 },
   },
   siamese_eel: {
     mouth: { x: 0.875, y: 0.54 },
@@ -78,12 +81,12 @@ export const FISH_FACE_ANCHORS = {
     cheek: { x: 0.525, y: 0.31 },
   },
   blackcat_lantern: {
-    mouth: { x: 0.81, y: 0.5 },
+    mouth: { x: 0.764, y: 0.506 },
     eyes: [
-      { x: 0.69, y: 0.45, r: 0.034 },
-      { x: 0.82, y: 0.44, r: 0.026 },
+      { x: 0.672, y: 0.466, r: 0.042 },
+      { x: 0.794, y: 0.448, r: 0.032 },
     ],
-    cheek: { x: 0.68, y: 0.52 },
+    cheek: { x: 0.656, y: 0.524 },
   },
   bluecat_trout: {
     mouth: { x: 0.865, y: 0.535 },
@@ -94,9 +97,12 @@ export const FISH_FACE_ANCHORS = {
     cheek: { x: 0.76, y: 0.55 },
   },
   mainecoon_catfish: {
-    mouth: { x: 0.93, y: 0.48 },
-    eyes: [{ x: 0.86, y: 0.42, r: 0.026 }],
-    cheek: { x: 0.83, y: 0.49 },
+    mouth: { x: 0.9, y: 0.53 },
+    eyes: [
+      { x: 0.836, y: 0.482, r: 0.026 },
+      { x: 0.908, y: 0.474, r: 0.018 },
+    ],
+    cheek: { x: 0.816, y: 0.52 },
   },
   persian_angelfish: {
     mouth: { x: 0.91, y: 0.42 },
@@ -132,14 +138,20 @@ export const FISH_FACE_ANCHORS = {
     cheek: { x: 0.85, y: 0.48 },
   },
   milktea_sunset_carp: {
-    mouth: { x: 0.95, y: 0.48 },
-    eyes: [{ x: 0.89, y: 0.42, r: 0.028 }],
-    cheek: { x: 0.86, y: 0.49 },
+    mouth: { x: 0.942, y: 0.474 },
+    eyes: [
+      { x: 0.878, y: 0.432, r: 0.03 },
+      { x: 0.938, y: 0.418, r: 0.018 },
+    ],
+    cheek: { x: 0.878, y: 0.476 },
   },
   nebula_bombay: {
-    mouth: { x: 0.94, y: 0.48 },
-    eyes: [{ x: 0.89, y: 0.42, r: 0.026 }],
-    cheek: { x: 0.85, y: 0.49 },
+    mouth: { x: 0.942, y: 0.494 },
+    eyes: [
+      { x: 0.888, y: 0.44, r: 0.028 },
+      { x: 0.945, y: 0.432, r: 0.016 },
+    ],
+    cheek: { x: 0.865, y: 0.484 },
   },
   tabby_loach: {
     mouth: { x: 0.9, y: 0.52 },

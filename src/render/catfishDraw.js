@@ -7,7 +7,7 @@ import {
   getMiscImage,
 } from './assetLoader.js';
 import {
-  drawKittyLayer, kittyAccessoryRect, kittyRigImages, kittySkinRig, placeKittyRig,
+  drawKittyLayer, kittyAccessoryRect, kittyRigImages, kittySkinRig, placeKittyRig, setKittyInteractionFrame,
 } from './kittyRig.js';
 import { drawKittyFace } from './kittyFace.js';
 
@@ -696,29 +696,44 @@ export function drawFishingKitty(ctx, x, y, time, phase, hatId, look = {}) {
 }
 
 /** 岸边小猫和竿共用近侧前爪变换，竿绘制后再让这只爪盖住握把。 */
-export function drawRiggedKitty(ctx, x, y, pose, rig, skinId, hatId, scarfId) {
+export function drawRiggedKitty(ctx, x, y, pose, rig, skinId, hatId, scarfId, accessories = {}) {
   const skin = kittySkinRig(rig, skinId);
   if (skin?.partsAvailable) {
-    const images = kittyRigImages(skinId, hatId, scarfId);
+    const images = kittyRigImages(skinId, hatId, scarfId, undefined, accessories);
     if (images.body && images.head && images.tail && images.arm_front) {
       const frame = placeKittyRig(skin, pose, x, y + KITTY_SEAT_Y);
+      setKittyInteractionFrame(pose, frame.layers);
       const draw = (id) => drawKittyLayer(ctx, frame.layers[id], () => {
         if (id === 'face') {
           if (skin.faceEnabled) drawKittyFace(ctx, pose, skin.anchors, skinId, skin.faceColors);
         } else if (id === 'hat' || id === 'scarf') {
           drawRigAccessory(ctx, skin, id, id === 'hat' ? hatId : scarfId, images[id]);
-        } else {
-          ctx.drawImage(images[id], 0, 0, skin.canvasSize, skin.canvasSize);
+        } else if (images[id]) {
+          if (id === 'neck' || id === 'back' || id === 'face_accessory') {
+            const slot = id === 'face_accessory' ? 'face' : id;
+            const { x, y, size } = kittyAccessoryRect(skin, id, accessories[slot].equipped);
+            ctx.drawImage(images[id], x, y, size, size);
+          } else {
+            ctx.drawImage(images[id], 0, 0, skin.canvasSize, skin.canvasSize);
+          }
         }
       });
-      for (const id of skin.layers) if (id !== 'arm_front') draw(id);
-      return { grip: frame.grip, drawGrip: () => draw('arm_front') };
+      const gripLayer = skin.layers.indexOf('arm_front');
+      for (const id of skin.layers.slice(0, gripLayer)) draw(id);
+      return { grip: frame.grip, drawGrip: () => {
+        for (const id of skin.layers.slice(gripLayer)) draw(id);
+      } };
     }
   }
 
   const look = { skinId, scarfId, lean: pose.body, bounce: pose.lift,
     shake: pose.shift, squash: pose.squash };
   const base = drawFishingKitty(ctx, x, y, pose.time, pose.phase, hatId, look);
+  const { rect, transform } = base;
+  const origin = kittyLocalToScreen(transform, rect.left, rect.top);
+  const fallback = { ...origin, angle: transform.rotation, sx: rect.w * transform.scaleX / 512,
+    sy: rect.h * transform.scaleY / 512 };
+  setKittyInteractionFrame(pose, { head: fallback, body: fallback, tail: fallback });
   return { grip: base.grip, drawGrip: (angle) => drawKittyGripPaws(ctx, base, angle) };
 }
 

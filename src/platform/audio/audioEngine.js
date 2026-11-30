@@ -33,6 +33,7 @@ export const SFX_THROTTLE_MS = Object.freeze({
   kitty_yawn: 400,
   kitty_cheer: 260,
   kitty_sad: 260,
+  kitty_annoyed: 240,
   meow: 220,
   struggle_warn: 300,
   golden_shimmer: 200,

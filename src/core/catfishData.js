@@ -746,6 +746,8 @@ export function getSpeciesForBiome(biomeId) {
   return CATFISH_SPECIES.filter((sp) => !Array.isArray(sp.biomes) || sp.biomes.includes(biomeId));
 }
 
+export const AUTO_FISHING = { rodLevel: 5, idleSeconds: 20, catchSeconds: 40, basketCapacity: 20 };
+
 /**
  * 逗猫竿。M3-02 起主要靠 control（操控）降低遛鱼难度：
  * - control：难度减免 0~1。有效难度 = 鱼种 difficulty × (1 - control)，同时按比例削弱挣扎强度、放慢掉进度。
@@ -759,7 +761,13 @@ export const ROD_UPGRADES = [
   { level: 2, name: '铃铛枫木竿', costShells: 300, costPurr: 5000, control: 0.08, zoneBonus: 0.01, reelSpeed: 1.06, rareBonus: 0.06 },
   { level: 3, name: '樱花羽毛竿', costShells: 1500, costPurr: 500000, control: 0.16, zoneBonus: 0.02, reelSpeed: 1.12, rareBonus: 0.14 },
   { level: 4, name: '星光逗猫竿', costShells: 5000, costPurr: 2200000, control: 0.24, zoneBonus: 0.03, reelSpeed: 1.2, rareBonus: 0.25 },
+  { level: AUTO_FISHING.rodLevel, name: '招财猫竿', costShells: 30000, costPurr: 3000000, control: 0.24, zoneBonus: 0.03, reelSpeed: 1.2, rareBonus: 0.25 },
 ];
+
+/** @param {CatfishSpecies} species */
+export function isAutoFishingSpecies(species) {
+  return species.rarity === 'common' || species.rarity === 'rare';
+}
 
 /**
  * 各稀有度的遛鱼手感档案（M3-02）。数值含义见 src/core/reelDifficulty.js。
@@ -803,11 +811,10 @@ export const RARITY_REEL_PROFILES = {
 };
 
 
-export const KITTY_HATS = [
+const HEAD_ACCESSORIES = [
   { id: 'straw', name: '田园小草帽', costPurr: 0, desc: '晒太阳刚刚好' },
   { id: 'sailor', name: '蔚蓝水手帽', costPurr: 8000, desc: '向着喵呜海域出发！' },
   { id: 'frog', name: '青蛙小雨帽', costPurr: 30000, desc: '毛毛雨天也超开心' },
-  // M3-01 新增；渲染层还没有这两顶帽子的画法，佩戴后暂时不显示
   { id: 'beret', name: '画家贝雷帽', costPurr: 20000, desc: '歪一点戴，灵感就来了' },
   { id: 'star_nightcap', name: '星星睡帽', costPurr: 0, desc: '钓到半夜也不困', premium: { ads: 6, productId: 'hat_star_nightcap' } },
 ];
@@ -827,17 +834,54 @@ export const KITTY_SKINS = [
 export const DEFAULT_SKIN_ID = 'orange_tabby';
 
 /**
- * 小猫配饰（围巾槽，M3-01）。`none` 表示不戴，免费。渲染层目前还没有画配饰。
- * @typedef {{ id: string, name: string, costPurr: number, desc: string, premium?: { ads: number, productId: string } }} KittyScarf
- * @type {KittyScarf[]}
+ * 旧围巾的 id、价格和广告商品保留，和新项圈共用颈部槽。
  */
-export const KITTY_SCARVES = [
-  { id: 'none', name: '不戴', costPurr: 0, desc: '清清爽爽' },
+const LEGACY_SCARVES = [
   { id: 'red_plaid', name: '红格围巾', costPurr: 15000, desc: '冬天钓鱼也暖和' },
   { id: 'bell_ribbon', name: '铃铛领结', costPurr: 40000, desc: '一动就叮铃铃' },
   { id: 'fish_pendant', name: '小鱼挂坠', costPurr: 0, desc: '喵鱼们看了会好奇地游过来', premium: { ads: 4, productId: 'scarf_fish_pendant' } },
 ];
 export const DEFAULT_SCARF_ID = 'none';
+export const DEFAULT_HAT_ID = 'straw';
+
+/** @typedef {'head' | 'neck' | 'face' | 'back' | 'rod_charm'} AccessorySlot */
+/** @typedef {{ id: string, slot: AccessorySlot, name: string, costPurr: number, costShells: number, desc: string, premium?: { ads: number, productId: string } }} KittyAccessory */
+
+/** @type {Record<AccessorySlot, KittyAccessory[]>} */
+export const KITTY_ACCESSORIES = {
+  head: HEAD_ACCESSORIES.map((item) => ({ ...item, slot: 'head', costShells: 0 })),
+  neck: [
+    ...LEGACY_SCARVES.map((item) => ({ ...item, slot: /** @type {const} */ ('neck'), costShells: 0 })),
+    // CLAUDE-04 定价：新饰品是主线买满之后的咕噜币花处，做工越复杂越贵；带贝壳币价格的那件也给后期贝壳币一个花处。
+    { id: 'brass_bell_collar', slot: 'neck', name: '黄铜铃铛项圈', costPurr: 300000, costShells: 0, desc: '暖红细项圈配一只大铃铛' },
+    { id: 'blue_fish_collar', slot: 'neck', name: '蓝瓷小鱼项圈', costPurr: 600000, costShells: 3000, desc: '深蓝细项圈配蓝白瓷鱼' },
+  ],
+  face: [
+    { id: 'round_glasses', slot: 'face', name: '圆框眼镜', costPurr: 250000, costShells: 0, desc: '细铜框托着透明镜片' },
+    { id: 'amber_sunglasses', slot: 'face', name: '琥珀墨镜', costPurr: 500000, costShells: 2000, desc: '茶色镜片在阳光下透着暖光' },
+  ],
+  back: [
+    { id: 'sakura_cape', slot: 'back', name: '樱瓣小披风', costPurr: 800000, costShells: 0, desc: '粉色披风从肩背露出花瓣边' },
+    { id: 'canvas_backpack', slot: 'back', name: '帆布小背包', costPurr: 1200000, costShells: 5000, desc: '苔绿色背包带一片小叶徽章' },
+  ],
+  rod_charm: [
+    { id: 'paper_star', slot: 'rod_charm', name: '纸星挂件', costPurr: 200000, costShells: 0, desc: '细绳吊着一颗折纸星星' },
+    { id: 'seashell', slot: 'rod_charm', name: '贝壳挂件', costPurr: 450000, costShells: 2000, desc: '短绳吊着一枚淡紫扇贝壳' },
+  ],
+};
+
+export const KITTY_HATS = KITTY_ACCESSORIES.head;
+/** 旧工坊入口只列围巾，新的颈部槽由 KITTY_ACCESSORIES.neck 提供。 @type {KittyAccessory[]} */
+export const KITTY_SCARVES = [
+  { id: DEFAULT_SCARF_ID, slot: 'neck', name: '不戴', costPurr: 0, costShells: 0, desc: '清清爽爽' },
+  ...KITTY_ACCESSORIES.neck.slice(0, LEGACY_SCARVES.length),
+];
+
+/** @param {string} slot @param {string | null | undefined} id */
+export function getKittyAccessory(slot, id) {
+  return Object.prototype.hasOwnProperty.call(KITTY_ACCESSORIES, slot)
+    ? KITTY_ACCESSORIES[/** @type {AccessorySlot} */ (slot)].find((item) => item.id === id) : undefined;
+}
 
 /**
  * 生态缸容量（M3-01）。新玩家 4 格，逐级扩到 8 格。
@@ -1105,7 +1149,7 @@ export const COLLECTION_MILESTONES = [
  * 按 purrShare 比例计入生态缸产出（再吃同一套加成）。格子用咕噜币逐个扩建，价格按 costGrowth 指数上涨，
  * 是后期咕噜币的长期花处。
  */
-export const SHOWCASE = { maxSlots: 10, firstCostPurr: 200000, costGrowth: 1.65, purrShare: 0.5 };
+export const SHOWCASE = { maxSlots: 10, firstCostPurr: 200000, costGrowth: 1.6, purrShare: 0.5 };
 
 /**
  * 扩建第 n 格（从 1 开始）要花的咕噜币；超过上限返回 null。

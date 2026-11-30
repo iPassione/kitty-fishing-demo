@@ -81,38 +81,53 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 
 ## 管线自动清单（tools/asset_pipeline）
 
-> 共 49 个文件 / 2.32 MB ｜ 生成时间 2026-11-30 09:35 ｜ 手改会被下次运行覆盖
+> 共 64 个文件 / 2.48 MB ｜ 生成时间 2026-11-30 14:38 ｜ 手改会被下次运行覆盖
 
 | 文件 | 组 | 尺寸 | 体积 | 来源 |
 | --- | --- | --- | --- | --- |
-| `assets/catfish/aurora_leopard_ray.png` | catfish | 448×448 | 174.1 KB | IMG-03 |
-| `assets/catfish/bengal_catfish.png` | catfish | 320×320 | 81.5 KB | IMG-03 |
-| `assets/catfish/bluecat_trout.png` | catfish | 320×320 | 84.7 KB | IMG-07 |
-| `assets/catfish/british_pomfret.png` | catfish | 320×320 | 93.7 KB | IMG-03 |
-| `assets/catfish/chinchilla_butterfly.png` | catfish | 320×320 | 125.0 KB | IMG-03 |
-| `assets/catfish/chinchilla_sturgeon.png` | catfish | 384×384 | 98.2 KB | IMG-03 |
-| `assets/catfish/devon_seahorse.png` | catfish | 320×320 | 101.6 KB | IMG-03 |
-| `assets/catfish/forest_pike.png` | catfish | 320×320 | 103.1 KB | IMG-03 |
-| `assets/catfish/mandarin_tabby.png` | catfish | 320×320 | 103.7 KB | IMG-03 |
-| `assets/catfish/ninelives_dragon.png` | catfish | 448×448 | 171.5 KB | IMG-03 |
-| `assets/catfish/ragdoll_jelly.png` | catfish | 320×320 | 117.9 KB | IMG-07 |
-| `assets/catfish/siamese_eel.png` | catfish | 320×320 | 52.6 KB | IMG-07 |
-| `assets/catfish/silver_minnow.png` | catfish | 320×320 | 57.1 KB | IMG-03 |
-| `assets/catfish/tabby_loach.png` | catfish | 320×320 | 53.8 KB | IMG-03 |
-| `assets/catfish/van_arowana.png` | catfish | 384×384 | 114.2 KB | IMG-03 |
+| `assets/catfish/aurora_leopard_ray.png` | catfish | 358×358 | 121.1 KB | DS-09 |
+| `assets/catfish/bengal_catfish.png` | catfish | 256×256 | 56.4 KB | DS-09 |
+| `assets/catfish/blackcat_lantern.png` | catfish | 307×307 | 97.7 KB | IMG-08 |
+| `assets/catfish/bluecat_trout.png` | catfish | 256×256 | 57.7 KB | DS-09 |
+| `assets/catfish/british_pomfret.png` | catfish | 256×256 | 64.6 KB | DS-09 |
+| `assets/catfish/chinchilla_butterfly.png` | catfish | 256×256 | 86.4 KB | DS-09 |
+| `assets/catfish/chinchilla_sturgeon.png` | catfish | 307×307 | 67.2 KB | DS-09 |
+| `assets/catfish/devon_seahorse.png` | catfish | 256×256 | 69.5 KB | DS-09 |
+| `assets/catfish/forest_pike.png` | catfish | 256×256 | 71.0 KB | DS-09 |
+| `assets/catfish/mainecoon_catfish.png` | catfish | 256×256 | 50.5 KB | IMG-08 |
+| `assets/catfish/mandarin_tabby.png` | catfish | 256×256 | 71.1 KB | DS-09 |
+| `assets/catfish/milktea_sunset_carp.png` | catfish | 256×256 | 68.7 KB | IMG-08 |
+| `assets/catfish/nebula_bombay.png` | catfish | 256×256 | 66.5 KB | IMG-08 |
+| `assets/catfish/ninelives_dragon.png` | catfish | 358×358 | 118.5 KB | DS-09 |
+| `assets/catfish/orange_goldfish.png` | catfish | 256×256 | 77.0 KB | IMG-08 |
+| `assets/catfish/ragdoll_jelly.png` | catfish | 256×256 | 81.0 KB | DS-09 |
+| `assets/catfish/siamese_eel.png` | catfish | 256×256 | 36.5 KB | DS-09 |
+| `assets/catfish/silver_minnow.png` | catfish | 256×256 | 40.3 KB | DS-09 |
+| `assets/catfish/sphynx_puffer.png` | catfish | 256×256 | 95.6 KB | IMG-08 |
+| `assets/catfish/tabby_loach.png` | catfish | 256×256 | 38.0 KB | DS-09 |
+| `assets/catfish/tuxedo_clown.png` | catfish | 256×256 | 83.1 KB | IMG-08 |
+| `assets/catfish/van_arowana.png` | catfish | 307×307 | 78.2 KB | DS-09 |
 | `assets/gear/bobber_golden_lure.png` | gear | 96×96 | 11.5 KB | DS-04 |
+| `assets/gear/rod_charm_paper_star.png` | gear | 128×128 | 13.0 KB | IMG-10 |
+| `assets/gear/rod_charm_seashell.png` | gear | 128×128 | 17.1 KB | IMG-10 |
+| `assets/kitty/rig/accessories/back_canvas_backpack.png` | kitty | 256×256 | 18.2 KB | IMG-10 |
+| `assets/kitty/rig/accessories/back_sakura_cape.png` | kitty | 256×256 | 18.8 KB | IMG-10 |
+| `assets/kitty/rig/accessories/face_amber_sunglasses.png` | kitty | 256×256 | 5.4 KB | IMG-10 |
+| `assets/kitty/rig/accessories/face_round_glasses.png` | kitty | 256×256 | 4.4 KB | IMG-10 |
 | `assets/kitty/rig/accessories/hat_beret.png` | kitty | 256×256 | 11.8 KB | DS-05 |
 | `assets/kitty/rig/accessories/hat_frog.png` | kitty | 256×256 | 28.3 KB | DS-05 |
 | `assets/kitty/rig/accessories/hat_sailor.png` | kitty | 256×256 | 19.1 KB | DS-05 |
-| `assets/kitty/rig/accessories/hat_star_nightcap.png` | kitty | 256×256 | 18.2 KB | DS-05 |
+| `assets/kitty/rig/accessories/hat_star_nightcap.png` | kitty | 256×256 | 37.4 KB | IMG-10 |
 | `assets/kitty/rig/accessories/hat_straw.png` | kitty | 256×256 | 20.3 KB | DS-05 |
+| `assets/kitty/rig/accessories/neck_blue_fish_collar.png` | kitty | 256×256 | 10.6 KB | IMG-10 |
+| `assets/kitty/rig/accessories/neck_brass_bell_collar.png` | kitty | 256×256 | 6.7 KB | IMG-10 |
 | `assets/kitty/rig/accessories/scarf_bell_ribbon.png` | kitty | 256×256 | 13.6 KB | DS-05 |
 | `assets/kitty/rig/accessories/scarf_fish_pendant.png` | kitty | 256×256 | 15.0 KB | DS-05 |
 | `assets/kitty/rig/accessories/scarf_red_plaid.png` | kitty | 256×256 | 9.5 KB | DS-05 |
-| `assets/kitty/rig/black_cat/arm_front.png` | kitty | 256×256 | 7.5 KB | DS-07 |
-| `assets/kitty/rig/black_cat/body.png` | kitty | 256×256 | 31.2 KB | DS-07 |
-| `assets/kitty/rig/black_cat/head.png` | kitty | 256×256 | 29.2 KB | DS-07 |
-| `assets/kitty/rig/black_cat/tail.png` | kitty | 256×256 | 10.0 KB | DS-07 |
+| `assets/kitty/rig/black_cat/arm_front.png` | kitty | 256×256 | 6.4 KB | DS-10 |
+| `assets/kitty/rig/black_cat/body.png` | kitty | 256×256 | 27.3 KB | DS-10 |
+| `assets/kitty/rig/black_cat/head.png` | kitty | 256×256 | 24.5 KB | DS-10 |
+| `assets/kitty/rig/black_cat/tail.png` | kitty | 256×256 | 8.5 KB | DS-10 |
 | `assets/kitty/rig/calico/arm_front.png` | kitty | 256×256 | 7.5 KB | DS-05 |
 | `assets/kitty/rig/calico/body.png` | kitty | 256×256 | 33.1 KB | DS-05 |
 | `assets/kitty/rig/calico/head.png` | kitty | 256×256 | 29.1 KB | DS-05 |

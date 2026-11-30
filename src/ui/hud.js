@@ -4,6 +4,7 @@
  * 严格遵循 docs/UI_SPEC.md 第 4.2 & 5 节的胶囊避让与零 Emoji 约束。
  */
 import { THEME, font } from './theme.js';
+import { AUTO_FISHING } from '../core/catfishData.js';
 import { computeTopBannerLayout } from './layout.js';
 import {
   drawStickerRect,
@@ -384,6 +385,95 @@ export function drawHudAndBars(ctx, opts) {
       onClick: () => actions.onTapWeather?.(wInfo),
     });
 
+    // GEM-17：招财猫竿挂机标签 + 钓鱼页鱼篓按钮（有鱼时带数字角标，刚自动钓起时冒 "+1"）
+    const basketCount = Array.isArray(state.fishBasket) ? state.fishBasket.length : 0;
+    const showBasketBtn = (state.rodLevel || 1) >= AUTO_FISHING.rodLevel || basketCount > 0;
+    if (showBasketBtn) {
+      const bW = 68;
+      const bH = 30;
+      const bX = layout.innerX + layout.innerW - bW;
+      const bY = subY + subH + 8;
+      const bRect = { x: bX, y: bY, w: bW, h: bH };
+      if (paint) {
+        const oy = drawStickerRect(ctx, {
+          x: bRect.x,
+          y: bRect.y,
+          w: bRect.w,
+          h: bRect.h,
+          r: 15,
+          fill: pressedId === 'hud:basket' ? THEME.accentGoldPress || THEME.accentOrange : THEME.accentGold,
+          stroke: THEME.ink,
+          lineWidth: 2,
+          shadowOffset: 1.8,
+          pressed: pressedId === 'hud:basket',
+        });
+        ctx.font = font(11.5, 700);
+        ctx.fillStyle = THEME.ink;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('鱼篓', bRect.x + bRect.w * 0.5, oy + bRect.h * 0.5 + THEME.textYOffset);
+
+        if (basketCount > 0) {
+          const badgeR = 9;
+          const bx = bRect.x + bRect.w - 3;
+          const by = oy + 3;
+          ctx.save();
+          ctx.fillStyle = '#e5534b';
+          ctx.strokeStyle = THEME.paper;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(bx, by, badgeR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.font = font(9.5, 700);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(String(basketCount), bx, by + 0.5);
+          ctx.restore();
+        }
+        if ((opts.autoCatchPopupTimer || 0) > 0) {
+          const popP = Math.max(0, Math.min(1, 1 - (opts.autoCatchPopupTimer || 0) / 1.4));
+          ctx.save();
+          ctx.globalAlpha = Math.sin(Math.PI * Math.min(1, popP));
+          ctx.font = font(13, 700);
+          ctx.fillStyle = '#d96b27';
+          ctx.textAlign = 'center';
+          ctx.fillText('+1', bRect.x + bRect.w * 0.5, bRect.y - 6 - popP * 16);
+          ctx.restore();
+        }
+      }
+      hitTargets.push({
+        id: 'hud:basket',
+        rect: expandHitRect(bRect, 40, subClamp),
+        visualRect: bRect,
+        onClick: () => actions.onOpenBasket?.(),
+      });
+    }
+
+    if (engine.autoFishingActive && paint) {
+      const autoLabel = `招财猫竿 · 挂机中 · 鱼篓 ${basketCount}/${AUTO_FISHING.basketCapacity}`;
+      const aH = 26;
+      const aY = subY + subH + (hasOfflineReturnBonus ? 38 : 8);
+      const maxAW = showBasketBtn ? Math.max(120, layout.innerW - 76) : layout.innerW;
+      ctx.font = font(11, 700);
+      const aW = Math.min(maxAW, Math.ceil(measureTextWidth(ctx, autoLabel, 11) + 22));
+      const oy = drawStickerRect(ctx, {
+        x: layout.innerX,
+        y: aY,
+        w: aW,
+        h: aH,
+        r: 13,
+        fill: THEME.paperAlpha,
+        stroke: THEME.ink,
+        lineWidth: 1.8,
+        shadowOffset: 1.5,
+      });
+      ctx.font = font(11, 700);
+      ctx.fillStyle = THEME.ink;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(fitText(ctx, autoLabel, aW - 18, 11), layout.innerX + 10, oy + aH * 0.5 + THEME.textYOffset);
+    }
+
     // 底部垂钓提示条
     const hintText = PHASE_HINTS[engine.phase] || '';
     if (hintText && paint) {
@@ -550,7 +640,7 @@ export function drawHudAndBars(ctx, opts) {
       const iconCy = oy + 19;
       drawUiIcon(ctx, tab.icon, centerX, iconCy, 22, { active: isActive });
 
-      // 生态缸有待领咕噜币时在图标右上角显示金色提示圆点（UI_SPEC 4.2）
+      // 生态缸有待领咕噜币时显示金色圆点；工坊有可领取委托时显示红色圆点
       if (tab.id === 'aquarium' && pending > 0) {
         ctx.save();
         ctx.fillStyle = THEME.accentGold;
@@ -561,6 +651,21 @@ export function drawHudAndBars(ctx, opts) {
         ctx.fill();
         ctx.stroke();
         ctx.restore();
+      } else if (tab.id === 'shop') {
+        const daily = Array.isArray(state.dailyQuests) ? state.dailyQuests : [];
+        const weekly = Array.isArray(state.weeklyQuests) ? state.weeklyQuests : [];
+        const hasClaimableQuest = [...daily, ...weekly].some((q) => !q.claimed && q.progress >= q.target);
+        if (hasClaimableQuest) {
+          ctx.save();
+          ctx.fillStyle = '#e5534b';
+          ctx.strokeStyle = THEME.paper;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(centerX + 12, iconCy - 9, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
       ctx.font = font(11, 700);

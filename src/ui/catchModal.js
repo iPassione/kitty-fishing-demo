@@ -144,6 +144,7 @@ export function catchStatsText(res, sp) {
  *   paint?: boolean,
  *   actions: {
  *     onKeepTank: () => void,
+ *     onStartReplaceTank?: () => void,
  *     onReleaseShells: () => void,
  *   }
  * }} opts
@@ -351,11 +352,11 @@ export function drawCatchModal(ctx, opts) {
   const keepRect = { x: cardX + pad, y: btnY, w: btnW, h: 42 };
   const releaseRect = { x: cardX + pad + btnW + btnGap, y: btnY, w: btnW, h: 42 };
 
-  // M3-01：容量按存档动态变化（新玩家 4 格，可扩到 8 格；老存档保留 6 格）
+  // M3-01 / GEM-19：缸未满时放进生态缸；缸满时按钮变为“替换”
   const capacity = Math.max(1, Math.floor(Number(state.getAquariumCapacity?.()) || 6));
   const tankFull = state.aquarium.length >= capacity;
   const keepLabel = tankFull
-    ? `生态缸已满 (${capacity}/${capacity})`
+    ? `替换 (${state.aquarium.length}/${capacity})`
     : `放进生态缸 (${state.aquarium.length}/${capacity})`;
   const foodValue = Math.max(0, Math.floor(Number(res.foodValue) || 0));
 
@@ -370,11 +371,12 @@ export function drawCatchModal(ctx, opts) {
     releaseContent.push({ type: 'text', text: ` +${foodValue}` }, { type: 'icon', id: 'icon_fish_food', size: 12 });
   }
 
+  const keepHitId = tankFull ? 'modal:replace' : 'modal:keep';
   if (paint) {
     drawButton(ctx, keepRect, keepLabel, {
       variant: 'green',
-      pressed: pressedId === 'modal:keep',
-      disabled: tankFull,
+      pressed: pressedId === keepHitId,
+      disabled: false,
       radius: 12,
       fontSize: 11,
     });
@@ -388,7 +390,14 @@ export function drawCatchModal(ctx, opts) {
 
   /** @type {Array<{ id: string, rect: { x: number, y: number, w: number, h: number }, visualRect: { x: number, y: number, w: number, h: number }, onClick: () => void }>} */
   const hitTargets = [];
-  if (!tankFull) {
+  if (tankFull) {
+    hitTargets.push({
+      id: 'modal:replace',
+      rect: keepRect,
+      visualRect: keepRect,
+      onClick: () => (actions.onStartReplaceTank ? actions.onStartReplaceTank() : actions.onKeepTank()),
+    });
+  } else {
     hitTargets.push({
       id: 'modal:keep',
       rect: keepRect,

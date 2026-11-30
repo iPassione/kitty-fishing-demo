@@ -14,6 +14,7 @@ import {
   drawStickerRect,
   expandHitRect,
   fitText,
+  intersectRect,
   measureTextWidth,
   roundRectPath,
   wrapText,
@@ -93,6 +94,31 @@ export function drawBookDrawer(ctx, opts) {
     },
   ];
 
+  const colW = (viewportRect.w - GRID_GAP) * 0.5;
+  const stepY = CARD_H + GRID_GAP;
+  const startRow = Math.max(0, Math.floor(scrollView.offset / stepY));
+  const endRow = Math.min(totalRows - 1, Math.floor((scrollView.offset + viewportRect.h) / stepY));
+
+  for (let row = startRow; row <= endRow; row++) {
+    for (let col = 0; col < 2; col++) {
+      const idx = row * 2 + col;
+      if (idx >= CATFISH_SPECIES.length) break;
+      const sp = CATFISH_SPECIES[idx];
+      const cx = viewportRect.x + col * (colW + GRID_GAP);
+      const cy = viewportRect.y + row * stepY - scrollView.offset;
+      const cardRect = { x: cx, y: cy, w: colW, h: CARD_H };
+      const clipped = intersectRect(cardRect, viewportRect);
+      if (clipped) {
+        hitTargets.push({
+          id: `book:card:${sp.id}`,
+          rect: clipped,
+          visualRect: cardRect,
+          onClick: () => actions?.onOpenBookDetail?.(sp.id),
+        });
+      }
+    }
+  }
+
   if (!paint) {
     return { drawerRect: d, viewportRect, hitTargets };
   }
@@ -136,11 +162,6 @@ export function drawBookDrawer(ctx, opts) {
   ctx.save();
   roundRectPath(ctx, viewportRect.x - 2, viewportRect.y, viewportRect.w + 4, viewportRect.h, 10);
   ctx.clip();
-
-  const colW = (viewportRect.w - GRID_GAP) * 0.5;
-  const stepY = CARD_H + GRID_GAP;
-  const startRow = Math.max(0, Math.floor(scrollView.offset / stepY));
-  const endRow = Math.min(totalRows - 1, Math.floor((scrollView.offset + viewportRect.h) / stepY));
 
   for (let row = startRow; row <= endRow; row++) {
     for (let col = 0; col < 2; col++) {

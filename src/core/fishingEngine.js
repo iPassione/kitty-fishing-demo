@@ -1,5 +1,6 @@
 // @ts-check
 import {
+  AUTO_FISHING,
   CATFISH_SPECIES,
   MYTHIC_ENCOUNTER,
   SIZE_TIERS,
@@ -7,6 +8,7 @@ import {
   getHugePity,
   getSpeciesForBiome,
   getWeatherWeightMult,
+  isAutoFishingSpecies,
 } from './catfishData.js';
 import { createFishMotion, stepFishMotion } from './fishBehavior.js';
 import { getReelParams } from './reelDifficulty.js';
@@ -182,6 +184,7 @@ export class FishingEngine {
     /** @type {'idle'|'charging'|'casting'|'waiting'|'biting'|'reeling'|'caught'|'escaped'} */
     this.phase = 'idle';
     this.time = 0;
+    this.resetAutoFishing();
 
     // 甩竿蓄力
     this.chargePower = 0;
@@ -345,6 +348,7 @@ export class FishingEngine {
   }
 
   onPointerDown() {
+    this.resetAutoFishing();
     this.isHolding = true;
     if (this.phase === 'idle') {
       this.phase = 'charging';
@@ -362,6 +366,7 @@ export class FishingEngine {
   }
 
   onPointerUp() {
+    this.resetAutoFishing();
     this.isHolding = false;
     if (this.phase === 'charging') {
       this.launchCast();
@@ -625,6 +630,44 @@ export class FishingEngine {
       this.fishMotion = null;
       this.escapedFrom = null;
     }
+  }
+
+  /** 点击屏幕、离开钓鱼页、切到后台时调用。 */
+  resetAutoFishing() {
+    this.autoFishingActive = false;
+    this.autoFishingSeconds = 0;
+  }
+
+  /**
+   * 仅推进前台钓鱼页的挂机计时。每帧跟在 update() 后调用一次；
+   * fishingPage 应在弹窗、抽屉等覆盖钓鱼页时传 false。
+   * 返回本帧入篓的捕获结果，方便画面播放反馈。
+   * @param {number} dt 前台帧间隔（秒，超过 1 秒按中断处理）
+   * @param {{ foreground?: boolean, fishingPage?: boolean }} [context]
+   */
+  updateAutoFishing(dt, { foreground = false, fishingPage = false } = {}) {
+    if (!foreground || !fishingPage || this.phase !== 'idle' || !this.gameState.canAutoFish() || dt > 1) {
+      this.resetAutoFishing();
+      return null;
+    }
+    if (!Number.isFinite(dt) || dt <= 0) return null;
+    this.autoFishingSeconds += dt;
+    // 避免帧时间累计的浮点误差使整秒边界推迟一帧。
+    if (this.autoFishingSeconds + 1e-9 < AUTO_FISHING.idleSeconds) return null;
+    this.autoFishingActive = true;
+    const nextCatchAt = AUTO_FISHING.idleSeconds + AUTO_FISHING.catchSeconds;
+    if (this.autoFishingSeconds + 1e-9 < nextCatchAt) return null;
+    this.autoFishingSeconds -= AUTO_FISHING.catchSeconds;
+
+    const pool = this.gameState.getCurrentSpeciesPool().filter(isAutoFishingSpecies);
+    if (!pool.length) return null;
+    let roll = Math.random() * pool.reduce((total, species) => total + species.weight, 0);
+    const species = pool.find((fish) => (roll -= fish.weight) < 0) || pool[pool.length - 1];
+    const cm = this.rollCatchCm(species);
+    const golden = Math.random() < getGoldenChance(species.rarity);
+    const result = this.gameState.recordAutoCatch(species.id, cm, { golden });
+    if (!this.gameState.canAutoFish()) this.resetAutoFishing();
+    return result;
   }
 
   /**
