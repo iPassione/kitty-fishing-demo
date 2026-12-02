@@ -4,7 +4,7 @@ import { WEATHERS } from '../core/weatherSystem.js';
 
 const EVENTS = [['school', '鱼群'], ['rainbow', '彩虹'], ['bottle', '漂流瓶'], ['meteor', '流星']];
 
-export function createDebugControls({ state, engine, aquariumLife, navigate, replaceSave, setTime }) {
+export function createDebugControls({ state, engine, aquariumLife, navigate, openBookStory, inspectScene, replaceSave, setTime }) {
   function editSave(edits) {
     state.load({ ...state.getSaveSnapshot(), ...edits, lastActiveAt: state.now() });
     state.save();
@@ -62,6 +62,8 @@ export function createDebugControls({ state, engine, aquariumLife, navigate, rep
       return reward;
     },
     navigate,
+    openBookStory,
+    inspectScene,
     startCharge() {
       navigate('fishing');
       engine.onPointerDown();
@@ -81,8 +83,9 @@ export function createDebugControls({ state, engine, aquariumLife, navigate, rep
       const { aquarium } = state.getSaveSnapshot();
       editSave({ aquarium: aquarium.map((fish) => ({ ...fish, affection: Math.min(AQUARIUM_AFFECTION.max, fish.affection + 20) })) });
     },
-    fillAquarium() {
-      const aquarium = CATFISH_SPECIES.slice(0, MAX_AQUARIUM_SLOTS).map((sp, i) => fixtureFish(sp, `preview_tank_${i}`));
+    fillAquarium({ leaveSpace = false } = {}) {
+      const count = leaveSpace ? MAX_AQUARIUM_SLOTS - 1 : MAX_AQUARIUM_SLOTS;
+      const aquarium = CATFISH_SPECIES.slice(0, count).map((sp, i) => fixtureFish(sp, `preview_tank_${i}`));
       const showcase = CATFISH_SPECIES.slice(-2).map((sp, i) => fixtureFish(sp, `preview_showcase_${i}`, true));
       editSave({ aquarium, aquariumCapacity: MAX_AQUARIUM_SLOTS, showcase, showcaseSlots: showcase.length });
     },
@@ -116,6 +119,13 @@ const button = (action, label) => `<button type="button" data-action="${action}"
 
 export function mountDebugPanel(context) {
   const controls = createDebugControls(context);
+  const timing = createFrameTiming();
+  let lastRefresh = 0;
+  controls.recordFrame = (now) => {
+    if (document.hidden) { timing.reset(); return; }
+    timing.add(now);
+    if (!section.hidden && now - lastRefresh >= 1000) updateTiming(now);
+  };
   globalThis.kittyDebug = controls;
   const root = document.createElement('div');
   root.id = 'kitty-debug';
@@ -139,6 +149,7 @@ export function mountDebugPanel(context) {
     <button type="button" data-toggle aria-expanded="false" aria-label="打开调试面板" title="调试面板">⚙</button>
     <section hidden aria-label="调试面板">
       <h2>调试面板</h2><output aria-live="polite">当前标签页使用调试存档</output>
+      <output data-frame-time aria-label="帧时间">帧时间 · 等待采样</output>
       <fieldset><legend>时间与天气</legend><div class="row">${button('hour', '+1 小时')}${button('day', '+1 天')}
         <input name="date" type="datetime-local" aria-label="模拟日期时间">${button('date', '设定')}</div>
         <div class="row"><label>天气 <select name="weather">${options([['', '自动'], ...WEATHERS.map((w) => [w.id, w.name])])}</select></label></div></fieldset>
@@ -159,6 +170,7 @@ export function mountDebugPanel(context) {
   const section = root.querySelector('section');
   const toggle = root.querySelector('[data-toggle]');
   const status = root.querySelector('output');
+  const frameTime = root.querySelector('[data-frame-time]');
   const input = (name) => root.querySelector(`[name="${name}"]`);
   input('rod').value = context.state.getSaveSnapshot().rodLevel;
   input('basket').value = context.state.getSaveSnapshot().basketLevel;
@@ -168,7 +180,16 @@ export function mountDebugPanel(context) {
     section.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
     toggle.setAttribute('aria-label', open ? '关闭调试面板' : '打开调试面板');
+    if (open) updateTiming(performance.now());
   }
+  function updateTiming(now) {
+    lastRefresh = now;
+    const result = timing.read();
+    frameTime.textContent = result
+      ? `帧时间 · 平均 ${result.average.toFixed(1)} ms · 最慢 1% ${result.slowest.toFixed(1)} ms`
+      : '帧时间 · 等待采样';
+  }
+  document.addEventListener('visibilitychange', () => timing.reset());
   const flags = () => ({ golden: input('golden').checked, huge: input('huge').checked });
   const operations = {
     hour: () => controls.advanceTime(3600000),
@@ -223,4 +244,31 @@ export function mountDebugPanel(context) {
     if (name === 'weather') controls.setWeather(value);
   });
   document.body.append(root);
+}
+
+export function createFrameTiming() {
+  const samples = new Float64Array(600);
+  let previous = null;
+  let cursor = 0;
+  let count = 0;
+  return {
+    reset() { previous = null; },
+    add(time) {
+      if (previous !== null && time > previous) {
+        samples[cursor] = time - previous;
+        cursor = (cursor + 1) % samples.length;
+        count = Math.min(count + 1, samples.length);
+      }
+      previous = time;
+    },
+    read() {
+      if (!count) return null;
+      const sorted = samples.slice(0, count).sort();
+      const slowCount = Math.ceil(count * 0.01);
+      return {
+        average: sorted.reduce((sum, value) => sum + value, 0) / count,
+        slowest: sorted.slice(count - slowCount).reduce((sum, value) => sum + value, 0) / slowCount,
+      };
+    },
+  };
 }

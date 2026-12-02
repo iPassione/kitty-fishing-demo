@@ -2,19 +2,21 @@
 import {
   getCatfishImage,
   getKittyHatImage,
-  getKittyScarfImage,
+  getKittyRigImage,
   getKittySkinImage,
   getMiscImage,
 } from './assetLoader.js';
 import {
-  drawKittyLayer, kittyAccessoryRect, kittyRigImages, kittySkinRig, placeKittyRig, setKittyInteractionFrame,
+  drawCroppedKittyAccessory, drawKittyLayer, drawTailPlaceholder, kittyAccessoryRect, kittyRigImages, kittySkinRig,
+  placeKittyRig, setKittyInteractionFrame,
 } from './kittyRig.js';
+import { SAKURA_HAIRPIN_ID } from '../core/seasonalEvents.js';
 import { drawKittyFace } from './kittyFace.js';
 
 /**
  * 风格 A（彩铅绘本风）角色与猫猫鱼绘制模块
  * - 猫猫鱼：优先使用 assets/catfish/<id>.png 贴图；未就绪时无缝回退到暖棕色手绘程序化绘制。
- * - 钓鱼小猫（DEV-03）：优先皮肤贴图，再叠加帽子 / 围巾分层贴图；任意一层缺失只回退该层手绘。
+ * - 钓鱼小猫（DEV-03）：优先皮肤贴图，再叠加帽子分层贴图；任意一层缺失只回退该层手绘。
  * - 小猫动画：呼吸挤压、蓄力后仰、抛竿前倾、遛鱼弹性抖动、钓起雀跃弹跳，全部由渲染层传入的平滑姿态驱动。
  */
 
@@ -35,17 +37,15 @@ const KITTY_CONTENT_BOTTOM = 0.92;
 /**
  * 小猫骨架锚点（归一化坐标 0~1，以皮肤贴图的 256×256 绘制矩形为参照系）。
  * 2026-11 ART-06 实机 snapshot 终校值：4 张皮肤左侧都有翘起的尾巴，猫头与身体重心
- * 比画布正中偏右约 4%~5%，所以帽饰 / 围巾 / 握爪三处 x 都比美术初标注右移 ~0.04~0.045。
- *   帽饰接触点 (54%, 17.5%)、围巾中心 (54.5%, 50%)、双手握爪中心 (69.5%, 61%)、坐垫基线 92%。
+ * 比画布正中偏右约 4%~5%，所以帽饰 / 握爪锚点比美术初标注右移约 0.04~0.045。
+ *   帽饰接触点 (54%, 17.5%)、双手握爪中心 (69.5%, 61%)、坐垫基线 92%。
  * 美术备注：4 张皮肤手绘轮廓与爪部仍有小幅差异（非像素级同骨架），若某套皮肤在实机
  * 偏差超过约 2px，再按 skinId 增加微调，而不是改这张共用表。
- * 只改这一张表，帽子 / 围巾 / 鱼竿握把 / 前爪遮挡会一起重新对齐。
+ * 只改这一张表，帽子 / 鱼竿握把 / 前爪遮挡会一起重新对齐。
  */
 export const KITTY_ANCHORS = {
   /** 头顶两耳正中（像素 138,45）：帽子「帽檐接触边中心」落点 */
   head: { x: 0.54, y: 0.175 },
-  /** 脖颈围巾点（像素 140,128）：围巾中心落点 */
-  neck: { x: 0.545, y: 0.5 },
   /** 双爪合拢缝隙正中（像素 178,156）：握柄中段 + 前爪遮挡层落点 */
   grip: { x: 0.695, y: 0.61 },
   /** 底部坐垫线（像素 128,236，校图参照，不参与绘制） */
@@ -81,25 +81,6 @@ export const KITTY_HAT_FIT = {
 const DEFAULT_HAT_FIT = { dx: 0, dy: 0, scale: 1, rotation: 0, anchorX: 0.5, anchorY: 0.78 };
 const PROCEDURAL_HAT_ANCHOR_Y = 30;
 
-/** 围巾基准尺寸（贴图 128×128 透明底） */
-const SCARF_DRAW_SIZE = 50;
-
-/**
- * 围巾 / 颈饰逐件校准表。anchorX / anchorY = 贴图 alpha 内容框的「中心」（128×128 参照）：
- *   red_plaid (22,26,105,107) → (0.496, 0.520)
- *   bell_ribbon (18,26,105,103) → (0.480, 0.504)
- *   fish_pendant (18,32,107,95) → (0.488, 0.496)
- * 锚点跟随猫咪颈部骨架（实机终校右移 0.045 到脖颈中心），dx / dy 只做像素级微调。
- */
-/** @type {Record<string, AccessoryFit>} */
-export const KITTY_SCARF_FIT = {
-  red_plaid: { dx: 0, dy: 0, scale: 0.98, rotation: 0, anchorX: 0.496, anchorY: 0.52 },
-  bell_ribbon: { dx: 0, dy: -0.6, scale: 0.9, rotation: 0, anchorX: 0.48, anchorY: 0.504 },
-  fish_pendant: { dx: 0, dy: 0.6, scale: 0.9, rotation: 0, anchorX: 0.488, anchorY: 0.496 },
-};
-
-const DEFAULT_SCARF_FIT = { dx: 0, dy: 0, scale: 1, rotation: 0, anchorX: 0.5, anchorY: 0.5 };
-
 /**
  * 前爪握竿遮挡层（DEV-05）：画在鱼竿之上，用当前皮肤毛色压住握柄。
  * 实机终校后收成「小掌心」尺寸：只压住握柄，不覆盖 ART-06 手绘的双前爪轮廓。
@@ -114,7 +95,6 @@ const DEFAULT_SKIN_ID = 'orange_tabby';
  * @property {{ left: number, top: number, w: number, h: number }} rect 皮肤贴图绘制矩形（小猫局部坐标）
  * @property {{ x: number, y: number, rotation: number, scaleX: number, scaleY: number }} transform 当前帧变换
  * @property {{ x: number, y: number }} headLocal 头顶锚点（局部坐标）
- * @property {{ x: number, y: number }} neckLocal 脖颈锚点（局部坐标）
  * @property {{ x: number, y: number }} gripLocal 握竿手心（局部坐标）
  * @property {{ x: number, y: number }} grip 握竿手心（屏幕坐标，已应用呼吸 / 后仰 / 挤压 / 弹跳）
  */
@@ -381,7 +361,7 @@ export function drawGoldenSparkles(ctx, x, y, scale, time) {
  * @param {number} scale
  * @param {number} time
  * @param {number} [facing] 1=向右, -1=向左
- * @param {{ golden?: boolean }} [opts]
+ * @param {{ golden?: boolean, procedural?: boolean }} [opts]
  */
 export function drawCatfish(ctx, sp, x, y, scale, time, facing = 1, opts = {}) {
   const isGolden = Boolean(opts?.golden);
@@ -389,7 +369,7 @@ export function drawCatfish(ctx, sp, x, y, scale, time, facing = 1, opts = {}) {
     drawGoldenAura(ctx, x, y, scale, time);
   }
 
-  const sprite = sp?.id ? getCatfishImage(sp.id) : null;
+  const sprite = !opts?.procedural && sp?.id ? getCatfishImage(sp.id) : null;
   if (sprite) {
     ctx.save();
     const bobY = Math.sin(time * 3.6) * 1.8 * scale;
@@ -635,7 +615,7 @@ function anchorLocal(rect, anchor) {
  * @param {number} y
  * @param {number} time
  * @param {'idle'|'charging'|'casting'|'waiting'|'biting'|'reeling'|'caught'|'escaped'} phase
- * @param {{ skinId?: string, scarfId?: string | null, lean?: number, bounce?: number, shake?: number, squash?: number }} [look]
+ * @param {{ skinId?: string, lean?: number, bounce?: number, shake?: number, squash?: number }} [look]
  * @returns {KittyRig}
  */
 export function getKittyRig(x, y, time, phase, look = {}) {
@@ -643,29 +623,27 @@ export function getKittyRig(x, y, time, phase, look = {}) {
   const rect = kittySpriteRect(getKittySkinImage(skinId));
   const transform = computeKittyTransform(x, y, time, phase, look);
   const headLocal = anchorLocal(rect, KITTY_ANCHORS.head);
-  const neckLocal = anchorLocal(rect, KITTY_ANCHORS.neck);
   const gripLocal = anchorLocal(rect, KITTY_ANCHORS.grip);
   return {
     skinId,
     rect,
     transform,
     headLocal,
-    neckLocal,
     gripLocal,
     grip: kittyLocalToScreen(transform, gripLocal.x, gripLocal.y),
   };
 }
 
 /**
- * 绘制岸边垂钓的小猫（皮肤贴图 + 帽子 / 围巾分层叠加 + 2.5D 微动画）
+ * 绘制岸边垂钓的小猫（皮肤贴图 + 帽子分层叠加 + 2.5D 微动画）
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} x
  * @param {number} y
  * @param {number} time
  * @param {'idle'|'charging'|'casting'|'waiting'|'biting'|'reeling'|'caught'|'escaped'} phase
  * @param {string} hatId
- * @param {{ skinId?: string, scarfId?: string | null, lean?: number, bounce?: number, shake?: number, squash?: number,
- *   flat?: Record<string, HTMLImageElement | null>, tailAngle?: number }} [look]
+ * @param {{ skinId?: string, lean?: number, bounce?: number, shake?: number, squash?: number,
+ *   tailId?: string | null }} [look]
  *   lean / bounce / shake 由 SceneRenderer 弹簧平滑后传入；不传时按 phase 给一个安全的默认姿态。
  * @returns {KittyRig} 本帧骨架，SceneRenderer 直接用同一份变换绘制鱼竿与前爪
  */
@@ -682,34 +660,33 @@ export function drawFishingKitty(ctx, x, y, time, phase, hatId, look = {}) {
   const drewSprite = skinImg ? drawKittySprite(ctx, skinImg) : false;
 
   if (!drewSprite) {
-    drawTail(ctx, time, palette);
+    drawTail(ctx, time, palette, look.tailId);
     drawBody(ctx, palette);
   }
 
-  // 围巾压在身体与头部之间（贴图猫没有手绘头部，直接叠在脖子上）
-  drawScarf(ctx, look.scarfId || null, rig.rect);
+  if (drewSprite && look.tailId) drawFlatTailAccessory(ctx, look.tailId, rig.rect);
   if (!drewSprite) drawHead(ctx, time, phase, palette);
-  drawHat(ctx, hatId, rig.rect);
+  drawHat(ctx, hatId, rig.rect, drewSprite);
 
   ctx.restore();
   return rig;
 }
 
 /** 岸边小猫和竿共用近侧前爪变换，竿绘制后再让这只爪盖住握把。 */
-export function drawRiggedKitty(ctx, x, y, pose, rig, skinId, hatId, scarfId, accessories = {}) {
+export function drawRiggedKitty(ctx, x, y, pose, rig, skinId, hatId, accessories = {}) {
   const skin = kittySkinRig(rig, skinId);
   if (skin?.partsAvailable) {
-    const images = kittyRigImages(skinId, hatId, scarfId, undefined, accessories);
+    const images = kittyRigImages(skinId, hatId, accessories);
     if (images.body && images.head && images.tail && images.arm_front) {
       const frame = placeKittyRig(skin, pose, x, y + KITTY_SEAT_Y);
       setKittyInteractionFrame(pose, frame.layers);
       const draw = (id) => drawKittyLayer(ctx, frame.layers[id], () => {
         if (id === 'face') {
           if (skin.faceEnabled) drawKittyFace(ctx, pose, skin.anchors, skinId, skin.faceColors);
-        } else if (id === 'hat' || id === 'scarf') {
-          drawRigAccessory(ctx, skin, id, id === 'hat' ? hatId : scarfId, images[id]);
+        } else if (id === 'hat') {
+          drawRigHat(ctx, skin, hatId, images.hat);
         } else if (images[id]) {
-          if (id === 'neck' || id === 'back' || id === 'face_accessory') {
+          if (id === 'back' || id === 'face_accessory') {
             const slot = id === 'face_accessory' ? 'face' : id;
             const { x, y, size } = kittyAccessoryRect(skin, id, accessories[slot].equipped);
             ctx.drawImage(images[id], x, y, size, size);
@@ -726,7 +703,7 @@ export function drawRiggedKitty(ctx, x, y, pose, rig, skinId, hatId, scarfId, ac
     }
   }
 
-  const look = { skinId, scarfId, lean: pose.body, bounce: pose.lift,
+  const look = { skinId, tailId: accessories.tail?.equipped, lean: pose.body, bounce: pose.lift,
     shake: pose.shift, squash: pose.squash };
   const base = drawFishingKitty(ctx, x, y, pose.time, pose.phase, hatId, look);
   const { rect, transform } = base;
@@ -737,28 +714,27 @@ export function drawRiggedKitty(ctx, x, y, pose, rig, skinId, hatId, scarfId, ac
   return { grip: base.grip, drawGrip: (angle) => drawKittyGripPaws(ctx, base, angle) };
 }
 
-function drawRigAccessory(ctx, skin, id, item, image) {
+function drawRigHat(ctx, skin, item, image) {
   if (!item || item === 'none') return;
   if (image) {
-    const { x, y, size } = kittyAccessoryRect(skin, id, item);
+    const { x, y, size } = kittyAccessoryRect(skin, 'hat', item);
     ctx.drawImage(image, x, y, size, size);
     return;
   }
-  // Aligned assets can arrive after the original individual accessory sprites.
-  const hat = id === 'hat';
-  const legacy = hat ? getKittyHatImage(item) : getKittyScarfImage(item);
-  const fit = hat ? KITTY_HAT_FIT[item] || DEFAULT_HAT_FIT : KITTY_SCARF_FIT[item] || DEFAULT_SCARF_FIT;
-  const [x, y] = skin.anchors[id];
-  const scale = skin.accessoryScale[id] * (hat ? 3.6 : 3.35);
+  if (item === SAKURA_HAIRPIN_ID) {
+    const { x, y, size } = kittyAccessoryRect(skin, 'hat', item);
+    drawHairpinCluster(ctx, x + size * 0.35, y + size * 0.27, size * 0.11);
+    return;
+  }
+  const legacy = getKittyHatImage(item);
+  const fit = KITTY_HAT_FIT[item] || DEFAULT_HAT_FIT;
+  const [x, y] = skin.anchors.hat;
+  const scale = skin.accessoryScale.hat * 3.6;
   ctx.translate(x, y);
   ctx.scale(scale, scale);
-  if (legacy && drawAnchoredAccessory(ctx, legacy, hat ? HAT_DRAW_SIZE : SCARF_DRAW_SIZE, { x: 0, y: 0 }, fit)) return;
-  if (hat) {
-    ctx.translate(0, PROCEDURAL_HAT_ANCHOR_Y);
-    drawProceduralHat(ctx, item);
-  } else {
-    drawProceduralScarf(ctx, item);
-  }
+  if (legacy && drawAnchoredAccessory(ctx, legacy, HAT_DRAW_SIZE, { x: 0, y: 0 }, fit)) return;
+  ctx.translate(0, PROCEDURAL_HAT_ANCHOR_Y);
+  drawProceduralHat(ctx, item);
 }
 
 /** @param {string} phase @param {number} time */
@@ -839,7 +815,7 @@ export function drawKittyGripPaws(ctx, rig, rodAngle) {
  * @param {number} time
  * @param {typeof SKIN_PALETTES.orange_tabby} palette
  */
-function drawTail(ctx, time, palette) {
+function drawTail(ctx, time, palette, tailId) {
   ctx.save();
   ctx.translate(-24, 16);
   ctx.rotate(Math.sin(time * 3.2) * 0.25);
@@ -865,6 +841,7 @@ function drawTail(ctx, time, palette) {
       ctx.stroke();
     }
   }
+  if (tailId) drawTailAccessoryAt(ctx, tailId, -16, -14, 12);
   ctx.restore();
 }
 
@@ -1037,8 +1014,17 @@ function drawHead(ctx, time, phase, palette) {
  * @param {string} hatId
  * @param {{ left: number, top: number, w: number, h: number }} rect 皮肤贴图绘制矩形（小猫局部坐标）
  */
-function drawHat(ctx, hatId, rect) {
-  if (!hatId) return;
+function drawHat(ctx, hatId, rect, drewSprite) {
+  if (!hatId || hatId === 'none') return;
+  if (hatId === SAKURA_HAIRPIN_ID) {
+    const anchor = anchorLocal(rect, drewSprite ? { x: 0.40, y: 0.20 } : { x: 0.37, y: 0.24 });
+    const size = rect.h * 0.12;
+    const image = getKittyRigImage('accessories', `hat_${hatId}.png`);
+    if (!drawCroppedKittyAccessory(ctx, image, anchor.x, anchor.y, size)) {
+      drawHairpinCluster(ctx, anchor.x, anchor.y, size);
+    }
+    return;
+  }
   const fit = KITTY_HAT_FIT[hatId] || DEFAULT_HAT_FIT;
   const head = anchorLocal(rect, KITTY_ANCHORS.head);
   const img = getKittyHatImage(hatId);
@@ -1053,24 +1039,38 @@ function drawHat(ctx, hatId, rect) {
   ctx.restore();
 }
 
-/**
- * 围巾 / 颈饰：优先分层贴图，缺失时回退手绘。贴图中心跟随颈部骨架。
- * @param {CanvasRenderingContext2D} ctx
- * @param {string | null} scarfId
- * @param {{ left: number, top: number, w: number, h: number }} rect 皮肤贴图绘制矩形（小猫局部坐标）
- */
-function drawScarf(ctx, scarfId, rect) {
-  if (!scarfId || scarfId === 'none') return;
-  const fit = KITTY_SCARF_FIT[scarfId] || DEFAULT_SCARF_FIT;
-  const neck = anchorLocal(rect, KITTY_ANCHORS.neck);
-  const img = getKittyScarfImage(scarfId);
-  if (img && drawAnchoredAccessory(ctx, img, SCARF_DRAW_SIZE, neck, fit)) return;
+function drawTailAccessoryAt(ctx, id, x, y, size) {
+  const image = getKittyRigImage('accessories', `tail_${id}.png`);
+  if (!drawCroppedKittyAccessory(ctx, image, x, y, size)) drawTailPlaceholder(ctx, id, x, y, size / 78);
+}
 
+function drawFlatTailAccessory(ctx, id, rect) {
+  const { x, y } = anchorLocal(rect, { x: 0.29, y: 0.56 });
+  drawTailAccessoryAt(ctx, id, x, y, rect.h * 0.13);
+}
+
+function drawHairpinCluster(ctx, x, y, size) {
   ctx.save();
-  ctx.translate(neck.x + fit.dx, neck.y + fit.dy);
-  ctx.rotate(fit.rotation);
-  ctx.scale(fit.scale, fit.scale);
-  drawProceduralScarf(ctx, scarfId);
+  ctx.translate(x, y);
+  ctx.scale(size / 52, size / 52);
+  ctx.fillStyle = '#889859';
+  ctx.beginPath();
+  ctx.ellipse(16, 7, 9, 5, 0.35, 0, Math.PI * 2);
+  ctx.fill();
+  for (const [dx, dy, radius] of [[6, -9, 11], [-9, 6, 14]]) {
+    ctx.fillStyle = '#ee9bb2';
+    for (let i = 0; i < 5; i++) {
+      const angle = i * Math.PI * 2 / 5;
+      ctx.beginPath();
+      ctx.ellipse(dx + Math.cos(angle) * radius * 0.52, dy + Math.sin(angle) * radius * 0.52,
+        radius * 0.58, radius * 0.44, angle, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fff0b4';
+    ctx.beginPath();
+    ctx.arc(dx, dy, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -1192,104 +1192,6 @@ function drawProceduralHat(ctx, hatId) {
       ctx.arc(sx, sy, sr, 0, Math.PI * 2);
       ctx.fill();
     }
-  }
-  ctx.restore();
-}
-
-/** @param {CanvasRenderingContext2D} ctx @param {string} scarfId */
-function drawProceduralScarf(ctx, scarfId) {
-  ctx.save();
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 1.8;
-  if (scarfId === 'red_plaid') {
-    ctx.fillStyle = '#d4574e';
-    ctx.beginPath();
-    ctx.moveTo(-17, -2);
-    ctx.quadraticCurveTo(2, 8, 20, -1);
-    ctx.lineTo(20, 8);
-    ctx.quadraticCurveTo(2, 17, -17, 7);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // 红格纹
-    ctx.strokeStyle = 'rgba(255, 235, 220, 0.7)';
-    ctx.lineWidth = 1.5;
-    for (const gx of [-9, 1, 11]) {
-      ctx.beginPath();
-      ctx.moveTo(gx, 0);
-      ctx.lineTo(gx - 2, 11);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = 'rgba(120, 40, 40, 0.4)';
-    for (const gy of [2, 8]) {
-      ctx.beginPath();
-      ctx.moveTo(-16, gy);
-      ctx.quadraticCurveTo(2, gy + 7, 19, gy + 1);
-      ctx.stroke();
-    }
-    // 垂下的一端
-    ctx.fillStyle = '#c94f46';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(14, 6);
-    ctx.quadraticCurveTo(21, 17, 14, 24);
-    ctx.lineTo(8, 21);
-    ctx.quadraticCurveTo(12, 13, 8, 6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (scarfId === 'bell_ribbon') {
-    // 铃铛领结
-    ctx.fillStyle = '#7fb3d5';
-    ctx.beginPath();
-    ctx.moveTo(2, 3); ctx.lineTo(-12, -3); ctx.lineTo(-12, 9); ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(2, 3); ctx.lineTo(16, -3); ctx.lineTo(16, 9); ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#5c94bd';
-    ctx.beginPath();
-    ctx.arc(2, 3, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#f2c14e';
-    ctx.beginPath();
-    ctx.arc(4, 11, 4.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#b07a2a';
-    ctx.beginPath();
-    ctx.arc(4, 13, 1.3, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (scarfId === 'fish_pendant') {
-    // 细绳 + 小鱼挂坠
-    ctx.strokeStyle = '#b98a5e';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(-15, -1);
-    ctx.quadraticCurveTo(2, 11, 19, 0);
-    ctx.stroke();
-    ctx.fillStyle = '#f4c95d';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.ellipse(4, 11, 6, 3.8, 0.15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-1, 11);
-    ctx.lineTo(-6, 8);
-    ctx.lineTo(-6, 14);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = INK;
-    ctx.beginPath();
-    ctx.arc(7, 10, 0.9, 0, Math.PI * 2);
-    ctx.fill();
   }
   ctx.restore();
 }

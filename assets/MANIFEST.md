@@ -39,7 +39,7 @@
 
 - `assets/kitty/skin_orange_tabby.png`、`skin_calico.png`、`skin_tuxedo.png`、`skin_black_cat.png`：4 套坐姿猫咪皮肤，均为 256×256 RGBA。
 - `assets/kitty/hat_straw.png`、`hat_sailor.png`、`hat_frog.png`、`hat_beret.png`、`hat_star_nightcap.png`：5 款独立帽饰贴图，均为 128×128 RGBA。
-- `assets/kitty/scarf_red_plaid.png`、`scarf_bell_ribbon.png`、`scarf_fish_pendant.png`：3 款独立颈饰贴图，均为 128×128 RGBA。
+- （原 3 款独立颈饰贴图 `scarf_*` 已在 DS-15 里随颈部槽改成尾巴槽一起删除，现由 `tail_*` 取代。）
 - `assets/gear/bobber_yarn_ball.png`、`bobber_catnip_bell.png`、`bobber_starlight_feather.png`：3 款浮漂贴图，均为 96×96 RGBA。
 - `assets/ui/icon_fish_food.png`：猫猫鱼粮背包图标，64×64 RGBA。
 - `assets/scenes/sky_rainy.jpg`、`sky_sunset.jpg`、`sky_starry.jpg`：天气天空图层，均为 720×640 RGB JPEG，单张不超过 80 KB。
@@ -81,7 +81,7 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 
 ## 管线自动清单（tools/asset_pipeline）
 
-> 共 104 个文件 / 3.76 MB ｜ 生成时间 2026-12-01 20:40 ｜ 手改会被下次运行覆盖
+> 共 109 个文件 / 3.78 MB ｜ 生成时间 2026-12-02 11:10 ｜ 手改会被下次运行覆盖
 
 | 文件 | 组 | 尺寸 | 体积 | 来源 |
 | --- | --- | --- | --- | --- |
@@ -130,15 +130,15 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 | `assets/kitty/rig/accessories/face_round_glasses.png` | kitty | 256×256 | 4.4 KB | IMG-10 |
 | `assets/kitty/rig/accessories/hat_beret.png` | kitty | 256×256 | 11.8 KB | DS-05 |
 | `assets/kitty/rig/accessories/hat_frog.png` | kitty | 256×256 | 28.3 KB | DS-05 |
-| `assets/kitty/rig/accessories/hat_head_sakura_hairpin.png` | kitty | 256×256 | 2.8 KB | DS-13 |
+| `assets/kitty/rig/accessories/hat_head_sakura_hairpin.png` | kitty | 256×256 | 3.3 KB | DS-15 |
 | `assets/kitty/rig/accessories/hat_sailor.png` | kitty | 256×256 | 19.1 KB | DS-05 |
 | `assets/kitty/rig/accessories/hat_star_nightcap.png` | kitty | 256×256 | 37.4 KB | IMG-10 |
 | `assets/kitty/rig/accessories/hat_straw.png` | kitty | 256×256 | 20.3 KB | DS-05 |
-| `assets/kitty/rig/accessories/neck_blue_fish_collar.png` | kitty | 256×256 | 10.6 KB | IMG-10 |
-| `assets/kitty/rig/accessories/neck_brass_bell_collar.png` | kitty | 256×256 | 6.7 KB | IMG-10 |
-| `assets/kitty/rig/accessories/scarf_bell_ribbon.png` | kitty | 256×256 | 13.6 KB | DS-05 |
-| `assets/kitty/rig/accessories/scarf_fish_pendant.png` | kitty | 256×256 | 15.0 KB | DS-05 |
-| `assets/kitty/rig/accessories/scarf_red_plaid.png` | kitty | 256×256 | 9.5 KB | DS-05 |
+| `assets/kitty/rig/accessories/tail_bell_ribbon.png` | kitty | 256×256 | 3.2 KB | DS-15 |
+| `assets/kitty/rig/accessories/tail_blue_fish_charm.png` | kitty | 256×256 | 2.6 KB | DS-15 |
+| `assets/kitty/rig/accessories/tail_brass_bell.png` | kitty | 256×256 | 2.2 KB | DS-15 |
+| `assets/kitty/rig/accessories/tail_fish_pendant.png` | kitty | 256×256 | 4.5 KB | DS-15 |
+| `assets/kitty/rig/accessories/tail_red_plaid_bow.png` | kitty | 256×256 | 3.0 KB | DS-15 |
 | `assets/kitty/rig/black_cat/arm_front.png` | kitty | 256×256 | 6.4 KB | DS-10 |
 | `assets/kitty/rig/black_cat/body.png` | kitty | 256×256 | 27.3 KB | DS-10 |
 | `assets/kitty/rig/black_cat/head.png` | kitty | 256×256 | 24.5 KB | DS-10 |

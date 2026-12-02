@@ -181,14 +181,7 @@ export function computeTopBannerLayout(layout, opts = {}) {
       };
       cursorY += returnTagH + 6;
     }
-    // GEM-13：当回来飘字提示正在显示时（sceneRenderer 画在 h * 0.2，高 34），广告按钮自动避开提示区
-    if (hasFeedback) {
-      const feedbackTop = Math.floor(layout.height * 0.2);
-      const feedbackBottom = feedbackTop + 34;
-      if (cursorY + offlineAdH > feedbackTop - 4 && cursorY < feedbackBottom + 6) {
-        cursorY = feedbackBottom + 8;
-      }
-    }
+    // GEM-22：临时飘字已移至独立水域中段（getFishingFeedbackRect），顶部快捷按钮纵坐标保持稳定不瞬移
     offlineAdY = cursorY;
   } else if (activeTab === 'aquarium') {
     if (hasOfflineReturnBonus) {
@@ -224,4 +217,161 @@ export function computeTopBannerLayout(layout, opts = {}) {
     drawerRect,
     aquariumActionY: belowHudY,
   };
+}
+
+/**
+ * 计算垂钓页临时飘字提示的独立矩形（GEM-22）：
+ * 默认落在底部提示条正上方（layout.hintY - 38）；当下方存在遛鱼读数（reeling）、蓄力条（charging）、
+ * 成就达成横幅（hasAchievementNotice）或脱钩救鱼按钮（aboveRescueButton）时，自动让位到所有活动控件上方 8px；
+ * 若当前抛竿/等鱼阶段的实际浮漂落点及水花区（avoidBobberY ± 28）与该位置冲突，继续上移到水花上方 4px，
+ * 同时保持低于小猫立绘与顶部快捷按钮，且不引起顶部快捷按钮瞬移。
+ * @param {UiLayout} layout
+ * @param {number} [preferredW]
+ * @param {{
+ *   phase?: string,
+ *   aboveRescueButton?: boolean,
+ *   hasAchievementNotice?: boolean,
+ *   avoidBobberY?: number | null,
+ * }} [opts]
+ * @returns {{ x: number, y: number, w: number, h: number }}
+ */
+export function getFishingFeedbackRect(layout, preferredW = 230, opts = {}) {
+  const h = 32;
+  const w = Math.min(layout.innerW, Math.max(160, Math.ceil(preferredW)));
+  const x = layout.contentX + (layout.contentW - w) * 0.5;
+  let ceilingY = layout.hintY - 6;
+  const phase = opts && opts.phase;
+  if (phase === 'reeling') {
+    // 遛鱼控件画在 h * 0.78，上方进度条到 cy - 28（含描边约 cy - 30）
+    ceilingY = Math.min(ceilingY, Math.floor(layout.height * 0.78) - 30 - 8);
+  } else if (phase === 'charging') {
+    ceilingY = Math.min(ceilingY, Math.floor(layout.height * 0.78) - 4 - 8);
+  }
+  if (opts && opts.hasAchievementNotice) {
+    // 垂钓页成就横幅固定在 tabBarY - 82，高 40
+    ceilingY = Math.min(ceilingY, layout.tabBarY - 82 - 8);
+  }
+  if (opts && opts.aboveRescueButton) {
+    // 脱钩救鱼按钮在 hintY - 46，上方剩余次数文字到 hintY - 62
+    ceilingY = Math.min(ceilingY, layout.hintY - 62 - 8);
+  }
+  let y = ceilingY - h;
+  if (opts && Number.isFinite(opts.avoidBobberY)) {
+    const splashHalf = 28;
+    const bobberTop = opts.avoidBobberY - splashHalf;
+    const bobberBottom = opts.avoidBobberY + splashHalf;
+    if (y + h > bobberTop && y < bobberBottom) {
+      y = Math.floor(bobberTop) - h - 4;
+    }
+  }
+  return { x, y, w, h };
+}
+
+/**
+ * 垂钓页左侧小猫立绘与木码头的右侧安全边界（GEM-22）：
+ * 顶部状态条（挂机中 / 诱鱼香）落在右侧安全区，避免在窄屏组合状态下压到小猫脸和身体。
+ * @param {UiLayout} layout
+ * @returns {number}
+ */
+export function getFishingKittySafeRight(layout) {
+  return Math.ceil(layout.width * 0.22 + 54);
+}
+
+/**
+ * 统一排布垂钓页右上角快捷按钮组（GEM-22）：
+ * 按列表顺序从右往左依次排列，依据实际宽度定位；若当前行剩余宽度不足则自动折到下一行（仍右对齐）。
+ * 自动避开 avoidBands（如飘字反馈区），保证任何屏幕宽度和按钮组合下均不重叠。
+ *
+ * @param {Array<{ id: string, w: number, h?: number }>} items
+ * @param {{
+ *   left: number,
+ *   right: number,
+ *   startY: number,
+ *   rowHeight?: number,
+ *   gapX?: number,
+ *   gapY?: number,
+ *   avoidBands?: Array<{ top: number, bottom: number }>,
+ * }} opts
+ * @returns {{
+ *   rects: Record<string, { x: number, y: number, w: number, h: number }>,
+ *   rows: Array<{ y: number, h: number, leftX: number, rightX: number, ids: string[] }>,
+ *   bottomY: number,
+ * }}
+ */
+export function layoutRightActionButtons(items, opts) {
+  const left = opts.left;
+  const right = opts.right;
+  const maxW = Math.max(0, right - left);
+  const defaultH = opts.rowHeight || 30;
+  const gapX = opts.gapX != null ? opts.gapX : 8;
+  const gapY = opts.gapY != null ? opts.gapY : 8;
+  const avoidBands = Array.isArray(opts.avoidBands) ? opts.avoidBands : [];
+
+  /** @param {number} y @param {number} h */
+  const skipAvoidBands = (y, h) => {
+    let curY = y;
+    let shifted = true;
+    while (shifted) {
+      shifted = false;
+      for (let i = 0; i < avoidBands.length; i++) {
+        const band = avoidBands[i];
+        if (curY + h > band.top && curY < band.bottom) {
+          curY = band.bottom + 2;
+          shifted = true;
+        }
+      }
+    }
+    return curY;
+  };
+
+  /** @type {Record<string, { x: number, y: number, w: number, h: number }>} */
+  const rects = {};
+  /** @type {Array<{ y: number, h: number, leftX: number, rightX: number, ids: string[] }>} */
+  const rows = [];
+
+  if (!Array.isArray(items) || items.length === 0) {
+    return { rects, rows, bottomY: opts.startY };
+  }
+
+  let rowY = skipAvoidBands(opts.startY, defaultH);
+  let rowH = defaultH;
+  let cursorRight = right;
+  /** @type {{ y: number, h: number, leftX: number, rightX: number, ids: string[] } | null} */
+  let currentRow = null;
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const h = item.h || defaultH;
+    const w = Math.max(0, Math.min(maxW, Math.ceil(item.w)));
+
+    const candidateX = currentRow ? cursorRight - gapX - w : cursorRight - w;
+    if (currentRow && candidateX < left) {
+      rowY = skipAvoidBands(currentRow.y + currentRow.h + gapY, h);
+      rowH = Math.max(defaultH, h);
+      cursorRight = right;
+      currentRow = null;
+    }
+
+    if (!currentRow) {
+      rowY = skipAvoidBands(rowY, h);
+      rowH = Math.max(defaultH, h);
+      currentRow = { y: rowY, h: rowH, leftX: right, rightX: right, ids: [] };
+      rows.push(currentRow);
+    } else if (h > currentRow.h) {
+      currentRow.h = h;
+      rowH = h;
+    }
+
+    const x = currentRow.ids.length > 0 ? cursorRight - gapX - w : cursorRight - w;
+    const clampedX = Math.max(left, x);
+    const y = currentRow.y + (currentRow.h - h) * 0.5;
+    rects[item.id] = { x: clampedX, y, w, h };
+    currentRow.ids.push(item.id);
+    currentRow.leftX = Math.min(currentRow.leftX, clampedX);
+    cursorRight = clampedX;
+  }
+
+  const lastRow = rows[rows.length - 1];
+  const bottomY = lastRow ? lastRow.y + lastRow.h : opts.startY;
+  return { rects, rows, bottomY };
 }

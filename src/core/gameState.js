@@ -18,7 +18,6 @@ import {
   AQUARIUM_CAPACITY_UPGRADES,
   BASE_AQUARIUM_SLOTS,
   DEFAULT_HAT_ID,
-  DEFAULT_SCARF_ID,
   DEFAULT_SKIN_ID,
   FEED_BUFF,
   FISH_FOOD_PACK,
@@ -27,7 +26,7 @@ import {
   FISH_GROWTH,
   getGiantCm,
   getGrowthCapCm,
-  KITTY_SCARVES,
+  LEGACY_TAIL_IDS,
   KITTY_SKINS,
   LEGACY_AQUARIUM_SLOTS,
   MAX_AQUARIUM_SLOTS,
@@ -53,8 +52,8 @@ import { rollFishPersonality, sanitizeFishPersonality } from './fishPersonalitie
 import { claimDailyCheckIn, getDailyCheckIn, recoverDailyCheckInClock, sanitizeDailyCheckIn } from './dailyCheckIn.js';
 import { ACHIEVEMENTS, ACHIEVEMENT_COUNTERS, achievementMetrics, awardAchievements, sanitizeAchievements } from './achievements.js';
 import { affectionLevel, randomFishName, sanitizeFishName } from './aquariumLife.js';
-import { defaultPlatform } from '../platform/adapter.js';
 import { getWeatherById } from './weatherSystem.js';
+import { nonNegative } from './saveNumbers.js';
 import {
   SEASONAL_EVENTS, createSeasonalQuestGroup, getActiveSeasonalEvent, getSeasonalWeather,
   sanitizeSeasonalQuests, seasonalEventEnded,
@@ -91,8 +90,9 @@ const SAVE_KEY = 'kitty_fishing_save_v1';
  * - 13：GPT-14 追加挂机鱼篓，rodLevel 支持 Lv.5。
  * - 18：GPT-24 追加 basketLevel，rodLevel 支持 Lv.7。
  * - 19：GPT-25 保存诱鱼香和广告加成的真实结束时间。
+ * - 20：GPT-33 将颈饰和旧围巾合并迁移到尾巴槽。
  */
-export const SAVE_SCHEMA_VERSION = 19;
+export const SAVE_SCHEMA_VERSION = 20;
 const MAX_SEEN_HINTS = 64;
 const MAX_OFFLINE_SECONDS = 8 * 3600;
 
@@ -127,8 +127,8 @@ function createDailyQuests() {
  */
 export function migrateSave(data, nowMs = Date.now()) {
   if (!data || typeof data !== 'object') return data;
-  const out = { ...data };
-  const version = Number(out.schemaVersion) || 1;
+  const out = data && typeof data === 'object' && !Array.isArray(data) ? { ...data } : {};
+  const version = Math.floor(nonNegative(out.schemaVersion)) || 1;
 
   if (version < 2) {
     // v1 -> v2：没有海域与鱼饵，补默认值；海域会在 load() 末尾按图鉴进度自动解锁
@@ -149,8 +149,6 @@ export function migrateSave(data, nowMs = Date.now()) {
     out.feedBuffUntil = 0;
     out.selectedSkin = DEFAULT_SKIN_ID;
     out.unlockedSkins = [DEFAULT_SKIN_ID];
-    out.selectedScarf = DEFAULT_SCARF_ID;
-    out.unlockedScarves = [DEFAULT_SCARF_ID];
   }
   if (version < 6) {
     // v5 -> v6：还没看过广告
@@ -174,23 +172,22 @@ export function migrateSave(data, nowMs = Date.now()) {
     // 以前没有金色个体。
     out.collectionMilestones = 0;
     if (out.encyclopedia && typeof out.encyclopedia === 'object') {
-      /** @type {Record<string, any>} */
-      const dex = {};
+      const dex = new Map();
       for (const [id, entry] of Object.entries(out.encyclopedia)) {
         const sp = findSpecies(id);
         if (!sp || !entry || typeof entry !== 'object') {
-          dex[id] = entry;
+          dex.set(id, entry);
           continue;
         }
-        const maxCm = Number(entry.maxCm) || 0;
-        dex[id] = {
+        const maxCm = nonNegative(entry.maxCm);
+        dex.set(id, {
           ...entry,
           huge: getSizeTier(sp, maxCm).id === 'huge',
           giant: maxCm >= getGiantCm(sp),
           golden: 0,
-        };
+        });
       }
-      out.encyclopedia = dex;
+      out.encyclopedia = Object.fromEntries(dex);
     }
   }
 
@@ -207,7 +204,7 @@ export function migrateSave(data, nowMs = Date.now()) {
   const rawInv = out.baitInventory && typeof out.baitInventory === 'object' ? out.baitInventory : {};
   for (const bait of BAITS) {
     if (!bait.consumable) continue;
-    const n = Math.floor(Number(rawInv[bait.id]) || 0);
+    const n = Math.floor(nonNegative(rawInv[bait.id]));
     if (n > 0) inventory[bait.id] = n;
   }
   out.baitInventory = inventory;
@@ -220,21 +217,9 @@ export function migrateSave(data, nowMs = Date.now()) {
   out.unlockedDecors = [...new Set(decors)];
   if (!out.unlockedDecors.includes(out.equippedDecorId)) out.equippedDecorId = null;
 
-  // 生态缸：最多保留 MAX_AQUARIUM_SLOTS 条；容量取整、夹在 [4, 8]，且不小于现有鱼数
-  if (Array.isArray(out.aquarium) && out.aquarium.length > MAX_AQUARIUM_SLOTS) {
-    out.aquarium = out.aquarium.slice(0, MAX_AQUARIUM_SLOTS);
-  }
-  const fishCount = Array.isArray(out.aquarium) ? out.aquarium.length : 0;
-  const cap = Math.floor(Number(out.aquariumCapacity));
-  out.aquariumCapacity = Math.max(
-    BASE_AQUARIUM_SLOTS,
-    Math.min(MAX_AQUARIUM_SLOTS, Number.isFinite(cap) ? cap : BASE_AQUARIUM_SLOTS),
-    fishCount
-  );
-
-  out.fishFood = Math.max(0, Math.floor(Number(out.fishFood) || 0));
-  const until = Number(out.feedBuffUntil);
-  out.feedBuffUntil = Number.isFinite(until) && until > 0 ? until : 0;
+  out.fishFood = Math.floor(nonNegative(out.fishFood));
+  out.feedBuffUntil = Math.min(nonNegative(out.feedBuffUntil), nowMs + FEED_BUFF.maxSeconds * 1000);
+  out.lastActiveAt = Math.min(nonNegative(out.lastActiveAt, nowMs), nowMs);
 
   const cleanOwned = (list, catalog, fallback) => {
     const ids = Array.isArray(list) ? list.filter((id) => typeof id === 'string' && catalog.some((c) => c.id === id)) : [];
@@ -243,10 +228,8 @@ export function migrateSave(data, nowMs = Date.now()) {
   };
   out.unlockedSkins = cleanOwned(out.unlockedSkins, KITTY_SKINS, DEFAULT_SKIN_ID);
   if (!out.unlockedSkins.includes(out.selectedSkin)) out.selectedSkin = DEFAULT_SKIN_ID;
-  out.unlockedScarves = cleanOwned(out.unlockedScarves, KITTY_SCARVES, DEFAULT_SCARF_ID);
-  if (!out.unlockedScarves.includes(out.selectedScarf)) out.selectedScarf = DEFAULT_SCARF_ID;
 
-  sanitizeCoreFields(out, version);
+  sanitizeCoreFields(out, version, nowMs);
   sanitizeAdFields(out);
   for (const [key, maxSeconds] of Object.entries({
     legendaryIncenseUntil: LEGENDARY_INCENSE.maxSeconds,
@@ -257,7 +240,7 @@ export function migrateSave(data, nowMs = Date.now()) {
   }
   if (version < 19) delete out.adCounts.legendary_boost;
   const hints = version >= 10 && Array.isArray(out.seenHints) ? out.seenHints : [];
-  out.seenHints = [...new Set(hints.filter((id) => typeof id === 'string'))].slice(-MAX_SEEN_HINTS);
+  out.seenHints = [...new Set(hints.filter((id) => typeof id === 'string' && id.length > 0))].slice(-MAX_SEEN_HINTS);
 
   const today = todayKey(nowMs);
   const foodCounts = version >= 11 && out.fishFoodPurchaseDate === today ? out.fishFoodPurchaseCounts : null;
@@ -272,10 +255,14 @@ export function migrateSave(data, nowMs = Date.now()) {
   }
   delete out.returnBonusUntil;
 
-  out.accessories = sanitizeAccessories(version >= 12 ? out.accessories : null, {
+  const accessories = version >= 12 ? out.accessories : null;
+  out.accessories = sanitizeAccessories(version < 20 ? {
+    ...accessories, tail: migrateTailAccessories(accessories, out),
+  } : accessories, {
     head: { equipped: out.selectedHat, unlocked: out.unlockedHats },
-    neck: { equipped: out.selectedScarf, unlocked: out.unlockedScarves },
   });
+  delete out.selectedScarf;
+  delete out.unlockedScarves;
   out.achievements = sanitizeAchievements(version >= 15 ? out.achievements : null);
   awardAchievements(out.achievements, achievementMetrics(out, out.achievements));
   out.dailyCheckIn = sanitizeDailyCheckIn(version >= 16 ? out.dailyCheckIn : null);
@@ -286,6 +273,28 @@ export function migrateSave(data, nowMs = Date.now()) {
 
 /** @typedef {import('./catfishData.js').AccessorySlot} AccessorySlot */
 /** @typedef {{ equipped: string | null, unlocked: string[] }} AccessoryState */
+
+/** @param {unknown} id */
+function tailIdFromLegacy(id) {
+  return typeof id === 'string' && Object.prototype.hasOwnProperty.call(LEGACY_TAIL_IDS, id)
+    ? LEGACY_TAIL_IDS[id] : null;
+}
+
+/** @param {any} accessories @param {any} save */
+function migrateTailAccessories(accessories, save) {
+  const neck = accessories?.neck;
+  const tail = accessories?.tail;
+  const unlocked = new Set([
+    ...(Array.isArray(neck?.unlocked) ? neck.unlocked.map(tailIdFromLegacy) : []),
+    ...(Array.isArray(save.unlockedScarves) ? save.unlockedScarves.map(tailIdFromLegacy) : []),
+    ...(Array.isArray(tail?.unlocked) ? tail.unlocked : []),
+  ].filter(id => getKittyAccessory('tail', id)));
+  // 以新槽、旧槽、最旧的围巾字段为序；明确卸下时不恢复过时的佩戴项。
+  const neckEquipped = neck?.equipped;
+  const equipped = [tail?.equipped, neckEquipped === null || neckEquipped === 'none' ? null : tailIdFromLegacy(neckEquipped) ?? undefined,
+    tailIdFromLegacy(save.selectedScarf)].find(id => id === null || unlocked.has(id)) ?? null;
+  return { equipped, unlocked: [...unlocked] };
+}
 
 /** @param {any} raw @param {Partial<Record<AccessorySlot, AccessoryState>>} [legacy]
  * @returns {Record<AccessorySlot, AccessoryState>}
@@ -305,14 +314,20 @@ function sanitizeAccessories(raw, legacy = {}) {
 }
 
 /**
- * GameState 需要的平台能力：存储必需，now 可选（缺省用 Date.now）。
- * @typedef {Pick<import('../platform/adapter.js').PlatformPort, 'loadStorage' | 'saveStorage'> & { now?: () => number }} StatePlatform
+ * GameState 的可选端口。未提供存储时，状态只留在当前实例里。
+ * @typedef {{ loadStorage?: (key: string) => any, saveStorage?: (key: string, value: any) => void, now?: () => number }} StatePlatform
  */
 
-/** 非负有限数；其他情况取 fallback @param {any} v @param {number} fallback */
-function nonNegative(v, fallback = 0) {
-  const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? n : fallback;
+// 依照实际持有顺序保留合法记录，同一 UID 只在一个容器里出现。
+function takeDistinctFish(list, usedUids, limit) {
+  const result = [];
+  for (const fish of list) {
+    if (result.length >= limit) break;
+    if (usedUids.has(fish.uid)) continue;
+    usedUids.add(fish.uid);
+    result.push(fish);
+  }
+  return result;
 }
 
 /**
@@ -325,63 +340,49 @@ function nonNegative(v, fallback = 0) {
  * - 帽子：去掉未知 id，保证有草帽；戴着的帽子没解锁就换回草帽。
  * @param {any} out
  * @param {number} version
+ * @param {number} nowMs
  */
-function sanitizeCoreFields(out, version) {
+function sanitizeCoreFields(out, version, nowMs) {
   for (const key of ['shells', 'purrCoins', 'pendingPurr', 'totalCaught']) {
     if (key in out) out[key] = nonNegative(out[key]);
   }
 
-  if (Array.isArray(out.aquarium)) out.aquarium = sanitizeFishList(out.aquarium, 'restored', version);
+  const usedUids = new Set();
+  out.aquarium = takeDistinctFish(sanitizeFishList(out.aquarium, 'restored', version, nowMs), usedUids, MAX_AQUARIUM_SLOTS);
+  const cap = Math.floor(nonNegative(out.aquariumCapacity, BASE_AQUARIUM_SLOTS));
+  out.aquariumCapacity = Math.max(BASE_AQUARIUM_SLOTS, out.aquarium.length, Math.min(MAX_AQUARIUM_SLOTS, cap));
 
   // M3-08 收藏陈列柜：每条鱼按生态缸同样的规则清洗；只留巨型或金色个体；最多 maxSlots 条；
   // 格数取整夹在 [0, maxSlots]，且不小于展出的鱼数（绝不丢鱼）
   if ('showcase' in out || 'showcaseSlots' in out) {
-    const list = Array.isArray(out.showcase) ? sanitizeFishList(out.showcase, 'showcase', version) : [];
-    out.showcase = list.filter(isShowcaseEligible).slice(0, SHOWCASE.maxSlots);
+    const list = sanitizeFishList(out.showcase, 'showcase', version, nowMs);
+    out.showcase = takeDistinctFish(list.filter(isShowcaseEligible), usedUids, SHOWCASE.maxSlots);
     const slots = Math.floor(nonNegative(out.showcaseSlots));
     out.showcaseSlots = Math.max(out.showcase.length, Math.min(SHOWCASE.maxSlots, slots));
   }
 
   const maxRod = version < 13 ? 4 : version < 18 ? 5 : ROD_UPGRADES.length;
-  const rod = Number(out.rodLevel);
-  out.rodLevel = Number.isFinite(rod) ? Math.max(1, Math.min(maxRod, Math.floor(rod))) : 1;
+  out.rodLevel = Math.max(1, Math.min(maxRod, Math.floor(nonNegative(out.rodLevel, 1))));
   const autoFishing = getAutoFishingProfile(out.rodLevel);
   const basketLevel = version >= 18 && autoFishing ? Math.floor(nonNegative(out.basketLevel)) : 1;
   out.basketLevel = Math.max(1, Math.min(BASKET_UPGRADES.length, basketLevel));
   const basketCapacity = BASKET_UPGRADES[out.basketLevel - 1].capacity;
 
   const dataFishBasket = out.fishBasket;
-  const usedUids = new Set([
-    ...(Array.isArray(out.aquarium) ? out.aquarium.slice(0, MAX_AQUARIUM_SLOTS) : []),
-    ...(out.showcase || []),
-  ].map((fish) => fish.uid));
-  out.fishBasket = [];
-  if (autoFishing && Array.isArray(dataFishBasket)) {
-    for (const fish of sanitizeFishList(dataFishBasket, 'basket', version)) {
-      const species = getSpeciesById(fish.speciesId);
-      if (usedUids.has(fish.uid) || !species) continue;
-      // 已入篓的传说在诱鱼香到期后仍要保留。
-      const knownLegendary = version >= 19 && species.rarity === 'legendary' &&
-        Number(out.encyclopedia?.[species.id]?.count) > 0;
-      if (!knownLegendary && !getAutoFishingRarityWeight(out.rodLevel, species.rarity)) continue;
-      usedUids.add(fish.uid);
-      out.fishBasket.push(fish);
-      if (out.fishBasket.length === basketCapacity) break;
-    }
-  }
 
   // 图鉴：认识的鱼种清洗次数（至少 1）、纪录体长（非负）和 M3-07 收藏星字段；
   // 不认识的条目原样保留（以后若重命名鱼种 id 还能映射回来），它们不计入已发现数和收藏星。
   if ('encyclopedia' in out) {
     /** @type {Record<string, any>} */
-    const dex = {};
-    const raw = out.encyclopedia && typeof out.encyclopedia === 'object' ? out.encyclopedia : {};
+    const dex = new Map();
+    const raw = out.encyclopedia && typeof out.encyclopedia === 'object' && !Array.isArray(out.encyclopedia) ? out.encyclopedia : {};
     for (const [id, entry] of Object.entries(raw)) {
-      if (!findSpecies(id) || !entry || typeof entry !== 'object') {
-        dex[id] = entry;
+      if (!findSpecies(id)) {
+        dex.set(id, entry);
         continue;
       }
-      dex[id] = {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const clean = {
         ...entry,
         count: Math.max(1, Math.floor(nonNegative(entry.count))),
         maxCm: nonNegative(entry.maxCm),
@@ -389,10 +390,19 @@ function sanitizeCoreFields(out, version) {
         giant: entry.giant === true,
         golden: Math.floor(nonNegative(entry.golden)),
       };
-      if (!Number.isFinite(entry.firstCaughtAt) || entry.firstCaughtAt < 0) delete dex[id].firstCaughtAt;
+      if (!Number.isFinite(entry.firstCaughtAt) || entry.firstCaughtAt < 0) delete clean.firstCaughtAt;
+      else clean.firstCaughtAt = Math.min(entry.firstCaughtAt, nowMs);
+      dex.set(id, clean);
     }
-    out.encyclopedia = dex;
+    out.encyclopedia = Object.fromEntries(dex);
   }
+  const eligibleBasketFish = autoFishing ? sanitizeFishList(dataFishBasket, 'basket', version, nowMs).filter((fish) => {
+    const species = getSpeciesById(fish.speciesId);
+    // 已入篓的传说在诱鱼香到期后仍要保留。
+    const knownLegendary = version >= 19 && species.rarity === 'legendary' && out.encyclopedia?.[species.id]?.count > 0;
+    return knownLegendary || getAutoFishingRarityWeight(out.rodLevel, species.rarity) > 0;
+  }) : [];
+  out.fishBasket = takeDistinctFish(eligibleBasketFish, usedUids, basketCapacity);
   if ('collectionMilestones' in out) {
     out.collectionMilestones = Math.min(COLLECTION_MILESTONES.length, Math.floor(nonNegative(out.collectionMilestones)));
   }
@@ -413,16 +423,18 @@ function sanitizeCoreFields(out, version) {
 /**
  * 清洗一组鱼（生态缸 / 陈列柜 / 鱼篓）：丢掉不是对象或鱼种 id 不认识的条目；体长夹在 [minCm, 成长上限]；
  * 缺 uid 时补一个（前缀 + 序号 + 鱼种 id）；fedAt、caughtAt 取非负数；golden 只在为 true 时保留。
- * @param {any[]} list
+ * @param {any} list
  * @param {string} uidPrefix
  * @param {number} version
+ * @param {number} nowMs
  */
-function sanitizeFishList(list, uidPrefix, version) {
+function sanitizeFishList(list, uidPrefix, version, nowMs) {
+  if (!Array.isArray(list)) return [];
   return list
     .filter((f) => f && typeof f === 'object' && typeof f.speciesId === 'string' && findSpecies(f.speciesId))
     .map((f, i) => {
       const sp = /** @type {import('./catfishData.js').CatfishSpecies} */ (findSpecies(f.speciesId));
-      const cm = Number(f.cm);
+      const cm = nonNegative(f.cm, sp.minCm);
       const { golden, name, affection, petAt, affectionDate, affectionToday, ...rest } = f;
       const uid = typeof f.uid === 'string' && f.uid ? f.uid : `${uidPrefix}_${i}_${sp.id}`;
       const personality = sanitizeFishPersonality(version >= 14 ? f.personality : null, uid, sp.rarity);
@@ -438,10 +450,10 @@ function sanitizeFishList(list, uidPrefix, version) {
         personality,
         // M3-03 起缸里的鱼能长到 maxCm × 1.25
         cm: Number.isFinite(cm) ? Math.min(getGrowthCapCm(sp), Math.max(sp.minCm, cm)) : sp.minCm,
-        caughtAt: nonNegative(f.caughtAt),
-        fedAt: nonNegative(f.fedAt),
+        caughtAt: Math.min(nonNegative(f.caughtAt), nowMs),
+        fedAt: Math.min(nonNegative(f.fedAt), nowMs),
         affection: value,
-        petAt: version >= 9 ? nonNegative(petAt) : 0,
+        petAt: version >= 9 ? Math.min(nonNegative(petAt), nowMs) : 0,
         affectionDate: date,
         affectionToday: date ? Math.min(value, AQUARIUM_AFFECTION.dailyMax, Math.floor(nonNegative(affectionToday))) : 0,
         ...(cleanName ? { name: cleanName } : {}),
@@ -502,7 +514,7 @@ function sanitizeAdFields(out) {
   const counts = {};
   const rawCounts = out.adCounts && typeof out.adCounts === 'object' ? out.adCounts : {};
   for (const kind of Object.keys(AD_REWARDS)) {
-    const n = Math.floor(Number(rawCounts[kind]) || 0);
+    const n = Math.floor(nonNegative(rawCounts[kind]));
     if (n > 0) counts[kind] = n;
   }
   out.adCounts = counts;
@@ -510,26 +522,28 @@ function sanitizeAdFields(out) {
   const progress = {};
   const rawProg = out.adUnlockProgress && typeof out.adUnlockProgress === 'object' ? out.adUnlockProgress : {};
   for (const item of premiumItems()) {
-    const n = Math.floor(Number(rawProg[item.key]) || 0);
+    // v20 旧版和更早的广告进度都曾使用围巾分类。
+    const legacy = item.key === 'tail:fish_pendant' ? rawProg['scarf:fish_pendant'] : 0;
+    const n = Math.floor(Math.max(nonNegative(rawProg[item.key]), nonNegative(legacy)));
     if (n > 0) progress[item.key] = Math.min(n, item.premium.ads);
   }
   out.adUnlockProgress = progress;
-  out.questRerolls = Math.max(0, Math.floor(Number(out.questRerolls) || 0));
+  out.questRerolls = Math.floor(nonNegative(out.questRerolls));
 }
 
 /**
  * 所有珍稀装扮：key 形如 "skin:black_cat"
- * @returns {Array<{ key: string, kind: 'skin' | 'hat' | 'scarf', id: string, premium: { ads: number, productId: string } }>}
+ * @returns {Array<{ key: string, kind: 'skin' | 'hat' | 'tail', id: string, premium: { ads: number, productId: string } }>}
  */
 function premiumItems() {
-  /** @type {Array<{ key: string, kind: 'skin' | 'hat' | 'scarf', id: string, premium: { ads: number, productId: string } }>} */
+  /** @type {Array<{ key: string, kind: 'skin' | 'hat' | 'tail', id: string, premium: { ads: number, productId: string } }>} */
   const out = [];
-  const add = (/** @type {'skin' | 'hat' | 'scarf'} */ kind, /** @type {any[]} */ list) => {
+  const add = (/** @type {'skin' | 'hat' | 'tail'} */ kind, /** @type {any[]} */ list) => {
     for (const it of list) if (it.premium) out.push({ key: `${kind}:${it.id}`, kind, id: it.id, premium: it.premium });
   };
   add('skin', KITTY_SKINS);
   add('hat', KITTY_HATS);
-  add('scarf', KITTY_SCARVES);
+  add('tail', KITTY_ACCESSORIES.tail);
   return out;
 }
 
@@ -539,8 +553,8 @@ function findSpecies(id) {
 }
 
 export class GameState {
-  /** @param {StatePlatform} [platform] 不传时使用浏览器 / 小游戏的默认平台端口 */
-  constructor(platform = defaultPlatform) {
+  /** @param {StatePlatform} [platform] */
+  constructor(platform = {}) {
     this.platform = platform;
     this.shells = 30;
     this.purrCoins = 0;
@@ -626,8 +640,8 @@ export class GameState {
     return typeof this.platform.now === 'function' ? this.platform.now() : Date.now();
   }
 
-  load(raw = this.platform.loadStorage(SAVE_KEY)) {
-    if (!raw || typeof raw !== 'object') return;
+  load(raw = this.platform.loadStorage?.(SAVE_KEY)) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
     const nowMs = this.now();
     const data = migrateSave(raw, nowMs);
     this.seenHints = data.seenHints;
@@ -713,7 +727,14 @@ export class GameState {
 
   /** 抽委托用的上下文：已解锁海域、已发现鱼种 @returns {import('./quests.js').QuestContext} */
   questContext() {
-    return { unlockedBiomes: this.unlockedBiomes, discoveredIds: new Set(Object.keys(this.encyclopedia)) };
+    return {
+      unlockedBiomes: this.unlockedBiomes,
+      discoveredIds: new Set(Object.keys(this.encyclopedia)),
+      rodCharm: this.accessories.rod_charm.unlocked.length > 0,
+      incense: this.shells >= LEGENDARY_INCENSE.costShells || this.getLegendaryIncenseSeconds() > 0,
+      autoFishing: Boolean(getAutoFishingProfile(this.rodLevel)),
+      personalities: new Set(this.aquarium.map((fish) => fish.personality).filter(Boolean)),
+    };
   }
 
   /** 全部委托（每日在前、每周在后） */
@@ -727,12 +748,16 @@ export class GameState {
    */
   applyQuestEvent(ev) {
     const seasonalDefs = this.getSeasonalEvent()?.quests;
+    let changed = false;
     for (const q of this.getAllQuests()) {
       const def = getQuestDef(q.id) || seasonalDefs?.find(item => item.id === q.id);
-      if (!def || q.claimed) continue;
+      if (!def || q.claimed || q.progress >= q.target) continue;
       const inc = questIncrement(def, ev, getSpeciesById);
-      if (inc > 0) q.progress = Math.min(q.target, q.progress + inc);
+      if (inc <= 0) continue;
+      q.progress = Math.min(q.target, q.progress + inc);
+      changed = true;
     }
+    return changed;
   }
 
 
@@ -757,7 +782,7 @@ export class GameState {
       ? Math.floor(base * (1 + RETURN_BONUS.offlineBonus)) : base;
     this.offlineEarned = earned;
     this.offlineReturnBonus = earned - base;
-    this.pendingPurr += earned;
+    this.pendingPurr = nonNegative(this.pendingPurr + earned);
     this.offlineDoubled = false;
     return earned;
   }
@@ -790,7 +815,7 @@ export class GameState {
   save() {
     this.achievementNotices.push(...awardAchievements(this.achievements, achievementMetrics(this)));
     this.lastActiveAt = this.now();
-    this.platform.saveStorage(SAVE_KEY, this.getSaveSnapshot());
+    this.platform.saveStorage?.(SAVE_KEY, this.getSaveSnapshot());
   }
 
   getSaveSnapshot() {
@@ -830,8 +855,6 @@ export class GameState {
       feedBuffUntil: this.feedBuffUntil,
       selectedSkin: this.selectedSkin,
       unlockedSkins: this.unlockedSkins,
-      selectedScarf: this.selectedScarf,
-      unlockedScarves: this.unlockedScarves,
       adDate: this.adDate,
       legendaryIncenseUntil: this.legendaryIncenseUntil,
       legendaryAdUntil: this.legendaryAdUntil,
@@ -1019,7 +1042,8 @@ export class GameState {
     const fish = this.aquarium.find((item) => item.uid === uid);
     if (!fish) return 0;
     const added = applyAffectionGain(fish, source, this.now());
-    if (added > 0) this.save();
+    const petProgress = source === 'pet' && this.applyQuestEvent({ type: 'pet_personality', personality: fish.personality });
+    if (added > 0 || petProgress) this.save();
     return added;
   }
 
@@ -1229,6 +1253,9 @@ export class GameState {
       isNew,
       biomeId: opts.biomeId ?? this.currentBiomeId,
       weatherId: this.getCurrentWeather().id,
+      manual: !basketFish,
+      rodCharm: Boolean(this.accessories.rod_charm.equipped),
+      incense: this.getLegendaryIncenseSeconds() > 0,
     });
 
     const { shellValue, foodValue } = this._catchReleaseValue(sp, cm);
@@ -1236,6 +1263,7 @@ export class GameState {
     if (basketFish) {
       if (golden) basketFish.golden = true;
       this.fishBasket.push(basketFish);
+      if (this.fishBasket.length === this.getBasketCapacity()) this.applyQuestEvent({ type: 'auto_basket_full' });
     }
     this.save();
     return {
@@ -1735,10 +1763,10 @@ export class GameState {
     return this.buyOrEquipCosmetic(KITTY_SKINS, 'unlockedSkins', 'selectedSkin', skinId);
   }
 
-  /** @param {string} scarfId `none` 表示摘下配饰 */
-  buyOrEquipScarf(scarfId) {
-    if (scarfId === DEFAULT_SCARF_ID) return this.unequipAccessory('neck');
-    return KITTY_SCARVES.some(({ id }) => id === scarfId) && this.buyOrEquipAccessory('neck', scarfId);
+  /** 供现有工坊回调使用。@param {string} id */
+  buyOrEquipTailAccessory(id) {
+    if (id === 'none') return this.unequipAccessory('tail');
+    return this.buyOrEquipAccessory('tail', id);
   }
 
   /** @param {AccessorySlot} slot @param {string} id */
@@ -1768,21 +1796,8 @@ export class GameState {
   // 旧工坊和存档导出使用的兼容视图。
   get selectedHat() { return this.accessories.head.equipped; }
   get unlockedHats() { return this.accessories.head.unlocked; }
-  get selectedScarf() {
-    const id = this.accessories.neck.equipped;
-    return KITTY_SCARVES.some((item) => item.id === id) ? id : DEFAULT_SCARF_ID;
-  }
-  get unlockedScarves() {
-    const unlocked = this.accessories.neck.unlocked;
-    return [DEFAULT_SCARF_ID, ...unlocked.filter((id) => KITTY_SCARVES.some((item) => item.id === id))];
-  }
-
   getSelectedSkin() {
     return KITTY_SKINS.find((k) => k.id === this.selectedSkin) || KITTY_SKINS[0];
-  }
-
-  getSelectedScarf() {
-    return KITTY_SCARVES.find((k) => k.id === this.selectedScarf) || KITTY_SCARVES[0];
   }
 
   // ---------- M3-01 生态缸扩容 ----------
@@ -2112,7 +2127,7 @@ export class GameState {
         break;
       }
       case 'unlock_item': {
-        const item = /** @type {{ key: string, kind: 'skin' | 'hat' | 'scarf', id: string, premium: { ads: number } }} */ (
+        const item = /** @type {{ key: string, kind: 'skin' | 'hat' | 'tail', id: string, premium: { ads: number } }} */ (
           premiumItems().find((it) => it.kind === arg.kind && it.id === arg.id)
         );
         const n = (this.adUnlockProgress[item.key] || 0) + 1;
@@ -2132,7 +2147,7 @@ export class GameState {
 
   /**
    * 珍稀装扮的看广告进度
-   * @param {'skin' | 'hat' | 'scarf'} kind @param {string} id
+   * @param {'skin' | 'hat' | 'tail'} kind @param {string} id
    * @returns {null | { progress: number, need: number, owned: boolean, productId: string }}
    */
   getPremiumProgress(kind, id) {
@@ -2146,15 +2161,15 @@ export class GameState {
     };
   }
 
-  /** @param {'skin' | 'hat' | 'scarf'} kind @param {string} id */
+  /** @param {'skin' | 'hat' | 'tail'} kind @param {string} id */
   ownsCosmetic(kind, id) {
-    const list = kind === 'skin' ? this.unlockedSkins : kind === 'hat' ? this.unlockedHats : this.unlockedScarves;
+    const list = kind === 'skin' ? this.unlockedSkins : kind === 'hat' ? this.unlockedHats : this.accessories.tail.unlocked;
     return list.includes(id);
   }
 
   /**
    * 直接获得一件装扮（看广告解锁完成、或充值发货）；equip 为 true 时顺便换上。
-   * @param {'skin' | 'hat' | 'scarf'} kind @param {string} id @param {boolean} [equip]
+   * @param {'skin' | 'hat' | 'tail'} kind @param {string} id @param {boolean} [equip]
    */
   grantCosmetic(kind, id, equip = false) {
     if (kind === 'skin') {
@@ -2162,7 +2177,7 @@ export class GameState {
       if (equip) this.selectedSkin = id;
       return;
     }
-    const slot = kind === 'hat' ? 'head' : 'neck';
+    const slot = kind === 'hat' ? 'head' : 'tail';
     if (!getKittyAccessory(slot, id)) return;
     const entry = this.accessories[slot];
     if (!entry.unlocked.includes(id)) entry.unlocked.push(id);
@@ -2183,7 +2198,7 @@ export class GameState {
     this.fishFood += g.fishFood || 0;
     for (const id of g.skins || []) this.grantCosmetic('skin', id);
     for (const id of g.hats || []) this.grantCosmetic('hat', id);
-    for (const id of g.scarves || []) this.grantCosmetic('scarf', id);
+    for (const id of g.tailAccessories || []) this.grantCosmetic('tail', id);
     this.save();
     return true;
   }

@@ -2,7 +2,7 @@
 import {
   getCatfishImage,
   getKittyHatImage,
-  getKittyScarfImage,
+  getKittyRigImage,
   getKittySkinImage,
   getPierImage,
   getSceneImageForBiome,
@@ -10,6 +10,7 @@ import {
   getWeatherSkyImage,
   hasPendingImageLoads,
 } from '../render/assetLoader.js';
+import { SAKURA_HAIRPIN_ID } from '../core/seasonalEvents.js';
 import { kittyRigImages, kittySkinRig, loadKittyRig } from '../render/kittyRig.js';
 
 const FISHING_ICONS = /** @type {const} */ ([
@@ -63,17 +64,18 @@ export function createWechatStartup(app) {
     renderer.syncShadowsForBiome(biomeId, renderer.width, renderer.height, renderer.height * 0.44);
     for (const { speciesId } of renderer.shadows) getCatfishImage(speciesId);
 
-    if (rigPending) return;
     const skinId = state.selectedSkin || 'orange_tabby';
     const hat = state.selectedHat;
-    const scarf = state.selectedScarf;
+    const tail = state.accessories.tail.equipped;
+    if (hat === SAKURA_HAIRPIN_ID) getKittyRigImage('accessories', `hat_${hat}.png`);
+    if (tail) getKittyRigImage('accessories', `tail_${tail}.png`);
+    if (rigPending) return;
     if (kittySkinRig(renderer.kittyRig, skinId)?.partsAvailable) {
-      const parts = kittyRigImages(skinId, hat, scarf, undefined, state.accessories);
+      const parts = kittyRigImages(skinId, hat, state.accessories);
       if (parts.body && parts.head && parts.tail && parts.arm_front) return;
     }
     getKittySkinImage(skinId);
     getKittyHatImage(hat);
-    getKittyScarfImage(scarf);
   };
 
   /** @param {CanvasRenderingContext2D} ctx @param {{ width: number, height: number }} viewport @param {number} nowMs */

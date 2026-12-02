@@ -1,4 +1,5 @@
 import { dayKey } from './quests.js';
+import { nonNegative } from './saveNumbers.js';
 
 export const CHECK_IN_REWARDS = [
   { food: 1 },
@@ -20,7 +21,7 @@ function dayOrdinal(value) {
 
 export function sanitizeDailyCheckIn(raw) {
   const validDate = dayOrdinal(raw?.lastDate) >= 0;
-  const safeNumber = (value, cap) => Math.min(cap, Math.max(0, Math.floor(Number(value) || 0)));
+  const safeNumber = (value, cap) => Math.min(cap, Math.floor(nonNegative(value)));
   return {
     progress: validDate ? safeNumber(raw.progress, CHECK_IN_REWARDS.length - 1) : 0,
     rounds: validDate ? safeNumber(raw.rounds, Number.MAX_SAFE_INTEGER) : 0,

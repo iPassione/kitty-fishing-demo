@@ -1,4 +1,5 @@
 import { dayKey, makeQuest } from './quests.js';
+import { nonNegative } from './saveNumbers.js';
 import { getWeatherAt, getWeatherById } from './weatherSystem.js';
 
 export const SAKURA_HAIRPIN_ID = 'head_sakura_hairpin';
@@ -75,8 +76,7 @@ export function createSeasonalQuestGroup(event, saved) {
     settled: saved?.settled === true,
     quests: (event.quests || []).map(def => {
       const stored = rows.find(row => row?.id === def.id);
-      const progress = Number(stored?.progress);
-      return makeQuest(def, Number.isFinite(progress) ? progress : 0, stored?.claimed === true);
+      return makeQuest(def, nonNegative(stored?.progress), stored?.claimed === true);
     }),
   };
 }

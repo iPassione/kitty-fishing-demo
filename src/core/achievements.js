@@ -1,4 +1,5 @@
 import { AQUARIUM_AFFECTION, CATFISH_SPECIES } from './catfishData.js';
+import { nonNegative } from './saveNumbers.js';
 
 export const ACHIEVEMENT_GROUPS = [
   { id: 'fishing', name: '垂钓', color: '#7899ad' },
@@ -135,7 +136,7 @@ const VALID_IDS = new Set(ACHIEVEMENTS.map(({ id }) => id));
 export const ACHIEVEMENT_COUNTERS = ['perfect', 'pets', 'kittyTouches', 'school', 'bottles', 'rainbow', 'meteor', 'wish'];
 
 export function sanitizeAchievements(raw) {
-  const safeCount = (value) => Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(Number(value) || 0)));
+  const safeCount = (value) => Math.min(Number.MAX_SAFE_INTEGER, Math.floor(nonNegative(value)));
   const earned = Array.isArray(raw?.earned) ? [...new Set(raw.earned.filter(id => VALID_IDS.has(id)))] : [];
   const claimed = Array.isArray(raw?.claimed) ? [...new Set(raw.claimed.filter(id => earned.includes(id)))] : [];
   const title = ACHIEVEMENTS.find(def => def.id === raw?.title && def.title && earned.includes(def.id));

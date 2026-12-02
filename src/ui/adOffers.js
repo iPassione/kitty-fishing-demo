@@ -8,9 +8,47 @@
  */
 import { AD_REWARDS } from '../core/catfishData.js';
 import { THEME, font } from './theme.js';
-import { computeTopBannerLayout } from './layout.js';
-import { expandHitRect, fitText, measureTextWidth } from './canvasUtils.js';
+import { computeTopBannerLayout, layoutRightActionButtons } from './layout.js';
+import { expandHitRect, fitText, fmtNum, measureTextWidth } from './canvasUtils.js';
 import { drawButton } from './widgets.js';
+
+/**
+ * 格式化离线翻倍广告按钮文案（GEM-22：大额收益使用与顶部货币一致的 w 缩写）
+ * @param {number} offlineEarned
+ * @param {number} [multiplier]
+ * @returns {string}
+ */
+export function formatOfflineAdLabel(offlineEarned, multiplier) {
+  const mult = Math.max(1, Number(multiplier != null ? multiplier : AD_REWARDS.double_offline.multiplier) || 2);
+  const amount = Math.max(0, Math.floor((Number(offlineEarned) || 0) * (mult - 1)));
+  const amountText = fmtNum(amount);
+  return mult === 2 ? `▶ 看广告双倍 +${amountText}` : `▶ 看广告 ×${mult} +${amountText}`;
+}
+
+/**
+ * 计算垂钓页右上角离线翻倍广告按钮的尺寸规格（供统一排布使用）
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../core/gameState.js').GameState} state
+ * @param {{ adsAvailable: boolean, adPending: boolean, maxWidth?: number }} opts
+ * @returns {{ id: 'hud:ad:pending' | 'hud:ad:double_offline', label: string, w: number, h: number } | null}
+ */
+export function getOfflineAdOfferSpec(ctx, state, opts) {
+  if (!opts || !opts.adsAvailable) return null;
+  const maxW = opts.maxWidth != null ? opts.maxWidth : Infinity;
+  if (opts.adPending) {
+    const label = '广告播放中…';
+    ctx.font = font(12, 700);
+    const w = Math.min(maxW, Math.ceil(measureTextWidth(ctx, label, 12) + 24));
+    return { id: 'hud:ad:pending', label, w, h: 30 };
+  }
+  if (state.canUseAdReward('double_offline').ok) {
+    const label = formatOfflineAdLabel(state.offlineEarned, AD_REWARDS.double_offline.multiplier);
+    ctx.font = font(12, 700);
+    const w = Math.min(maxW, Math.ceil(measureTextWidth(ctx, label, 12) + 24));
+    return { id: 'hud:ad:double_offline', label, w, h: 30 };
+  }
+  return null;
+}
 
 /**
  * @param {CanvasRenderingContext2D} ctx
@@ -19,6 +57,7 @@ import { drawButton } from './widgets.js';
  *   engine: import('../core/fishingEngine.js').FishingEngine,
  *   layout: import('./layout.js').UiLayout,
  *   topSlots?: ReturnType<typeof computeTopBannerLayout>,
+ *   actionRects?: Record<string, { x: number, y: number, w: number, h: number }>,
  *   activeTab: string,
  *   adsAvailable: boolean,
  *   adPending: boolean,
@@ -28,7 +67,19 @@ import { drawButton } from './widgets.js';
  * }} opts
  */
 export function drawAdOffers(ctx, opts) {
-  const { state, engine, layout, topSlots, activeTab, adsAvailable, adPending, pressedId, paint = true, actions } = opts;
+  const {
+    state,
+    engine,
+    layout,
+    topSlots,
+    actionRects,
+    activeTab,
+    adsAvailable,
+    adPending,
+    pressedId,
+    paint = true,
+    actions,
+  } = opts;
   /** @type {Array<{ id: string, rect: { x: number, y: number, w: number, h: number }, visualRect: { x: number, y: number, w: number, h: number }, onClick: () => void }>} */
   const hitTargets = [];
   if (activeTab !== 'fishing' || !adsAvailable) return { hitTargets };
@@ -43,29 +94,56 @@ export function drawAdOffers(ctx, opts) {
     return { x: layout.contentX + (layout.contentW - w) * 0.5, y, w, h };
   };
 
-  if (adPending) {
-    const rect = centered('广告播放中…', slots.offlineAdY, slots.offlineAdH);
-    if (paint) drawButton(ctx, rect, '广告播放中…', { variant: 'neutral', disabled: true, radius: 15, fontSize: 12 });
+  const resolveTopRightRect = (/** @type {{ id: string, w: number, h: number }} */ spec) => {
+    if (actionRects && actionRects[spec.id]) return actionRects[spec.id];
+    const startY = slots.returnTagSlot ? slots.returnTagSlot.y + slots.returnTagSlot.h + 6 : layout.subBarY + layout.subBarH + 8;
+    const laid = layoutRightActionButtons([spec], {
+      left: layout.innerX,
+      right: layout.innerX + layout.innerW,
+      startY,
+      rowHeight: slots.offlineAdH,
+      gapX: 8,
+      gapY: 6,
+    });
+    return laid.rects[spec.id];
+  };
+
+  const offlineSpec = getOfflineAdOfferSpec(ctx, state, {
+    adsAvailable,
+    adPending,
+    maxWidth: layout.innerW,
+  });
+
+  if (adPending && offlineSpec) {
+    const rect = resolveTopRightRect(offlineSpec);
+    if (paint) {
+      drawButton(ctx, rect, fitText(ctx, offlineSpec.label, Math.max(24, rect.w - 14), 12), {
+        variant: 'neutral',
+        disabled: true,
+        radius: 15,
+        fontSize: 12,
+      });
+    }
     return { hitTargets };
   }
 
-  // 离线收益双倍（GEM-11：纵坐标由 layout.computeTopBannerLayout 统一排在回归标签下方）
-  if (state.canUseAdReward('double_offline').ok) {
-    const mult = Math.max(1, Number(AD_REWARDS.double_offline.multiplier) || 2);
-    const amount = Math.floor(state.offlineEarned * (mult - 1));
-    const label = mult === 2 ? `▶ 看广告双倍 +${amount}` : `▶ 看广告 ×${mult} +${amount}`;
-    const rect = centered(label, slots.offlineAdY, slots.offlineAdH);
+  // 离线收益翻倍（GEM-22：纳入垂钓页右上角统一排布，不与传说/鱼篓重叠）
+  if (offlineSpec && offlineSpec.id === 'hud:ad:double_offline') {
+    const rect = resolveTopRightRect(offlineSpec);
     if (paint) {
-      drawButton(ctx, rect, fitText(ctx, label, rect.w - 16, 12), {
+      drawButton(ctx, rect, fitText(ctx, offlineSpec.label, Math.max(24, rect.w - 14), 12), {
         variant: 'orange',
         pressed: pressedId === 'hud:ad:double_offline',
         radius: 15,
         fontSize: 12,
       });
     }
+    const menuBtn = layout.menuButton;
+    const minTop = Math.max(layout.subBarY + layout.subBarH + 2, menuBtn ? menuBtn.bottom + 2 : 0);
+    const clamp = { x: 0, y: minTop, w: layout.width, h: Math.max(0, layout.height - minTop) };
     hitTargets.push({
       id: 'hud:ad:double_offline',
-      rect: expandHitRect(rect, 40),
+      rect: expandHitRect(rect, 40, clamp),
       visualRect: rect,
       onClick: () => actions.onAdOffer('double_offline'),
     });

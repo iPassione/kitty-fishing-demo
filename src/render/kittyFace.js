@@ -97,4 +97,39 @@ export function drawKittyFace(ctx, pose, anchors, skinId, colors = DEFAULT_FACE_
     }
     ctx.stroke();
   }
+  drawKittySleepBubble(ctx, nx, ny, pose, scale);
+}
+
+export function drawKittySleepBubble(ctx, nx, ny, pose, scale = 1) {
+  const { sleepBubble, bubblePop } = pose;
+  if (!sleepBubble && !bubblePop) return;
+  ctx.save();
+  if (sleepBubble > 0) {
+    const radius = (7 + 25 * sleepBubble) * scale;
+    const x = nx + radius * 0.84;
+    const y = ny + radius * 0.42;
+    ctx.beginPath();
+    ctx.ellipse(x, y, radius, radius * 0.84, -0.28, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(205, 241, 248, 0.54)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(96, 151, 168, 0.78)';
+    ctx.lineWidth = 3.2 * scale;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(x - radius * 0.28, y - radius * 0.32, radius * 0.29, radius * 0.14, -0.46, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.84)';
+    ctx.fill();
+  }
+  if (bubblePop > 0) {
+    ctx.globalAlpha *= bubblePop;
+    ctx.fillStyle = '#ddf6ff';
+    for (let i = 0; i < 5; i++) {
+      const angle = Math.PI * 2 * i / 5;
+      const distance = (27 + 34 * (1 - bubblePop)) * scale;
+      ctx.beginPath();
+      ctx.arc(nx + 20 * scale + Math.cos(angle) * distance, ny + Math.sin(angle) * distance, 4.5 * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
 }

@@ -120,6 +120,7 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => app.onHide());
 
 function loop(now) {
+  globalThis.kittyDebug?.recordFrame?.(now);
   app.frame(now);
   requestAnimationFrame(loop);
 }

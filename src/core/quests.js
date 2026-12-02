@@ -8,6 +8,7 @@
  * - 用日期（或周一日期）做随机种子：同一天怎么重进都是同一批，不能靠重启刷委托。
  * - 不满足 requires 的委托不会被抽到（海域没解锁、够不到珍稀、没有没发现的鱼等）。
  */
+import { nonNegative } from './saveNumbers.js';
 import {
   CATFISH_SPECIES,
   DAILY_QUEST_POOL,
@@ -48,14 +49,24 @@ export const QUEST_KINDS = [
   'feed_tank',
   'release',
   'grow_giant',
+  'catch_with_charm',
+  'catch_incense_legendary',
+  'auto_basket_full',
+  'fishing_event',
+  'pet_personality',
 ];
+const ENCOUNTER_EVENTS = new Set(['school', 'rainbow', 'bottle', 'meteor']);
 
 /**
  * @typedef {import('./catfishData.js').QuestDef} QuestDef
  * @typedef {{ id: string, title: string, kind: string, target: number, progress: number, rewardShells: number, rewardPurr: number, claimed: boolean }} Quest
- * @typedef {{ unlockedBiomes: string[], discoveredIds: Set<string> }} QuestContext
- * @typedef {{ type: 'catch', speciesId: string, cm: number, isNew: boolean, biomeId: string, weatherId: string }
- *   | { type: 'feed_fish', becameGiant: boolean } | { type: 'feed_tank' } | { type: 'release' }} QuestEvent
+ * @typedef {{ unlockedBiomes: string[], discoveredIds: Set<string>, rodCharm?: boolean,
+ *   incense?: boolean, autoFishing?: boolean, personalities?: Set<string> }} QuestContext
+ * @typedef {{ type: 'catch', speciesId: string, cm: number, isNew: boolean, biomeId: string, weatherId: string,
+ *   manual?: boolean, rodCharm?: boolean, incense?: boolean }
+ *   | { type: 'feed_fish', becameGiant: boolean } | { type: 'feed_tank' } | { type: 'release' }
+ *   | { type: 'auto_basket_full' } | { type: 'pet_personality', personality: string }
+ *   | { type: 'fishing_event', id: string }} QuestEvent
  */
 
 /** @param {string} id @returns {QuestDef | null} */
@@ -101,8 +112,7 @@ export function sanitizeQuestList(list) {
     const def = getQuestDef(q.id);
     if (!def) continue;
     seen.add(q.id);
-    const n = Number(q.progress);
-    out.push(makeQuest(def, Number.isFinite(n) ? n : 0, q.claimed === true));
+    out.push(makeQuest(def, nonNegative(q.progress), q.claimed === true));
   }
   return out;
 }
@@ -135,6 +145,10 @@ function reachableSpecies(ctx) {
 export function isQuestEligible(def, ctx) {
   const req = def.requires;
   if (!req) return true;
+  if (req.rodCharm && !ctx.rodCharm) return false;
+  if (req.incense && !ctx.incense) return false;
+  if (req.autoFishing && !ctx.autoFishing) return false;
+  if (req.personality && !ctx.personalities?.has(req.personality)) return false;
   if (req.biome && (!ctx.unlockedBiomes.includes(req.biome) || getSpeciesForBiome(req.biome).length === 0)) return false;
   const reachable = reachableSpecies(ctx);
   if (req.rarityReachable && !reachable.some((sp) => RARITY_RANK[sp.rarity] >= RARITY_RANK[req.rarityReachable])) return false;
@@ -224,6 +238,12 @@ export function questIncrement(def, ev, speciesOf) {
       return ev.type === 'feed_tank' ? 1 : 0;
     case 'release':
       return ev.type === 'release' ? 1 : 0;
+    case 'auto_basket_full':
+      return ev.type === 'auto_basket_full' ? 1 : 0;
+    case 'fishing_event':
+      return ev.type === 'fishing_event' && (def.eventId ? ev.id === def.eventId : ENCOUNTER_EVENTS.has(ev.id)) ? 1 : 0;
+    case 'pet_personality':
+      return ev.type === 'pet_personality' && ev.personality === def.personality ? 1 : 0;
     default:
       break;
   }
@@ -234,6 +254,10 @@ export function questIncrement(def, ev, speciesOf) {
       return 1;
     case 'catch_rarity':
       return RARITY_RANK[sp.rarity] >= RARITY_RANK[def.minRarity || 'rare'] ? 1 : 0;
+    case 'catch_with_charm':
+      return ev.manual && ev.rodCharm && RARITY_RANK[sp.rarity] >= RARITY_RANK[def.minRarity || 'rare'] ? 1 : 0;
+    case 'catch_incense_legendary':
+      return ev.manual && ev.incense && sp.rarity === 'legendary' ? 1 : 0;
     case 'catch_in_biome':
       return ev.biomeId === def.biome ? 1 : 0;
     case 'catch_weather_fish':

@@ -26,6 +26,8 @@ import { drawButton, drawRarityBadge, drawRarityFrame, resolveRarityMeta } from 
 const HEADER_H = 44;
 const CARD_H = 198;
 const GRID_GAP = 8;
+const cardTextByContext = new WeakMap();
+const biographyBySpecies = new WeakMap();
 
 /** 收藏星在卡片上对应的图标 id（GEM-01 / IMG-04，贴图未到时由 icons.js 矢量绘制） @type {Record<string, string>} */
 const MARK_ICONS = {
@@ -47,6 +49,30 @@ function speciesBiomeWeatherText(sp) {
     .map((id) => getWeatherById(id)?.name || id)
     .join('、');
   return `出没：${biomes} · 偏好 ${weathers}`;
+}
+
+// Static card text changes only with the species, discovery status, or layout width.
+function bookCardText(ctx, sp, width, discovered) {
+  let cache = cardTextByContext.get(ctx);
+  if (cache?.width !== width) {
+    cache = { width, cards: new Map() };
+    cardTextByContext.set(ctx, cache);
+  }
+  const key = sp.id + ':' + discovered;
+  let text = cache.cards.get(key);
+  if (!text) {
+    let biography = biographyBySpecies.get(sp);
+    if (biography === undefined) {
+      biography = speciesBiomeWeatherText(sp);
+      biographyBySpecies.set(sp, biography);
+    }
+    ctx.font = font(11, 500);
+    const quote = wrapText(ctx, discovered ? sp.quote : '去水边甩毛线球碰碰运气吧~', width, 2, 11);
+    ctx.font = font(10.5, 600);
+    text = { quote, bio: wrapText(ctx, biography, width, 2, 10.5) };
+    cache.cards.set(key, text);
+  }
+  return text;
 }
 
 /**
@@ -302,10 +328,10 @@ export function drawBookDrawer(ctx, opts) {
 
       // 语录（最多 2 行 11px）
       const quoteY = nameY + 14;
+      const text = bookCardText(ctx, sp, innerW, Boolean(rec));
       ctx.font = font(11, 500);
       ctx.fillStyle = THEME.inkSoft;
-      const quoteText = rec ? sp.quote : '去水边甩毛线球碰碰运气吧~';
-      const quoteLines = wrapText(ctx, quoteText, innerW, 2, 11);
+      const quoteLines = text.quote;
       for (let q = 0; q < quoteLines.length; q++) {
         ctx.fillText(quoteLines[q], thumbX, quoteY + q * 14 + THEME.textYOffset);
       }
@@ -314,7 +340,7 @@ export function drawBookDrawer(ctx, opts) {
       const bioY = quoteY + 30;
       ctx.font = font(10.5, 600);
       ctx.fillStyle = THEME.inkMuted;
-      const bioLines = wrapText(ctx, speciesBiomeWeatherText(sp), innerW, 2, 10.5);
+      const bioLines = text.bio;
       for (let b = 0; b < bioLines.length; b++) {
         ctx.fillText(bioLines[b], thumbX, bioY + b * 13 + THEME.textYOffset);
       }

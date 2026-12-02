@@ -4,14 +4,13 @@
   "layers": [
     "back",
     "tail",
+    "tail_accessory",
     "body",
-    "scarf",
     "head",
     "face",
     "face_accessory",
     "hat",
-    "arm_front",
-    "neck"
+    "arm_front"
   ],
   "accessoryFits": {
     "hat_head_sakura_hairpin": { "offset": [-6, -10] },

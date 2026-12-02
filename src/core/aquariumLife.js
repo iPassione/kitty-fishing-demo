@@ -206,7 +206,7 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
         fish.action = 'petted';
         fish.actionUntil = time + 1.35;
         fish.goal = within(to, fish.radius);
-        emit('petted', fish);
+        emit('petted', fish, { personality: fish.personality });
       }
     } else {
       pointer.rubbing = null;

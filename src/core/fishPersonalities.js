@@ -22,7 +22,7 @@ export function rollFishPersonality(rarity, rng = Math.random) {
 }
 
 export function sanitizeFishPersonality(value, uid, rarity) {
-  if (Object.prototype.hasOwnProperty.call(FISH_PERSONALITIES, value)) return value;
+  if (typeof value === 'string' && Object.prototype.hasOwnProperty.call(FISH_PERSONALITIES, value)) return value;
   let hash = 2166136261;
   for (const char of uid) hash = Math.imul(hash ^ char.codePointAt(0), 16777619);
   hash ^= hash >>> 16;

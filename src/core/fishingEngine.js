@@ -17,10 +17,11 @@ import { createFishingEvents } from './fishingEvents.js';
 import { seasonalSpeciesMultiplier } from './seasonalEvents.js';
 import { createFishMotion, stepFishMotion } from './fishBehavior.js';
 import { getReelParams } from './reelDifficulty.js';
-import { defaultPlatform } from '../platform/adapter.js';
 
 const BASE_BITE_WINDOW = 1.9;
 const RARE_WEIGHT_SCALE = 2.2;
+export const KITTY_IDLE = Object.freeze({ dozeSeconds: 30, wakeSeconds: 0.7 });
+const AUTO_CAST = Object.freeze({ power: 0.52, castSeconds: 1.45, biteSeconds: 1.15, liftSeconds: 2.6, retractSeconds: 0.28 });
 
 /**
  * @param {import('./catfishData.js').CatfishSpecies} species
@@ -188,6 +189,7 @@ function lerp(a, b, t) {
 
 /** @param {number} t 0~1 */
 const easeOutCubic = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
+const AUTO_CAST_PROFILE = getCastProfile(AUTO_CAST.power);
 
 /**
  * 垂钓核心状态机（零 DOM 依赖，直接复用至微信/抖音小游戏）
@@ -196,10 +198,10 @@ const easeOutCubic = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 export class FishingEngine {
   /**
    * @param {import('./gameState.js').GameState} gameState
-   * @param {Partial<Pick<import('../platform/adapter.js').PlatformPort, 'playSfx' | 'vibrateShort'>>} [platform]
+   * @param {{ playSfx?: (type: string) => void, vibrateShort?: () => void }} [platform]
    *   不传时使用默认平台端口；只提供其中一个方法也可以，缺的那个视为静默。
    */
-  constructor(gameState, platform = defaultPlatform, eventRng) {
+  constructor(gameState, platform = {}, eventRng) {
     this.gameState = gameState;
     this.platform = platform;
     /** @type {'idle'|'charging'|'casting'|'waiting'|'biting'|'reeling'|'caught'|'escaped'} */
@@ -210,7 +212,10 @@ export class FishingEngine {
     this.fishingEvents = createFishingEvents({
       rng: eventRng,
       announce: (message) => this.showFeedback(message),
-      onEvent: (id) => this.emitFeel('fishing_event', { id }),
+      onEvent: (id) => {
+        if (gameState.applyQuestEvent?.({ type: 'fishing_event', id })) gameState.save();
+        this.emitFeel('fishing_event', { id });
+      },
     });
     this.eventsOnline = false;
     this.castFinished = true;
@@ -326,7 +331,7 @@ export class FishingEngine {
     this.particles = [];
   }
 
-  /** @param {Parameters<import('../platform/adapter.js').PlatformPort['playSfx']>[0]} type */
+  /** @param {string} type */
   sfx(type) {
     this.platform.playSfx?.(type);
   }
@@ -722,6 +727,26 @@ export class FishingEngine {
   resetAutoFishing() {
     this.autoFishingActive = false;
     this.autoFishingSeconds = 0;
+    this.autoFishingCast = null;
+    this.autoFishingRetraction = null;
+    this.kittyIdle = null;
+    this.kittyIdleSeconds = 0;
+  }
+
+  /** 主画布按钮与小猫命中由应用层决定，挂机半竿只保留收线画面。 */
+  interruptAutoFishing() {
+    if (!this.autoFishingCast) return false;
+    const { phase, progress } = this.autoFishingCast;
+    this.resetAutoFishing();
+    this.autoFishingRetraction = { phase, progress, elapsed: 0 };
+    return true;
+  }
+
+  wakeKitty() {
+    if (this.kittyIdle?.phase !== 'doze') return false;
+    this.resetAutoFishing();
+    this.kittyIdle = { phase: 'wake', elapsed: 0 };
+    return true;
   }
 
   /**
@@ -729,25 +754,112 @@ export class FishingEngine {
    * fishingPage 应在弹窗、抽屉等覆盖钓鱼页时传 false。
    * 返回本帧入篓的捕获结果，方便画面播放反馈。
    * @param {number} dt 前台帧间隔（秒，超过 1 秒按中断处理）
-   * @param {{ foreground?: boolean, fishingPage?: boolean }} [context]
+   * @param {{ foreground?: boolean, fishingPage?: boolean, pointerActive?: boolean, visualDt?: number }} [context]
    */
-  updateAutoFishing(dt, { foreground = false, fishingPage = false } = {}) {
+  updateAutoFishing(dt, { foreground = false, fishingPage = false, pointerActive = false, visualDt = dt } = {}) {
     const rodLevel = this.gameState.rodLevel;
     const profile = getAutoFishingProfile(rodLevel);
-    if (!foreground || !fishingPage || this.phase !== 'idle' || !profile || !this.gameState.canAutoFish() || dt > 1) {
+    if (!foreground || !fishingPage || this.phase !== 'idle') {
+      this.resetAutoFishing();
+      return null;
+    }
+    const visualStep = Number.isFinite(visualDt) ? Math.max(0, visualDt) : 0;
+    if (!profile && this.kittyIdle?.phase === 'wake') {
+      this.kittyIdle.elapsed += visualStep;
+      if (this.kittyIdle.elapsed + 1e-9 >= KITTY_IDLE.wakeSeconds) this.kittyIdle = null;
+      return null;
+    }
+    if (this.autoFishingRetraction) {
+      this.autoFishingRetraction.elapsed += visualStep / AUTO_CAST.retractSeconds;
+      if (this.autoFishingRetraction.elapsed >= 1) this.autoFishingRetraction = null;
+      return null;
+    }
+    if (dt > 1) {
       this.resetAutoFishing();
       return null;
     }
     if (!Number.isFinite(dt) || dt <= 0) return null;
+    if (!profile) {
+      this.updateKittyIdle(dt, pointerActive);
+      return null;
+    }
+    this.kittyIdle = null;
+    this.kittyIdleSeconds = 0;
+    if (pointerActive) return null;
+    if (!this.gameState.canAutoFish()) {
+      this.resetAutoFishing();
+      return null;
+    }
     this.autoFishingSeconds += dt;
     // 避免帧时间累计的浮点误差使整秒边界推迟一帧。
     if (this.autoFishingSeconds + 1e-9 < AUTO_FISHING.idleSeconds) return null;
     this.autoFishingActive = true;
-    const catchSeconds = 60 / profile.catchesPerMinute;
-    const nextCatchAt = AUTO_FISHING.idleSeconds + catchSeconds;
-    if (this.autoFishingSeconds + 1e-9 < nextCatchAt) return null;
-    this.autoFishingSeconds -= catchSeconds;
+    const duration = 60 / profile.catchesPerMinute;
+    const elapsed = Math.max(0, this.autoFishingSeconds - AUTO_FISHING.idleSeconds);
+    const liftAt = duration - AUTO_CAST.liftSeconds;
+    const biteAt = liftAt - AUTO_CAST.biteSeconds;
+    if (elapsed + 1e-9 >= duration) {
+      const catchData = this.autoFishingCast?.phase === 'lift' ? this.autoFishingCast.catchData : this.rollAutoCatch();
+      this.autoFishingSeconds -= duration;
+      this.autoFishingCast = null;
+      this.advanceAutoCast(Math.max(0, elapsed - duration), biteAt, liftAt);
+      if (!catchData) return null;
+      const { species, cm, golden, now } = catchData;
+      const result = this.gameState.recordAutoCatch(species.id, cm, { golden }, now);
+      if (!this.gameState.canAutoFish()) this.resetAutoFishing();
+      return result;
+    }
+    this.advanceAutoCast(elapsed, biteAt, liftAt);
+    return null;
+  }
 
+  updateKittyIdle(dt, pointerActive) {
+    if (pointerActive) {
+      this.kittyIdleSeconds = 0;
+      this.kittyIdle = null;
+      return;
+    }
+    this.kittyIdleSeconds += dt;
+    if (this.kittyIdleSeconds + 1e-9 >= KITTY_IDLE.dozeSeconds) {
+      this.kittyIdle = { phase: 'doze', elapsed: Math.max(0, this.kittyIdleSeconds - KITTY_IDLE.dozeSeconds) };
+    }
+  }
+
+  advanceAutoCast(elapsed, biteAt, liftAt) {
+    const previous = this.autoFishingCast;
+    const phase = elapsed >= liftAt ? 'lift' : elapsed >= biteAt ? 'bite'
+      : elapsed >= AUTO_CAST.castSeconds ? 'wait' : 'cast';
+    const progress = phase === 'cast' ? elapsed / AUTO_CAST.castSeconds
+      : phase === 'bite' ? (elapsed - biteAt) / AUTO_CAST.biteSeconds
+      : phase === 'lift' ? (elapsed - liftAt) / AUTO_CAST.liftSeconds : 1;
+    const catchData = phase === 'lift' ? (previous?.phase === 'lift' ? previous.catchData : this.rollAutoCatch()) : null;
+    this.autoFishingCast = { phase, progress, catchData };
+    if (previous?.phase !== phase) {
+      if (phase === 'cast') this.sfx(AUTO_CAST_PROFILE.distance >= 0.55 ? 'cast_heavy' : 'cast_light');
+      if (phase === 'wait') this.sfx(AUTO_CAST_PROFILE.distance >= 0.55 ? 'splash_far' : 'splash_near');
+      if (phase === 'bite') this.sfx('bite');
+      if (phase === 'lift') this.sfx('reel_tick');
+    }
+  }
+
+  /** 画面复用手动轨迹所需的参数，挂机过程不占用手动状态。 */
+  getAutoCastVisual() {
+    const cast = this.autoFishingCast || this.autoFishingRetraction;
+    if (!cast) return null;
+    const { phase, progress } = cast;
+    return {
+      phase: { cast: 'casting', wait: 'waiting', bite: 'biting', lift: 'caught' }[phase],
+      chargePower: AUTO_CAST.power,
+      castProgress: phase === 'cast' ? progress : 1,
+      castEase: phase === 'cast' ? easeOutCubic(progress) : 1,
+      castDistance: AUTO_CAST_PROFILE.distance,
+      castApex: AUTO_CAST_PROFILE.apex,
+      time: this.time,
+      nibblePulse: 0,
+    };
+  }
+
+  rollAutoCatch() {
     const gs = this.gameState;
     const now = gs.now();
     const seasonalEvent = gs.getSeasonalEvent();
@@ -767,9 +879,7 @@ export class FishingEngine {
     const { species } = pool.find(entry => (roll -= entry.weight) < 0) || pool[pool.length - 1];
     const cm = this.rollCatchCm(species);
     const golden = Math.random() < getGoldenChance(species.rarity);
-    const result = gs.recordAutoCatch(species.id, cm, { golden }, now);
-    if (!this.gameState.canAutoFish()) this.resetAutoFishing();
-    return result;
+    return { species, cm, golden, now };
   }
 
   /**

@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * 轻量说明弹窗（GEM-08）：亲密度规则、双货币说明、图鉴四颗收藏星说明。
+ * 轻量说明弹窗：玩法、亲密度、双货币和图鉴收藏星。
  * 所有亲密度数值直接从 core/catfishData.js 的 AQUARIUM_AFFECTION 读取，不写死。
  */
 import { AQUARIUM_AFFECTION } from '../core/catfishData.js';
@@ -9,11 +9,67 @@ import { drawDashedLine, drawStickerRect, expandHitRect, wrapText } from './canv
 import { drawUiIcon } from './icons.js';
 import { drawButton } from './widgets.js';
 
+/** @typedef {'affection'|'currency'|'collection_stars'|'gameplay'} HelpTopic */
+
+const GAMEPLAY_PAGES = [
+  {
+    tab: '钓具',
+    sections: [
+      { heading: '鱼竿和鱼篓', lines: ['升级鱼竿会让遛鱼更轻松。Lv.5 起可以挂机，鱼篓要另外升级才能装更多鱼。'] },
+      { heading: '竿饰和运气', lines: ['挂上竿饰，稀有喵鱼更容易上钩。越精致的竿饰，稀有加成越高。'] },
+      { heading: '传说诱鱼香', lines: ['点香或看广告可暂时提高遇到传说的机会。传说喵鱼只会咬住有人在等它的鱼线。', '诱鱼香生效时，挂机只可能遇到已经见过的传说。挂机一直钓不到神话。'] },
+    ],
+  },
+  {
+    tab: '水边',
+    sections: [
+      { heading: '天气偏好', lines: ['图鉴会写每种鱼喜欢的天气。挑它喜欢的天气去钓，更容易碰见它。'] },
+      { heading: '四种水边小事', lines: ['鱼群路过，等鱼的时间会缩短。雨后遇见彩虹，稀有喵鱼更容易上钩。', '漂流瓶可以捞起来读纸条。点一下流星许愿，下一竿会遇到稀有喵鱼。'] },
+      { heading: '喵鱼性格', lines: ['同种喵鱼的性格也可能不同。看看生态缸的鱼名旁边，摸一摸就能发现它们各自的反应。'] },
+    ],
+  },
+  {
+    tab: '日常',
+    sections: [
+      { heading: '成就和称号', lines: ['从图鉴里的奖杯打开成就。完成后记得领奖，有些成就还能领取和佩戴称号。'] },
+      { heading: '每日签到', lines: ['点顶部的小日历，今天可以领一份。中间漏几天，回来还是接着领下一份。'] },
+      { heading: '季节活动', lines: ['活动期间去工坊看横幅和委托。完成限时委托，可以拿到平时买不到的装扮。'] },
+    ],
+  },
+];
+
+export const GAMEPLAY_HINTS = Object.freeze({
+  auto_fishing_intro: '停在钓鱼页 20 秒不动就会开始挂机',
+  legendary_incense_intro: '诱鱼香会暂时提高遇到传说的机会，重复购买可以延长时间。',
+  yunmeng_marsh_intro: '云梦泽开了，去海域列表切换。挑喵鱼偏爱的天气来试一竿吧。',
+  first_legendary_catch: '传说喵鱼只会咬住有人在等它的鱼线。',
+});
+
+export function drawGameplayHint(ctx, layout, hint, remaining) {
+  const w = Math.min(320, layout.innerW - 8);
+  const x = layout.innerX + (layout.innerW - w) / 2;
+  const y = layout.hudTopY + layout.hudRowH + 46;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, remaining * 2);
+  ctx.font = font(12, 700);
+  const lines = wrapText(ctx, hint, w - 24, 3, 12);
+  const h = 16 + lines.length * 18;
+  drawStickerRect(ctx, { x, y, w, h, r: 13, fill: THEME.paper, stroke: THEME.ink, lineWidth: 1.5, shadowOffset: 2 });
+  ctx.fillStyle = THEME.ink;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  lines.forEach((line, i) => ctx.fillText(line, x + w / 2, y + 17 + i * 18));
+  ctx.restore();
+}
+
 /**
- * 构建三类说明弹窗的标题与段落文案
- * @param {'affection'|'currency'|'collection_stars'} topic
+ * @param {HelpTopic} topic
+ * @param {number} [page]
  */
-export function buildHelpContent(topic) {
+export function buildHelpContent(topic, page = 0) {
+  if (topic === 'gameplay') {
+    return { title: '玩法说明', iconId: 'icon_shell', sections: (GAMEPLAY_PAGES[page] ?? GAMEPLAY_PAGES[0]).sections };
+  }
   if (topic === 'affection') {
     const cfg = AQUARIUM_AFFECTION;
     const cooldownSec = Math.round((cfg.petCooldownMs || 30000) / 1000);
@@ -89,7 +145,9 @@ export function buildHelpContent(topic) {
  * 绘制说明弹窗
  * @param {CanvasRenderingContext2D} ctx
  * @param {{
- *   topic: 'affection' | 'currency' | 'collection_stars' | null,
+ *   topic: HelpTopic | null,
+ *   page?: number,
+ *   onPage?: (page: number) => void,
  *   layout: import('./layout.js').UiLayout,
  *   pressedId: string | null,
  *   paint?: boolean,
@@ -97,10 +155,10 @@ export function buildHelpContent(topic) {
  * }} opts
  */
 export function drawHelpModal(ctx, opts) {
-  const { topic, layout, pressedId, paint = true, onClose } = opts;
+  const { topic, page = 0, onPage, layout, pressedId, paint = true, onClose } = opts;
   if (!topic) return { active: false, hitTargets: [] };
 
-  const content = buildHelpContent(topic);
+  const content = buildHelpContent(topic, page);
   const cardW = Math.min(324, layout.innerW - 8);
   const pad = 16;
   const textW = cardW - pad * 2;
@@ -117,7 +175,8 @@ export function drawHelpModal(ctx, opts) {
   });
 
   const bodyH = blocks.reduce((sum, b) => sum + 20 + b.wrapped.length * 16 + 8, 0);
-  const headH = 42;
+  const pageTabs = topic === 'gameplay' ? GAMEPLAY_PAGES : [];
+  const headH = pageTabs.length ? 76 : 42;
   const footH = 48;
   const cardH = Math.min(layout.height - 80, headH + bodyH + footH + 12);
   const cardX = layout.contentX + (layout.contentW - cardW) * 0.5;
@@ -130,6 +189,19 @@ export function drawHelpModal(ctx, opts) {
     w: btnW,
     h: btnH,
   };
+  const hitTargets = [{
+    id: 'modal:helpClose',
+    rect: expandHitRect(btnRect, 40),
+    visualRect: btnRect,
+    onClick: onClose,
+  }];
+  const tabW = (cardW - 2 * pad - 12) / 3;
+  const tabs = pageTabs.map(({ tab }, i) => {
+    const rect = { x: cardX + pad + i * (tabW + 6), y: cardY + 40, w: tabW, h: 28 };
+    const id = `modal:helpPage:${i}`;
+    hitTargets.push({ id, rect, visualRect: rect, onClick: () => onPage?.(i) });
+    return { rect, id, tab };
+  });
 
   if (paint) {
     ctx.save();
@@ -148,15 +220,20 @@ export function drawHelpModal(ctx, opts) {
       shadowOffset: 3,
     });
 
-    const headCy = cardY + headH * 0.5 + 2;
+    const headCy = cardY + 23;
     drawUiIcon(ctx, content.iconId, cardX + pad + 9, headCy, 17, { active: true });
     ctx.font = font(15, 700);
     ctx.fillStyle = THEME.ink;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(content.title, cardX + pad + 24, headCy + THEME.textYOffset);
+    tabs.forEach(({ rect, id, tab }, i) => drawButton(ctx, rect, tab, {
+      variant: page === i ? 'green' : 'neutral', pressed: pressedId === id, fontSize: 12, radius: 9,
+    }));
     drawDashedLine(ctx, cardX + pad, cardY + headH, cardX + cardW - pad, cardY + headH, THEME.divider, 1.4);
 
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
     let cy = cardY + headH + 12;
     for (const blk of blocks) {
       ctx.font = font(12, 700);
@@ -182,15 +259,5 @@ export function drawHelpModal(ctx, opts) {
     ctx.restore();
   }
 
-  return {
-    active: true,
-    hitTargets: [
-      {
-        id: 'modal:helpClose',
-        rect: expandHitRect(btnRect, 40),
-        visualRect: btnRect,
-        onClick: onClose,
-      },
-    ],
-  };
+  return { active: true, hitTargets };
 }

@@ -5,7 +5,13 @@
  */
 import { THEME, font } from './theme.js';
 import { AUTO_FISHING, LEGENDARY_INCENSE } from '../core/catfishData.js';
-import { computeTopBannerLayout } from './layout.js';
+import {
+  computeTopBannerLayout,
+  getFishingFeedbackRect,
+  getFishingKittySafeRight,
+  layoutRightActionButtons,
+} from './layout.js';
+import { getOfflineAdOfferSpec } from './adOffers.js';
 import {
   drawStickerRect,
   expandHitRect,
@@ -13,6 +19,7 @@ import {
   fmtCountdown,
   fmtNum,
   measureTextWidth,
+  roundRectPath,
 } from './canvasUtils.js';
 import { drawUiIcon } from './icons.js';
 import { drawCheckInCalendarIcon } from './dailyCheckInModal.js';
@@ -80,6 +87,25 @@ function drawCurrencyPill(ctx, x, y, h, iconId, text, padX, paint) {
   return w;
 }
 
+// The calendar dot depends on the local date and the two stored check-in dates.
+// Include both stored dates so claims, saves, and clock recovery update it immediately.
+const checkInDots = new WeakMap();
+function canClaimCheckIn(state) {
+  if (!state.dailyCheckIn || typeof state.now !== 'function') return state.getDailyCheckInStatus().canClaim;
+  const now = state.now();
+  const { lastDate, lastPromptDate } = state.dailyCheckIn;
+  const cached = checkInDots.get(state);
+  if (cached && now >= cached.start && now < cached.end &&
+      cached.lastDate === lastDate && cached.lastPromptDate === lastPromptDate) return cached.canClaim;
+
+  const { canClaim } = state.getDailyCheckInStatus();
+  const date = new Date(now);
+  const start = date.setHours(0, 0, 0, 0);
+  const end = date.setDate(date.getDate() + 1);
+  checkInDots.set(state, { start, end, canClaim, ...state.dailyCheckIn });
+  return canClaim;
+}
+
 /**
  * 计算并可选绘制 HUD 与底部 Tab 栏
  * @param {CanvasRenderingContext2D} ctx
@@ -92,6 +118,7 @@ function drawCurrencyPill(ctx, x, y, h, iconId, text, padX, paint) {
  *   legendaryAdAvailable?: boolean,
  *   toyMode?: boolean,
  *   topSlots?: ReturnType<typeof computeTopBannerLayout>,
+ *   weatherInfo?: ReturnType<import('../core/gameState.js').GameState['getCurrentWeatherInfo']> | null,
  *   totalTime: number,
  *   pressedId: string | null,
  *   paint?: boolean,
@@ -104,7 +131,7 @@ function drawCurrencyPill(ctx, x, y, h, iconId, text, padX, paint) {
  *     onAdOffer?: (kind: 'legendary_boost') => void,
  *     onTakeAquariumPhoto?: () => void,
  *     onToggleToyMode?: () => void,
- *     onOpenHelp?: (topic: 'currency' | 'affection' | 'collection_stars') => void,
+ *     onOpenHelp?: (topic: import('./helpModal.js').HelpTopic) => void,
  *   }
  * }} opts
  */
@@ -117,6 +144,7 @@ export function drawHudAndBars(ctx, opts) {
     audioEnabled,
     toyMode = false,
     topSlots,
+    weatherInfo,
     totalTime,
     pressedId,
     paint = true,
@@ -130,6 +158,13 @@ export function drawHudAndBars(ctx, opts) {
 
   /** @type {Array<{ id: string, rect: { x: number, y: number, w: number, h: number }, visualRect: { x: number, y: number, w: number, h: number }, onClick: () => void }>} */
   const hitTargets = [];
+  let basketMouth = null;
+  /** @type {Record<string, { x: number, y: number, w: number, h: number }>} */
+  let fishingActionRects = {};
+  /** @type {Record<string, { x: number, y: number, w: number, h: number }>} */
+  const fishingStatusRects = {};
+  /** @type {{ x: number, y: number, w: number, h: number } | null} */
+  let feedbackRect = null;
 
   const menuBtn = layout.menuButton;
   const row1H = 32;
@@ -182,40 +217,16 @@ export function drawHudAndBars(ctx, opts) {
   const showCollect = pending > 0 && (!menuBtn || showCollectOnDouyin);
   let collectWebLeft = muteRect.x;
 
-  if (showCollect) {
-    const isOffline = state.offlineEarned > 0;
-    const label = isOffline ? `离线 +${fmtNum(pending)}` : `领 +${fmtNum(pending)}`;
-    const iconId = isOffline ? 'sparkle' : 'icon_purr';
+  /**
+   * @param {{ x: number, y: number, w: number, h: number }} cRect
+   * @param {string} label
+   * @param {string} iconId
+   * @param {{ x: number, y: number, w: number, h: number }} cClamp
+   */
+  const renderCollectPill = (cRect, label, iconId, cClamp) => {
     const iconSize = 16;
     const cPadX = 10;
-    ctx.font = font(12, 700);
-    const cW = Math.ceil(cPadX * 2 + iconSize + 4 + measureTextWidth(ctx, label, 12));
-    const cH = menuBtn ? 30 : 32;
-
-    let cx;
-    let cy;
-    if (!menuBtn) {
-      cx = muteRect.x - 6 - cW;
-      cy = row1Y;
-      collectWebLeft = cx;
-    } else if (activeTab === 'fishing') {
-      cx = layout.innerX + layout.innerW - cW;
-      cy = layout.subBarY + layout.subBarH + 8;
-    } else {
-      cx = layout.innerX;
-      cy = layout.hudTopY + layout.hudRowH + 8;
-    }
-
-    const cRect = { x: cx, y: cy, w: cW, h: cH };
-    // 网页端在第一行需避让胶囊禁区；抖音端已下移到第二行，仅需避开胶囊下缘以上区域
-    const cClamp = !menuBtn
-      ? muteClamp
-      : {
-          x: 0,
-          y: menuBtn.bottom + 2,
-          w: layout.width,
-          h: Math.max(0, layout.height - (menuBtn.bottom + 2)),
-        };
+    const cH = cRect.h;
     const cHit = expandHitRect(cRect, 40, cClamp);
 
     if (paint) {
@@ -256,6 +267,42 @@ export function drawHudAndBars(ctx, opts) {
       visualRect: cRect,
       onClick: actions.onCollectPurr,
     });
+  };
+
+  /** @type {{ label: string, iconId: string, w: number, h: number } | null} */
+  let douyinFishingCollectSpec = null;
+
+  if (showCollect) {
+    const isOffline = state.offlineEarned > 0;
+    const label = isOffline ? `离线 +${fmtNum(pending)}` : `领 +${fmtNum(pending)}`;
+    const iconId = isOffline ? 'sparkle' : 'icon_purr';
+    const iconSize = 16;
+    const cPadX = 10;
+    ctx.font = font(12, 700);
+    const cW = Math.ceil(cPadX * 2 + iconSize + 4 + measureTextWidth(ctx, label, 12));
+    const cH = menuBtn ? 30 : 32;
+
+    if (!menuBtn) {
+      const cx = muteRect.x - 6 - cW;
+      collectWebLeft = cx;
+      renderCollectPill({ x: cx, y: row1Y, w: cW, h: cH }, label, iconId, muteClamp);
+    } else if (activeTab === 'fishing') {
+      // 抖音垂钓页并入右上角统一排布，避免与鱼篓/传说/离线翻倍广告按钮重叠
+      douyinFishingCollectSpec = { label, iconId, w: cW, h: cH };
+    } else {
+      const cClamp = {
+        x: 0,
+        y: menuBtn.bottom + 2,
+        w: layout.width,
+        h: Math.max(0, layout.height - (menuBtn.bottom + 2)),
+      };
+      renderCollectPill(
+        { x: layout.innerX, y: layout.hudTopY + layout.hudRowH + 8, w: cW, h: cH },
+        label,
+        iconId,
+        cClamp
+      );
+    }
   }
 
   // 左侧双货币胶囊（超窄屏自动收紧内边距避免与右侧按钮碰撞）
@@ -294,7 +341,7 @@ export function drawHudAndBars(ctx, opts) {
     if (paint) {
       const oy = drawStickerRect(ctx, { ...rect, r: rect.h / 2, fill: THEME.paperSoft,
         stroke: THEME.ink, lineWidth: 2, shadowOffset: 1.5, pressed: pressedId === 'hud:dailyCheckIn' });
-      drawCheckInCalendarIcon(ctx, rect.x + rect.w / 2, oy + rect.h / 2, state.getDailyCheckInStatus().canClaim);
+      drawCheckInCalendarIcon(ctx, rect.x + rect.w / 2, oy + rect.h / 2, canClaimCheckIn(state));
     }
     hitTargets.push({ id: 'hud:dailyCheckIn', rect, visualRect: rect, onClick: actions.onOpenDailyCheckIn });
   }
@@ -304,7 +351,7 @@ export function drawHudAndBars(ctx, opts) {
   if (activeTab === 'fishing') {
     const subY = layout.subBarY;
     const subH = layout.subBarH;
-    const wInfo = state.getCurrentWeatherInfo();
+    const wInfo = weatherInfo || state.getCurrentWeatherInfo();
     const wText = `${wInfo.weather.name} ${fmtCountdown(wInfo.secondsUntilNext)}`;
     ctx.font = font(11, 600);
     const wIconSize = 15;
@@ -403,20 +450,68 @@ export function drawHudAndBars(ctx, opts) {
       onClick: () => actions.onTapWeather?.(wInfo),
     });
 
-    // 挂机标签与钓鱼页鱼篓按钮（有鱼时显示角标，刚自动钓起时冒 "+1"）
+    // GEM-22：垂钓页右上角快捷按钮组统一排布（从右往左按实际宽度排列，放不下自动折行，绝不重叠）
     const basketCount = Array.isArray(state.fishBasket) ? state.fishBasket.length : 0;
     const showBasketBtn = (state.rodLevel || 1) >= AUTO_FISHING.rodLevel || basketCount > 0;
-    const utilityY = hasOfflineReturnBonus ? slots.offlineAdY + slots.offlineAdH + 8 : subY + subH + 8;
     const adSeconds = state.getLegendaryAdSeconds();
-    const showLegendaryAd = opts.legendaryAdAvailable || adSeconds > 0;
-    const adW = adSeconds > 0 ? 64 : 53;
-    const basketSpace = showBasketBtn ? 76 : 0;
+    const showLegendaryAd = Boolean(opts.legendaryAdAvailable) || adSeconds > 0;
+    const adLabel = adSeconds > 0 ? fmtCountdown(adSeconds) : '传说';
+    ctx.font = font(10, 700);
+    const adW = Math.max(adSeconds > 0 ? 64 : 53, Math.ceil(14 + 4 + measureTextWidth(ctx, adLabel, 10) + 16));
+    const offlineAdSpec = getOfflineAdOfferSpec(ctx, state, {
+      adsAvailable: Boolean(opts.adsAvailable),
+      adPending: Boolean(opts.adPending),
+      maxWidth: layout.innerW,
+    });
+
+    /** @type {Array<{ id: string, w: number, h?: number }>} */
+    const rightActionItems = [];
+    if (douyinFishingCollectSpec) {
+      rightActionItems.push({
+        id: 'hud:collect',
+        w: douyinFishingCollectSpec.w,
+        h: douyinFishingCollectSpec.h,
+      });
+    }
+    if (showBasketBtn) {
+      rightActionItems.push({ id: 'hud:basket', w: 68, h: 30 });
+    }
     if (showLegendaryAd) {
-      const ready = opts.legendaryAdAvailable && state.canUseAdReward('legendary_boost').ok;
-      const rect = { x: layout.innerX + layout.innerW - basketSpace - adW, y: utilityY, w: adW, h: 30 };
+      rightActionItems.push({ id: 'hud:ad:legendary_boost', w: adW, h: 30 });
+    }
+    if (offlineAdSpec) {
+      rightActionItems.push({ id: offlineAdSpec.id, w: offlineAdSpec.w, h: offlineAdSpec.h });
+    }
+
+    const actionStartY =
+      hasOfflineReturnBonus && slots.returnTagSlot
+        ? slots.returnTagSlot.y + slots.returnTagSlot.h + 6
+        : subY + subH + 8;
+    const actionLayout = layoutRightActionButtons(rightActionItems, {
+      left: layout.innerX,
+      right: layout.innerX + layout.innerW,
+      startY: actionStartY,
+      rowHeight: 30,
+      gapX: 8,
+      gapY: 6,
+    });
+    fishingActionRects = actionLayout.rects;
+
+    if (douyinFishingCollectSpec && actionLayout.rects['hud:collect']) {
+      renderCollectPill(
+        actionLayout.rects['hud:collect'],
+        douyinFishingCollectSpec.label,
+        douyinFishingCollectSpec.iconId,
+        subClamp
+      );
+    }
+
+    if (showLegendaryAd && actionLayout.rects['hud:ad:legendary_boost']) {
+      const ready = Boolean(opts.legendaryAdAvailable) && state.canUseAdReward('legendary_boost').ok;
+      const rect = actionLayout.rects['hud:ad:legendary_boost'];
       drawButton(ctx, rect, [
         { type: 'icon', id: 'legendary_video', size: 14 },
-        { type: 'text', text: adSeconds > 0 ? fmtCountdown(adSeconds) : '传说' },
+        { type: 'text', text: adLabel },
       ], {
         variant: adSeconds > 0 ? 'green' : 'gold',
         pressed: pressedId === 'hud:ad:legendary_boost',
@@ -437,12 +532,10 @@ export function drawHudAndBars(ctx, opts) {
       }
     }
 
-    if (showBasketBtn) {
-      const bW = 68;
-      const bH = 30;
-      const bX = layout.innerX + layout.innerW - bW;
-      const bY = utilityY;
-      const bRect = { x: bX, y: bY, w: bW, h: bH };
+    if (showBasketBtn && actionLayout.rects['hud:basket']) {
+      const bRect = actionLayout.rects['hud:basket'];
+      const basketFull = basketCount >= state.getBasketCapacity();
+      basketMouth = { x: bRect.x + 14, y: bRect.y + 14 };
       if (paint) {
         const oy = drawStickerRect(ctx, {
           x: bRect.x,
@@ -450,17 +543,50 @@ export function drawHudAndBars(ctx, opts) {
           w: bRect.w,
           h: bRect.h,
           r: 15,
-          fill: pressedId === 'hud:basket' ? THEME.accentGoldPress || THEME.accentOrange : THEME.accentGold,
+          fill: pressedId === 'hud:basket' ? THEME.accentGoldPress || THEME.accentOrange
+            : basketFull ? '#ffdac3' : THEME.accentGold,
           stroke: THEME.ink,
           lineWidth: 2,
           shadowOffset: 1.8,
           pressed: pressedId === 'hud:basket',
         });
-        ctx.font = font(11.5, 700);
+        const { x: mx, y: my } = basketMouth;
+        const arrived = opts.autoCatchPopupTimer || 0;
+        const arrivalAge = 1.4 - arrived;
+        ctx.save();
+        ctx.translate(mx, my + oy - bRect.y);
+        ctx.strokeStyle = THEME.ink;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(-6, 0);
+        ctx.lineTo(-4, 7);
+        ctx.lineTo(4, 7);
+        ctx.lineTo(6, 0);
+        ctx.closePath();
+        ctx.fillStyle = '#d8965f';
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 6.2, 2.7, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#956440';
+        ctx.fill();
+        ctx.stroke();
+        if (arrived > 0 && arrivalAge < 0.36) {
+          const pulse = arrivalAge / 0.36;
+          ctx.globalAlpha *= 1 - pulse;
+          ctx.strokeStyle = '#fffcdf';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 7 + pulse * 8, 3 + pulse * 5, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+        ctx.font = font(basketFull ? 10 : 11.5, 700);
         ctx.fillStyle = THEME.ink;
-        ctx.textAlign = 'center';
+        ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText('鱼篓', bRect.x + bRect.w * 0.5, oy + bRect.h * 0.5 + THEME.textYOffset);
+        ctx.fillText(basketFull ? '鱼篓满了' : '鱼篓', bRect.x + 24, oy + bRect.h * 0.5 + THEME.textYOffset);
+        ctx.textAlign = 'center';
 
         if (basketCount > 0) {
           const badgeR = 9;
@@ -479,14 +605,18 @@ export function drawHudAndBars(ctx, opts) {
           ctx.fillText(String(basketCount), bx, by + 0.5);
           ctx.restore();
         }
-        if ((opts.autoCatchPopupTimer || 0) > 0) {
-          const popP = Math.max(0, Math.min(1, 1 - (opts.autoCatchPopupTimer || 0) / 1.4));
+        if (arrived > 0) {
           ctx.save();
-          ctx.globalAlpha = Math.sin(Math.PI * Math.min(1, popP));
-          ctx.font = font(13, 700);
+          ctx.globalAlpha *= Math.min(1, arrived * 2.5);
+          ctx.font = font(10, 700);
           ctx.fillStyle = '#d96b27';
+          ctx.strokeStyle = '#fff6da';
+          ctx.lineWidth = 2;
           ctx.textAlign = 'center';
-          ctx.fillText('+1', bRect.x + bRect.w * 0.5, bRect.y - 6 - popP * 16);
+          // 篮口上方的按钮内空位，整个反馈留在左侧图标区域。
+          const y = oy + 9 - 2 * Math.min(1, arrivalAge / 1.4);
+          ctx.strokeText('+1', mx, y);
+          ctx.fillText('+1', mx, y);
           ctx.restore();
         }
       }
@@ -498,57 +628,80 @@ export function drawHudAndBars(ctx, opts) {
       });
     }
 
-    const utilityTextW = layout.innerW - basketSpace - (showLegendaryAd ? adW + 8 : 0);
-    let incenseY = utilityY + 3;
-    if (engine.autoFishingActive && paint) {
-      const autoLabel = `${state.getCurrentRod().name} · 挂机中 · 鱼篓 ${basketCount}/${state.getBasketCapacity()}`;
+    // GEM-22：挂机中与诱鱼香状态条统一右对齐落在小猫右侧安全区，避免窄屏组合态压到小猫脸和身体
+    const rightEdge = layout.innerX + layout.innerW;
+    const statusMinX = Math.max(layout.innerX, getFishingKittySafeRight(layout));
+    const statusMaxW = Math.max(110, rightEdge - statusMinX);
+    let statusY = actionLayout.rows.length > 0 ? actionLayout.bottomY + 6 : actionStartY;
+
+    if (engine.autoFishingActive) {
+      const cap = state.getBasketCapacity();
+      const fullAutoLabel = `${state.getCurrentRod().name} · 挂机中 · 鱼篓 ${basketCount}/${cap}`;
+      const compactAutoLabel = `挂机中 · 鱼篓 ${basketCount}/${cap}`;
       ctx.font = font(11, 700);
-      const aW = Math.min(layout.innerW, Math.ceil(measureTextWidth(ctx, autoLabel, 11) + 22));
-      const aH = 26;
-      const aY = aW > utilityTextW ? utilityY + 36 : utilityY;
-      incenseY = aY + 36;
-      const oy = drawStickerRect(ctx, {
-        x: layout.innerX,
-        y: aY,
-        w: aW,
-        h: aH,
-        r: 13,
-        fill: THEME.paperAlpha,
-        stroke: THEME.ink,
-        lineWidth: 1.8,
-        shadowOffset: 1.5,
-      });
-      ctx.font = font(11, 700);
-      ctx.fillStyle = THEME.ink;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(fitText(ctx, autoLabel, aW - 18, 11), layout.innerX + 10, oy + aH * 0.5 + THEME.textYOffset);
+      const fullW = Math.ceil(measureTextWidth(ctx, fullAutoLabel, 11) + 20);
+      const displayAutoLabel = fullW <= statusMaxW ? fullAutoLabel : compactAutoLabel;
+      const aW = Math.min(statusMaxW, Math.ceil(measureTextWidth(ctx, displayAutoLabel, 11) + 20));
+      const aH = 24;
+      const aRect = { x: rightEdge - aW, y: statusY, w: aW, h: aH };
+      fishingStatusRects.autoFishing = aRect;
+      statusY += aH + 6;
+      if (paint) {
+        const oy = drawStickerRect(ctx, {
+          x: aRect.x,
+          y: aRect.y,
+          w: aRect.w,
+          h: aRect.h,
+          r: 12,
+          fill: THEME.paperAlpha,
+          stroke: THEME.ink,
+          lineWidth: 1.8,
+          shadowOffset: 1.5,
+        });
+        ctx.font = font(11, 700);
+        ctx.fillStyle = THEME.ink;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(fitText(ctx, displayAutoLabel, aRect.w - 18, 11), aRect.x + 10, oy + aRect.h * 0.5 + THEME.textYOffset);
+      }
     }
 
     const incenseSeconds = state.getLegendaryIncenseSeconds();
-    if (incenseSeconds > 0 && paint) {
+    if (incenseSeconds > 0) {
       const label = `${LEGENDARY_INCENSE.name} ${fmtCountdown(incenseSeconds)}`;
       ctx.font = font(11, 700);
-      const w = Math.ceil(measureTextWidth(ctx, label, 11) + 33);
-      const y = !engine.autoFishingActive && w > utilityTextW ? utilityY + 36 : incenseY;
-      drawButton(ctx, { x: layout.innerX, y, w, h: 24 },
-        [{ type: 'icon', id: 'legendary_incense', size: 14 }, { type: 'text', text: label }],
-        { variant: 'gold', radius: 12, fontSize: 11, lineWidth: 1.6, shadowOffset: 1.5 });
+      const w = Math.min(statusMaxW, Math.ceil(measureTextWidth(ctx, label, 11) + 33));
+      const iRect = { x: rightEdge - w, y: statusY, w, h: 24 };
+      fishingStatusRects.incense = iRect;
+      statusY += 24 + 6;
+      if (paint) {
+        drawButton(ctx, iRect,
+          [{ type: 'icon', id: 'legendary_incense', size: 14 }, { type: 'text', text: label }],
+          { variant: 'gold', radius: 12, fontSize: 11, lineWidth: 1.6, shadowOffset: 1.5 });
+      }
     }
 
-    // 底部垂钓提示条
-    const hintText = PHASE_HINTS[engine.phase] || '';
+    // 底部垂钓提示条与临时飘字（GEM-22：飘字画在底部提示条正上方，避开顶部 HUD、小猫、抛竿弧线、落水水花、浮漂与底部提示条）
+    const helpRect = { x: layout.innerX + layout.innerW - 32, y: layout.hintY, w: 32, h: layout.hintH };
+    if (actions.onOpenHelp) {
+      if (paint) drawButton(ctx, helpRect, '?', {
+        variant: 'neutral', radius: 12, fontSize: 14, pressed: pressedId === 'hud:gameplayHelp',
+      });
+      hitTargets.push({ id: 'hud:gameplayHelp', rect: helpRect, visualRect: helpRect, onClick: () => actions.onOpenHelp?.('gameplay') });
+    }
+
+    const hintText = engine.autoFishingActive ? '挂机中…点一下画面回到手动' : PHASE_HINTS[engine.phase] || '';
     if (hintText && paint) {
       const isBiting = engine.phase === 'biting';
       ctx.font = font(13, 600);
       const iconSpace = isBiting ? 20 : 0;
-      const hintMaxW = layout.innerW;
+      const hintMaxW = layout.innerW - (actions.onOpenHelp ? 40 : 0);
       const displayHint = fitText(ctx, hintText, hintMaxW - 32 - iconSpace, 13);
       const hintW = Math.min(
         hintMaxW,
         Math.ceil(32 + iconSpace + measureTextWidth(ctx, displayHint, 13))
       );
-      const hintX = layout.contentX + (layout.contentW - hintW) * 0.5;
+      const hintX = layout.innerX + (hintMaxW - hintW) * 0.5;
       const oy = drawStickerRect(ctx, {
         x: hintX,
         y: layout.hintY,
@@ -571,6 +724,48 @@ export function drawHudAndBars(ctx, opts) {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(displayHint, tx, cy + THEME.textYOffset);
+    }
+
+    if (engine && engine.feedbackTimer > 0 && engine.feedbackText) {
+      ctx.font = font(12.5, 600);
+      const textW = measureTextWidth(ctx, engine.feedbackText, 12.5);
+      const aboveRescueButton = Boolean(engine.phase === 'escaped' && engine.canRescueEscaped && engine.canRescueEscaped());
+      let avoidBobberY = null;
+      if (engine.phase === 'casting' || engine.phase === 'waiting' || engine.phase === 'biting') {
+        const rawDist = Number.isFinite(engine.castDistance)
+          ? engine.castDistance
+          : Number.isFinite(engine.bobberDepth)
+            ? (engine.bobberDepth - 0.48) / 0.3
+            : engine.chargePower;
+        const dist = Math.min(1, Math.max(0, Number.isFinite(rawDist) ? rawDist : 0));
+        const depth = Math.pow(dist, 0.8);
+        const waterTop = layout.height * 0.44;
+        avoidBobberY =
+          layout.height * 0.78 + (waterTop + layout.height * 0.06 - layout.height * 0.78) * depth;
+      }
+      feedbackRect = getFishingFeedbackRect(layout, textW + 28, {
+        phase: engine.phase,
+        aboveRescueButton,
+        hasAchievementNotice: Boolean(opts.hasAchievementNotice),
+        avoidBobberY,
+      });
+      if (paint) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, engine.feedbackTimer * 1.5);
+        ctx.fillStyle = 'rgba(92, 70, 54, 0.88)';
+        roundRectPath(ctx, feedbackRect.x, feedbackRect.y, feedbackRect.w, feedbackRect.h, feedbackRect.h * 0.5);
+        ctx.fill();
+        ctx.fillStyle = '#fff9ee';
+        ctx.font = font(12.5, 600);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          fitText(ctx, engine.feedbackText, Math.max(40, feedbackRect.w - 20), 12.5),
+          feedbackRect.x + feedbackRect.w * 0.5,
+          feedbackRect.y + feedbackRect.h * 0.5 + THEME.textYOffset
+        );
+        ctx.restore();
+      }
     }
   }
 
@@ -745,5 +940,5 @@ export function drawHudAndBars(ctx, opts) {
     });
   }
 
-  return { hitTargets, muteClamp, returnTagRect };
+  return { hitTargets, muteClamp, returnTagRect, fishingActionRects, fishingStatusRects, feedbackRect, basketMouth };
 }

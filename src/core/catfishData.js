@@ -76,6 +76,60 @@ export const FISHING_NOTES = Object.freeze([
   '海面那么宽，我们刚好坐在同一块木板上。',
   '小猫等到一片落叶，认真跟它挥了挥爪。',
   '太阳下山时慢一点。岸上有人还在晾袜子。',
+  '灯塔记事：我在台阶下捡到一只湿漉漉的手套，里面蹲着一只小螃蟹。——灯塔老猫',
+  '灯塔记事：给小螃蟹铺了块旧毛巾。天亮一看，它把毛巾的边叠得比我还齐。——灯塔老猫',
+  '灯塔记事：我在门边摆了两只碟子，一只盛水，一只盛盐。它在空碟底下睡着了。——灯塔老猫',
+  '灯塔记事：雾来时，楼下总有两声轻响。是它敲锅盖，我在塔上听得见。——灯塔老猫',
+  '灯塔记事：那只手套干了，拇指上绣着一颗绿星。小螃蟹拖着它往码头走。——灯塔老猫',
+  '灯塔记事：码头第一条船也挂着绿星。它挨着缆绳坐了一下午，船没开。——灯塔老猫',
+  '灯塔记事：开绿星船的是只灰猫。她说手套走丢那天，船舱里也少了一位小乘客。——灯塔老猫',
+  '灯塔记事：灰猫来领它。我烤了三片吐司，最焦的那片留给自己。——灯塔老猫',
+  '灯塔记事：绿星船今天开走了。小螃蟹把锅盖擦亮，靠在我的门后。——灯塔老猫',
+  '灯塔记事：塔里又安静了。风把锅盖吹响一声，我差点下楼添水。——灯塔老猫',
+  '灯塔记事：昨晚绿星船从远处绕回来，窗边亮着一小盏灯。我把塔灯调亮了一点。——灯塔老猫',
+  '灯塔记事：早上门缝里多了一张纸，上面有两个钳印。看不懂，先压在碟子下。——灯塔老猫',
+  '灯塔记事：我找了个小瓶子装回信，告诉它塔上的楼梯还是九十七级。——灯塔老猫',
+  '灯塔记事：绿星船今天靠岸。它带来一枚小贝壳，刚好能装下给我的那一点盐。——灯塔老猫',
+  '早上捞起一片荷叶，里面的露水还没来得及响。',
+  '有只雀站上竿尖，我把要抛的那一竿等到了它飞走。',
+  '卖茶的猫用瓶盖量茶叶，今天给雨多舀了一盖。',
+  '风把信吹进水里。晒干以后，“你好”两个字还在。',
+  '岸边长了三朵蘑菇。最小的那朵替蚂蚁挡了一阵雨。',
+  '桨没划动的时候，倒影里的船先靠了岸。',
+  '我带了把小刷子，把桥栏上的苔藓刷成了一扇窗。',
+  '水蜘蛛从太阳上走过去，一圈圈的太阳碎得很慢。',
+  '钓箱底下有颗去年掉的纽扣，刚好补在今天的袖子上。',
+  '潮水退下去，石缝里有一尾小银鱼。等浪回来我才走。',
+  '夜里去倒茶，杯底先盛了一截月亮。',
+  '晒在石头上的网漏出一格格阳光，鱼在那下面睡着了。',
+  '云从芦苇上飘走以后，水里的那朵还留了一会儿。',
+  '这张纸的右下角皱了。那里落过一滴没擦掉的雨。',
+  '隔壁的猫把鱼篓借我，里面垫着一张昨天的糕饼纸。',
+  '一条小鱼跟着船去了对岸。我回程时，它已经朝别处游了。',
+  '走累了就在桥上靠一会儿，木栏晒得正暖。',
+  '去年没开花的水草，今早挂了两个白花苞。',
+  '渔线沾着一粒蒲公英。我还没抖，它就飞了。',
+  '有风的时候，把梨切薄一点，递给对面也不会滑下来。',
+  '这边的潮水来得迟，足够我把一小截围巾织完。',
+  '小螺在窗玻璃上走了一夜，天亮才爬到刚好能看海的地方。',
+  '晚饭后的碗还暖着，我搁在窗台给飞蛾照了一会儿路。',
+  '两个码头之间浮着一根草。船都转了弯，让它先过。',
+  '爪子浸湿了只好把鞋脱掉，没想到木板比鞋软。',
+  '如果你钓到一根红线，那是我用来系野花的。',
+  '有只鱼把浮漂推正，然后从它旁边很端庄地游过去。',
+  '退潮后白石头都出来了，黑石头还在海里度假。',
+  '桥下积了一小窝落花，过桥的人谁也没惊动它们。',
+  '我在窗边放了一颗玻璃珠，天亮时它像一盏没关的灯。',
+  '烧水时听见壶盖叫了两声，窗外的青蛙回了一声。',
+  '那晚水太静了。我把桨搁下，听见远处有人打开一扇门。',
+  '伞破了一个小孔，雨替我在鞋尖上画了一个点。',
+  '爷爷的旧鱼竿忘了带线。我们还是在水边坐到饭点。',
+  '一小朵晚霞留在了贝壳里面，洗了两次也没掉色。',
+  '石阶上有新扫好的叶子。风又放下来一片，扫帚没动。',
+  '早起的猫把热包子掰开，先放凉有褶子的那一半。',
+  '莲叶上有一圈圈水印，像鱼用尾巴写过字。',
+  '水鸟把一根芦苇叼回窝里，落在路上的短穗送给了我。',
+  '今天水边没什么消息，只有一根绳子在风里慢慢晒干。',
 ]);
 
 export const CATFISH_SPECIES = [
@@ -995,18 +1049,17 @@ export const KITTY_SKINS = [
 ];
 export const DEFAULT_SKIN_ID = 'orange_tabby';
 
-/**
- * 旧围巾的 id、价格和广告商品保留，和新项圈共用颈部槽。
- */
-const LEGACY_SCARVES = [
-  { id: 'red_plaid', name: '红格围巾', costPurr: 15000, desc: '冬天钓鱼也暖和' },
-  { id: 'bell_ribbon', name: '铃铛领结', costPurr: 40000, desc: '一动就叮铃铃' },
-  { id: 'fish_pendant', name: '小鱼挂坠', costPurr: 0, desc: '喵鱼们看了会好奇地游过来', premium: { ads: 4, productId: 'scarf_fish_pendant' } },
-];
-export const DEFAULT_SCARF_ID = 'none';
+// 旧广告与商品使用原有商品标识，发货继续指向同一件装扮。
+export const LEGACY_TAIL_IDS = Object.freeze({
+  red_plaid: 'red_plaid_bow',
+  bell_ribbon: 'bell_ribbon',
+  fish_pendant: 'fish_pendant',
+  brass_bell_collar: 'brass_bell',
+  blue_fish_collar: 'blue_fish_charm',
+});
 export const DEFAULT_HAT_ID = 'straw';
 
-/** @typedef {'head' | 'neck' | 'face' | 'back' | 'rod_charm'} AccessorySlot */
+/** @typedef {'head' | 'tail' | 'face' | 'back' | 'rod_charm'} AccessorySlot */
 /** @typedef {{ id: string, slot: AccessorySlot, name: string, costPurr: number, costShells: number, desc: string, rareBonus?: number, eventOnly?: boolean, premium?: { ads: number, productId: string } }} KittyAccessory */
 
 /** @type {Record<AccessorySlot, KittyAccessory[]>} */
@@ -1016,11 +1069,12 @@ export const KITTY_ACCESSORIES = {
     { id: 'head_sakura_hairpin', slot: 'head', name: '樱花发夹', costPurr: 0, costShells: 0,
       desc: '樱花祭委托奖励', eventOnly: true },
   ],
-  neck: [
-    ...LEGACY_SCARVES.map((item) => ({ ...item, slot: /** @type {const} */ ('neck'), costShells: 0 })),
-    // CLAUDE-04 定价：新饰品是主线买满之后的咕噜币花处，做工越复杂越贵；带贝壳币价格的那件也给后期贝壳币一个花处。
-    { id: 'brass_bell_collar', slot: 'neck', name: '黄铜铃铛项圈', costPurr: 300000, costShells: 0, desc: '暖红细项圈配一只大铃铛' },
-    { id: 'blue_fish_collar', slot: 'neck', name: '蓝瓷小鱼项圈', costPurr: 600000, costShells: 3000, desc: '深蓝细项圈配蓝白瓷鱼' },
+  tail: [
+    { id: 'red_plaid_bow', slot: 'tail', name: '红格子蝴蝶结', costPurr: 15000, costShells: 0, desc: '红格子布系在尾巴中段' },
+    { id: 'bell_ribbon', slot: 'tail', name: '铃铛丝带', costPurr: 40000, costShells: 0, desc: '尾巴一甩就叮铃铃' },
+    { id: 'fish_pendant', slot: 'tail', name: '小鱼挂坠', costPurr: 0, costShells: 0, desc: '细绳绕着尾巴，垂下一尾小鱼', premium: { ads: 4, productId: 'scarf_fish_pendant' } },
+    { id: 'brass_bell', slot: 'tail', name: '铜铃尾环', costPurr: 300000, costShells: 0, desc: '皮质小环挂着一颗铜铃' },
+    { id: 'blue_fish_charm', slot: 'tail', name: '蓝瓷小鱼尾环', costPurr: 600000, costShells: 3000, desc: '蓝色小环配一枚青花瓷小鱼' },
   ],
   face: [
     { id: 'round_glasses', slot: 'face', name: '圆框眼镜', costPurr: 250000, costShells: 0, desc: '细铜框托着透明镜片' },
@@ -1040,11 +1094,6 @@ export const KITTY_ACCESSORIES = {
 };
 
 export const KITTY_HATS = KITTY_ACCESSORIES.head;
-/** 旧工坊入口只列围巾，新的颈部槽由 KITTY_ACCESSORIES.neck 提供。 @type {KittyAccessory[]} */
-export const KITTY_SCARVES = [
-  { id: DEFAULT_SCARF_ID, slot: 'neck', name: '不戴', costPurr: 0, costShells: 0, desc: '清清爽爽' },
-  ...KITTY_ACCESSORIES.neck.slice(0, LEGACY_SCARVES.length),
-];
 
 /** @param {string} slot @param {string | null | undefined} id */
 export function getKittyAccessory(slot, id) {
@@ -1090,7 +1139,7 @@ export const FEED_BUFF = { purrBonus: 0.35, durationSeconds: 10 * 60, maxSeconds
 
 /**
  * 变现配置（M3-05）。只描述“看完一次激励视频给什么”和“预留的充值商品”，不接任何真实广告或支付 SDK；
- * 平台接入见 src/platform/adPort.js。
+ * 平台接入由应用层的广告端口负责。
  *
  * 激励视频奖励（玩家主动点、看完才给）：
  * - dailyCap：每种奖励每天最多领几次（本地零点重置）
@@ -1130,7 +1179,7 @@ export const PAID_PRODUCTS = [
   { productId: 'food_pack_large', name: '一大袋猫猫鱼粮', priceCny: 6, grants: { fishFood: 60 } },
   { productId: 'skin_black_cat', name: '黑猫皮肤', priceCny: 12, grants: { skins: ['black_cat'] } },
   { productId: 'hat_star_nightcap', name: '星星睡帽', priceCny: 6, grants: { hats: ['star_nightcap'] } },
-  { productId: 'scarf_fish_pendant', name: '小鱼挂坠', priceCny: 6, grants: { scarves: ['fish_pendant'] } },
+  { productId: 'scarf_fish_pendant', name: '小鱼挂坠', priceCny: 6, grants: { tailAccessories: ['fish_pendant'] } },
 ];
 
 /**
@@ -1143,8 +1192,9 @@ export const PAID_PRODUCTS = [
  * - tier：每日委托里 easy 保底 1 个，其余从 directed 抽
  * 存档里只存 id、进度和是否已领取；标题、目标、奖励一律以这里为准。
  * @typedef {{ id: string, title: string, kind: string, target: number, rewardShells: number, rewardPurr: number,
- *   tier?: 'easy' | 'directed', minRarity?: Rarity, biome?: string,
- *   requires?: { biome?: string, rarityReachable?: Rarity, undiscovered?: number } }} QuestDef
+ *   tier?: 'easy' | 'directed', minRarity?: Rarity, biome?: string, eventId?: string, personality?: string,
+ *   requires?: { biome?: string, rarityReachable?: Rarity, undiscovered?: number, rodCharm?: boolean,
+ *     incense?: boolean, autoFishing?: boolean, personality?: string } }} QuestDef
  */
 /** @type {QuestDef[]} */
 export const DAILY_QUEST_POOL = [
@@ -1165,6 +1215,22 @@ export const DAILY_QUEST_POOL = [
   { id: 'd_feed_fish_3', title: '单独喂大生态缸里的喵鱼 3 次', kind: 'feed_fish', target: 3, rewardShells: 60, rewardPurr: 4000, tier: 'directed' },
   { id: 'd_feed_tank_1', title: '给生态缸撒鱼粮 1 次', kind: 'feed_tank', target: 1, rewardShells: 40, rewardPurr: 3000, tier: 'directed' },
   { id: 'd_release_3', title: '温柔放生 3 条喵鱼', kind: 'release', target: 3, rewardShells: 60, rewardPurr: 2000, tier: 'directed' },
+  { id: 'd_yunmeng_3', title: '去云梦泽钓起 3 条喵鱼', kind: 'catch_in_biome', biome: 'yunmeng_marsh', target: 3, rewardShells: 140, rewardPurr: 9000, tier: 'directed', requires: { biome: 'yunmeng_marsh' } },
+  { id: 'd_charm_rare_2', title: '挂着竿饰钓起 2 条稀有以上喵鱼', kind: 'catch_with_charm', minRarity: 'rare', target: 2, rewardShells: 90, rewardPurr: 6000, tier: 'directed', requires: { rodCharm: true, rarityReachable: 'rare' } },
+  { id: 'd_charm_epic_1', title: '挂着竿饰钓起 1 条珍稀以上喵鱼', kind: 'catch_with_charm', minRarity: 'epic', target: 1, rewardShells: 120, rewardPurr: 8000, tier: 'directed', requires: { rodCharm: true, rarityReachable: 'epic' } },
+  { id: 'd_incense_legendary_1', title: '趁诱鱼香未散，亲手钓起 1 条传说喵鱼', kind: 'catch_incense_legendary', target: 1, rewardShells: 140, rewardPurr: 9000, tier: 'directed', requires: { incense: true, rarityReachable: 'legendary' } },
+  { id: 'd_basket_full_1', title: '让挂机鱼篓装满 1 次', kind: 'auto_basket_full', target: 1, rewardShells: 120, rewardPurr: 8000, tier: 'directed', requires: { autoFishing: true } },
+  { id: 'd_event_any_1', title: '在水边碰见 1 次小事件', kind: 'fishing_event', target: 1, rewardShells: 70, rewardPurr: 4500, tier: 'directed' },
+  { id: 'd_event_school_1', title: '等 1 群喵鱼从眼前游过', kind: 'fishing_event', eventId: 'school', target: 1, rewardShells: 90, rewardPurr: 6000, tier: 'directed' },
+  { id: 'd_event_rainbow_1', title: '遇见 1 次雨后的彩虹', kind: 'fishing_event', eventId: 'rainbow', target: 1, rewardShells: 90, rewardPurr: 6000, tier: 'directed' },
+  { id: 'd_event_bottle_1', title: '从水面捞起 1 只漂流瓶', kind: 'fishing_event', eventId: 'bottle_collected', target: 1, rewardShells: 90, rewardPurr: 6000, tier: 'directed' },
+  { id: 'd_event_wish_1', title: '朝划过的流星许 1 个愿', kind: 'fishing_event', eventId: 'wish', target: 1, rewardShells: 90, rewardPurr: 6000, tier: 'directed' },
+  { id: 'd_pet_shy_1', title: '成功轻抚害羞的喵鱼 1 次', kind: 'pet_personality', personality: 'shy', target: 1, rewardShells: 60, rewardPurr: 4000, tier: 'directed', requires: { personality: 'shy' } },
+  { id: 'd_pet_greedy_2', title: '成功轻抚贪吃的喵鱼 2 次', kind: 'pet_personality', personality: 'greedy', target: 2, rewardShells: 60, rewardPurr: 4000, tier: 'directed', requires: { personality: 'greedy' } },
+  { id: 'd_pet_playful_2', title: '成功轻抚爱玩的喵鱼 2 次', kind: 'pet_personality', personality: 'playful', target: 2, rewardShells: 60, rewardPurr: 4000, tier: 'directed', requires: { personality: 'playful' } },
+  { id: 'd_pet_lazy_1', title: '成功轻抚慵懒的喵鱼 1 次', kind: 'pet_personality', personality: 'lazy', target: 1, rewardShells: 60, rewardPurr: 4000, tier: 'directed', requires: { personality: 'lazy' } },
+  { id: 'd_pet_curious_2', title: '成功轻抚好奇的喵鱼 2 次', kind: 'pet_personality', personality: 'curious', target: 2, rewardShells: 60, rewardPurr: 4000, tier: 'directed', requires: { personality: 'curious' } },
+  { id: 'd_pet_clingy_2', title: '成功轻抚黏人的喵鱼 2 次', kind: 'pet_personality', personality: 'clingy', target: 2, rewardShells: 60, rewardPurr: 4000, tier: 'directed', requires: { personality: 'clingy' } },
 ];
 
 /** @type {QuestDef[]} */

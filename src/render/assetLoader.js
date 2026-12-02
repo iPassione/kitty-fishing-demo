@@ -184,7 +184,7 @@ export function preloadImage(key, url) {
         img.onload = () => {
           const w = img.naturalWidth ?? img.width ?? 0;
           const h = img.naturalHeight ?? img.height ?? 0;
-          if (w > 0 && h > 0) {
+          if (w > 0 && h > 0 && (!('complete' in img) || img.complete)) {
             entry.status = 'loaded';
             entry.image = img;
             notifyAssetLoaded(key);
@@ -220,11 +220,7 @@ export function getLoadedImage(key) {
   const entry = cache.get(key);
   if (!entry) return null;
   observedImages?.add(entry);
-  if (entry.status !== 'loaded' || !entry.image) return null;
-  const img = /** @type {any} */ (entry.image);
-  const w = img.naturalWidth ?? img.width ?? 0;
-  if (('complete' in img && !img.complete) || w <= 0) return null;
-  return entry.image;
+  return entry.status === 'loaded' ? entry.image : null;
 }
 
 /**
@@ -355,7 +351,7 @@ export const KITTY_SKIN_PATHS = {
 
 export const KITTY_RIG_JSON = 'assets/kitty/rig/rig.json';
 
-/** 分件与预对齐的帽子、围巾都使用相同的透明画布。 */
+/** 分件与预对齐的饰品使用相同的透明画布。 */
 export function getKittyRigImage(folder, file) {
   if (!/^[a-z0-9_]+$/.test(folder) || !/^[a-z0-9_]+\.png$/.test(file)) return null;
   return getLazyImage(`kitty_rig:${folder}/${file}`, `assets/kitty/rig/${folder}/${file}`);
@@ -368,13 +364,6 @@ export const KITTY_HAT_PATHS = {
   frog: 'assets/kitty/hat_frog.png',
   beret: 'assets/kitty/hat_beret.png',
   star_nightcap: 'assets/kitty/hat_star_nightcap.png',
-};
-
-/** 围巾 / 颈饰分层贴图（128×128 透明底，锚点约定为贴图中心） */
-export const KITTY_SCARF_PATHS = {
-  red_plaid: 'assets/kitty/scarf_red_plaid.png',
-  bell_ribbon: 'assets/kitty/scarf_bell_ribbon.png',
-  fish_pendant: 'assets/kitty/scarf_fish_pendant.png',
 };
 
 /** 浮漂贴图（与鱼饵 id 一一对应，96×96 透明底） */
@@ -437,16 +426,6 @@ export function getKittySkinImage(skinId) {
 export function getKittyHatImage(hatId) {
   if (!hatId || !(hatId in KITTY_HAT_PATHS)) return null;
   return getLazyImage(`kitty_hat:${hatId}`, KITTY_HAT_PATHS[/** @type {keyof typeof KITTY_HAT_PATHS} */ (hatId)]);
-}
-
-/**
- * 小猫围巾 / 颈饰分层贴图
- * @param {string | null | undefined} scarfId
- * @returns {HTMLImageElement | null}
- */
-export function getKittyScarfImage(scarfId) {
-  if (!scarfId || !(scarfId in KITTY_SCARF_PATHS)) return null;
-  return getLazyImage(`kitty_scarf:${scarfId}`, KITTY_SCARF_PATHS[/** @type {keyof typeof KITTY_SCARF_PATHS} */ (scarfId)]);
 }
 
 /**

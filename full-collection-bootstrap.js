@@ -1,5 +1,6 @@
 import { GameState } from './src/core/gameState.js';
 import { ACHIEVEMENTS } from './src/core/achievements.js';
+import { getFishStoryRows } from './src/core/fishStories.js';
 import {
   AQUARIUM_DECORS, BAITS, BASKET_UPGRADES, BIOMES, CATFISH_SPECIES,
   COLLECTION_MILESTONES, KITTY_ACCESSORIES, KITTY_SKINS, MAX_AQUARIUM_SLOTS,
@@ -8,9 +9,9 @@ import {
 
 const saveKey = 'kitty_fishing_save_v1';
 const seedKey = 'kitty_fishing_full_collection_seed_v1';
-const seedVersion = 'v2';
+const seedVersion = 'v3';
 const backupKey = 'kitty_fishing_save_v1_before_full_collection';
-const upgradeBackupKey = 'kitty_fishing_save_v1_before_full_collection_v2';
+const upgradeBackupKey = 'kitty_fishing_save_v1_before_full_collection_v3';
 const fullBalance = 999999999;
 
 function fishRecord(species, index, prefix, golden) {
@@ -58,7 +59,7 @@ function applyFullCollection(state) {
     const previous = state.encyclopedia[species.id] || {};
     return [species.id, {
       ...previous,
-      count: Math.max(1, Number(previous.count) || 0),
+      count: Math.max(30, Number(previous.count) || 0),
       maxCm: Math.max(species.maxCm, Number(previous.maxCm) || 0),
       huge: true,
       giant: true,
@@ -105,6 +106,12 @@ function inspectFullCollection(state) {
     totalSpecies: CATFISH_SPECIES.length,
     stars: progress.stars,
     totalStars: progress.total,
+    stories: CATFISH_SPECIES.flatMap((species) =>
+      getFishStoryRows(species.id, state.encyclopedia[species.id]?.count).map((row) => row.remaining === 0),
+    ).filter(Boolean).length,
+    totalStories: CATFISH_SPECIES.reduce((total, species) =>
+      total + getFishStoryRows(species.id, 0).length, 0,
+    ),
     allUnlocked,
     achievements: state.achievements.claimed.length,
     totalAchievements: ACHIEVEMENTS.length,
@@ -115,7 +122,7 @@ export function prepareFullCollectionSave() {
   if (localStorage.getItem(seedKey) === seedVersion) return;
 
   const previousSave = localStorage.getItem(saveKey);
-  const upgradingFullSave = localStorage.getItem(seedKey) === 'v1';
+  const upgradingFullSave = ['v1', 'v2'].includes(localStorage.getItem(seedKey));
   if (previousSave && upgradingFullSave && !localStorage.getItem(upgradeBackupKey)) {
     localStorage.setItem(upgradeBackupKey, previousSave);
   } else if (previousSave && !upgradingFullSave && !localStorage.getItem(backupKey)) {
@@ -132,12 +139,14 @@ export function prepareFullCollectionSave() {
     const result = inspectFullCollection(restored);
     if (result.discovered !== result.totalSpecies
       || result.stars !== result.totalStars
+      || result.stories !== result.totalStories
       || !result.allUnlocked
       || result.achievements !== result.totalAchievements) {
       throw new Error(
         'Full collection check failed: '
         + result.discovered + '/' + result.totalSpecies + ' species, '
         + result.stars + '/' + result.totalStars + ' stars, '
+        + result.stories + '/' + result.totalStories + ' stories, '
         + result.achievements + '/' + result.totalAchievements + ' achievements.',
       );
     }

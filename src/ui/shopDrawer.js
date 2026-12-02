@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * 工坊抽屉（天气预告、逗猫竿升级、童话海域、鱼饵、生态缸摆件、小猫帽子/皮肤/围巾、
+ * 工坊抽屉（天气预告、逗猫竿升级、童话海域、鱼饵、生态缸摆件、小猫帽子/皮肤/尾巴饰品、
  * 生态缸扩容、猫猫鱼粮、每日喵星委托）
  * 严格对齐 docs/UI_SPEC.md 7.4 节与窄屏双按钮排版规则。
  */
@@ -14,7 +14,6 @@ import {
   FISH_FOOD_PACKS,
   KITTY_ACCESSORIES,
   KITTY_HATS,
-  KITTY_SCARVES,
   KITTY_SKINS,
   LEGENDARY_INCENSE,
   MAX_AQUARIUM_SLOTS,
@@ -25,6 +24,7 @@ import {
 import { THEME, font } from './theme.js';
 import { seasonalDaysLeft } from '../core/seasonalEvents.js';
 import { getMiscImage } from '../render/assetLoader.js';
+import { drawTailAccessoryThumb } from '../render/kittyRig.js';
 import {
   drawDashedLine,
   fmtNum,
@@ -97,16 +97,16 @@ export function computeShopTabBadges(state, opts = {}) {
   );
   const aquarium = canUpgradeCap || canBuyShowcase || canBuyDecor;
 
-  // 4. 装扮：买得起未拥有的非珍稀帽子 / 皮肤 / 颈饰
+  // 4. 装扮：买得起未拥有的非珍稀帽子 / 皮肤 / 尾巴饰品
   const unlockedHats = Array.isArray(state?.unlockedHats) ? state.unlockedHats : [];
   const unlockedSkins = Array.isArray(state?.unlockedSkins) ? state.unlockedSkins : [];
-  const unlockedScarves = Array.isArray(state?.unlockedScarves) ? state.unlockedScarves : [];
+  const unlockedTail = state?.accessories?.tail?.unlocked ?? [];
   const canBuyHat = KITTY_HATS.some((h) => !h.eventOnly && !h.premium && !unlockedHats.includes(h.id) && purr >= (h.costPurr || 0));
   const canBuySkin = KITTY_SKINS.some((s) => !s.premium && !unlockedSkins.includes(s.id) && purr >= (s.costPurr || 0));
-  const canBuyScarf = KITTY_SCARVES.some(
-    (sc) => !sc.premium && !unlockedScarves.includes(sc.id) && purr >= (sc.costPurr || 0)
+  const canBuyTail = KITTY_ACCESSORIES.tail.some(
+    (item) => !item.premium && !unlockedTail.includes(item.id) && purr >= item.costPurr && shells >= item.costShells
   );
-  const wardrobe = canBuyHat || canBuySkin || canBuyScarf;
+  const wardrobe = canBuyHat || canBuySkin || canBuyTail;
 
   // 5. 委托：有已完成未领取的每日或每周委托
   const daily = Array.isArray(state?.dailyQuests) ? state.dailyQuests : [];
@@ -253,7 +253,7 @@ function measureButtonWidth(ctx, content, minW, maxW, fontSize = 12) {
  *     onHatAction: (id: string) => void,
  *     onClaimQuest: (id: string) => void,
  *     onBuySkin?: (id: string) => void,
- *     onBuyScarf?: (id: string) => void,
+ *     onBuyTailAccessory?: (id: string) => void,
  *     onUpgradeAquarium?: () => void,
  *     onBuyFishFood?: () => void,
  *   }
@@ -280,7 +280,7 @@ export function drawShopDrawer(ctx, opts) {
     adsAvailable && typeof state.canUseAdReward === 'function' && state.canUseAdReward(kind, arg).ok;
   /**
    * 珍稀装扮（不能用咕噜币买）的按钮与说明；不是珍稀装扮或已拥有时返回 null
-   * @param {'skin' | 'hat' | 'scarf'} kind @param {any} item @param {string} prefix
+   * @param {'skin' | 'hat' | 'tail'} kind @param {any} item @param {string} prefix
    */
   const premiumRow = (kind, item, prefix) => {
     if (!item.premium || typeof state.getPremiumProgress !== 'function') return null;
@@ -693,7 +693,7 @@ export function drawShopDrawer(ctx, opts) {
   const drawGroupCard = (rows, footerNote = null) => {
     // 预先测量每行高度
     const measured = rows.map((row) => {
-      const thumbSize = row.decorId ? 34 : row.iconId ? 26 : 0;
+      const thumbSize = row.decorId || row.tailId ? 34 : row.iconId ? 26 : 0;
       const thumbGap = thumbSize ? 8 : 0;
       const maxActionW = row.buttons.length > 1 ? Math.min(innerW * 0.58, 176) : Math.min(innerW * 0.48, 136);
       const rawWidths = row.buttons.map((b) =>
@@ -764,6 +764,7 @@ export function drawShopDrawer(ctx, opts) {
           const cx = tx + m.thumbSize * 0.5;
           const cy = thumbY + m.thumbSize * 0.5;
           if (row.decorId) drawDecorThumb(ctx, row.decorId, cx, cy, m.thumbSize - 6);
+          else if (row.tailId) drawTailAccessoryThumb(ctx, row.tailId, cx, cy, m.thumbSize - 6);
           else drawUiIcon(ctx, row.iconId, cx, cy, m.thumbSize - 6);
           tx += m.thumbSize + m.thumbGap;
         }
@@ -1097,36 +1098,23 @@ export function drawShopDrawer(ctx, opts) {
     })
   );
 
-  // 8. 小猫围巾
-  drawSectionTitle('icon_yarn', '小猫围巾');
-  drawGroupCard(
-    KITTY_SCARVES.map((scarf) => {
-      const owned = state.unlockedScarves.includes(scarf.id);
-      const eq = state.selectedScarf === scarf.id;
-      const prem = premiumRow('scarf', scarf, 'scarf');
-      if (prem) return { title: scarf.name, desc: prem.desc, highlight: false, buttons: [prem.btn] };
-      const btn = eq
-        ? { id: `shop:scarf:${scarf.id}`, content: '已佩戴', disabled: true }
-        : owned
-          ? {
-              id: `shop:scarf:${scarf.id}`,
-              content: '佩戴',
-              variant: 'green',
-              onClick: () => actions.onBuyScarf?.(scarf.id),
-            }
-          : {
-              id: `shop:scarf:${scarf.id}`,
-              content: [
-                { type: 'text', text: `解锁 ${fmtNum(scarf.costPurr)}` },
-                { type: 'icon', id: 'icon_purr', size: 12 },
-              ],
-              variant: 'green',
-              disabled: state.purrCoins < scarf.costPurr,
-              onClick: () => actions.onBuyScarf?.(scarf.id),
-            };
-      return { title: scarf.name, desc: scarf.desc, highlight: eq, buttons: [btn] };
-    })
-  );
+  drawSectionTitle('icon_yarn', '尾巴');
+  const tail = state.accessories.tail;
+  drawGroupCard(KITTY_ACCESSORIES.tail.map((item) => {
+    const equipped = tail.equipped === item.id;
+    const owned = tail.unlocked.includes(item.id);
+    const prem = premiumRow('tail', item, 'tail');
+    if (prem) return { title: item.name, tailId: item.id, desc: prem.desc, highlight: false, buttons: [prem.btn] };
+    const price = [{ type: 'text', text: fmtNum(item.costPurr) }, { type: 'icon', id: 'icon_purr', size: 12 }];
+    if (item.costShells > 0) price.push({ type: 'text', text: fmtNum(item.costShells) }, { type: 'icon', id: 'icon_shell', size: 12 });
+    return { title: item.name, tailId: item.id, desc: item.desc, highlight: equipped, buttons: [{
+      id: `shop:tail:${item.id}`,
+      content: equipped ? '取下' : owned ? '佩戴' : price,
+      variant: equipped ? 'neutral' : 'green',
+      disabled: !owned && (state.purrCoins < item.costPurr || state.shells < item.costShells),
+      onClick: () => actions.onBuyTailAccessory?.(equipped ? 'none' : item.id),
+    }] };
+  }));
 
   // 9. 生态缸扩容 & 收藏陈列柜（生态缸分区）
   }

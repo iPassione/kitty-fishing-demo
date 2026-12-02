@@ -1,23 +1,26 @@
 import { getKittyRigImage, KITTY_RIG_JSON } from './assetLoader.js';
 import { DEFAULT_FACE_COLORS } from './kittyFace.js';
 import { getKittyAccessory } from '../core/catfishData.js';
+import { createOffscreenCanvas } from './catfishDraw.js';
+import { KITTY_IDLE } from '../core/fishingEngine.js';
 
-const LEGACY_LAYERS = ['tail', 'body', 'scarf', 'head', 'face', 'hat', 'arm_front'];
+const TAIL_ACCESSORY_X = 139;
+const TAIL_ACCESSORY_Y = 286;
 
 export const KITTY_RIG_DEFAULTS = {
   canvasSize: 512,
   seat: [256, 470],
   grip: [383, 345],
-  layers: ['back', 'tail', 'body', 'scarf', 'head', 'face', 'face_accessory', 'hat', 'arm_front', 'neck'],
+  layers: ['back', 'tail', 'tail_accessory', 'body', 'head', 'face', 'face_accessory', 'hat', 'arm_front'],
   pivots: { body: [256, 460], tail: [150, 420], arm_front: [290, 320], head: [270, 260] },
   anchors: { eyeLeft: [253, 210], eyeRight: [327, 207], nose: [304, 233], mouth: [304, 248],
-    cheekLeft: [226, 227], cheekRight: [352, 223], hat: [268, 146], scarf: [267, 286],
-    face_accessory: [290, 209], back: [200, 310], neck: [267, 286] },
-  accessoryScale: { hat: 1, scarf: 1, face_accessory: 1, back: 1, neck: 1 },
+    cheekLeft: [226, 227], cheekRight: [352, 223], hat: [268, 146],
+    face_accessory: [290, 209], back: [200, 310] },
+  accessoryScale: { hat: 1, face_accessory: 1, back: 1 },
 };
 
-const ATTACHMENTS = { back: 'body', scarf: 'body', face: 'head', face_accessory: 'head', hat: 'head', neck: 'body' };
-const NEW_ACCESSORY_LAYERS = { neck: 'neck', face: 'face_accessory', back: 'back' };
+const ATTACHMENTS = { back: 'body', tail_accessory: 'tail', face: 'head', face_accessory: 'head', hat: 'head' };
+const ACCESSORY_LAYERS = { face: 'face_accessory', back: 'back' };
 const PARTS = Object.keys(KITTY_RIG_DEFAULTS.pivots);
 const HEAD_LIMIT = 8 * Math.PI / 180;
 const SLOW_TOUCH_SPEED = 270;
@@ -52,7 +55,7 @@ export function parseKittyRig(raw) {
   const layers = KITTY_RIG_DEFAULTS.layers;
   const matchesLayers = (order) => Array.isArray(raw.layers) && raw.layers.length === order.length &&
     order.every((id, index) => id === raw.layers[index]);
-  if (!matchesLayers(layers) && !matchesLayers(LEGACY_LAYERS)) return null;
+  if (!matchesLayers(layers)) return null;
 
   const defaults = KITTY_RIG_DEFAULTS;
   const validPoint = (point) => Array.isArray(point) && point.length === 2 &&
@@ -77,7 +80,7 @@ export function parseKittyRig(raw) {
   }]));
   const accessoryFits = {};
   for (const [id, fit] of Object.entries(raw.accessoryFits ?? {})) {
-    if (!/^(hat|scarf|neck|face|back)_[a-z0-9_]+$/.test(id) || !fit || typeof fit !== 'object') continue;
+    if (!/^(hat|tail|face|back)_[a-z0-9_]+$/.test(id) || !fit || typeof fit !== 'object') continue;
     const { scale, offset } = fit;
     accessoryFits[id] = {
       scale: Number.isFinite(scale) && scale > 0 && scale <= 4 ? scale : 1,
@@ -119,8 +122,14 @@ function readKittyRig() {
 }
 
 let rigRequest;
+let tailFits = {};
 export function loadKittyRig() {
-  if (rigRequest == null) rigRequest = Promise.resolve().then(readKittyRig).then(parseKittyRig).catch(() => null);
+  if (rigRequest == null) {
+    rigRequest = Promise.resolve().then(readKittyRig).then(parseKittyRig).then((rig) => {
+      tailFits = rig?.accessoryFits ?? {};
+      return rig;
+    }).catch(() => null);
+  }
   return rigRequest;
 }
 
@@ -345,7 +354,7 @@ export class KittyAnimator {
         const rarity = engine.caughtResult?.species?.rarity;
         this.cheerTime = rarity && rarity !== 'common' ? 2.8 : 1.15;
         this.sadTime = 0;
-        this.emit('cheer');
+        if (!engine.autoLift) this.emit('cheer');
       }
       if (phase === 'escaped') {
         this.sadTime = 3.2;
@@ -370,14 +379,14 @@ export class KittyAnimator {
       this.sadTime = 0;
       this.emit('soothed');
     }
-    if (calm && !pointer && this.sadTime === 0 && this.cheerTime === 0) {
+    if (calm && !engine.kittyIdle && !engine.autoLift && !pointer && this.sadTime === 0 && this.cheerTime === 0) {
       this.idleTime += step;
       if (this.idleTime >= this.nextBlink) {
         this.nextBlink = this.idleTime + 3 + this.rng() * 3;
         this.blink = 0.15;
         this.emit('blink');
       }
-      if (this.idleTime >= this.nextIdle) {
+      if (!engine.autoFishing && this.idleTime >= this.nextIdle) {
         this.gesture = this.chooseIdleGesture(engine, phase);
         this.gestureTime = IDLE_DURATIONS[this.gesture];
         this.nextIdle = this.idleTime + 5 + this.rng() * 4;
@@ -480,6 +489,37 @@ export class KittyAnimator {
     }
     targets.headLift = headLift;
     targets.nuzzle = nuzzle;
+    let earStretch = 0;
+    let sleepBubble = 0;
+    let bubblePop = 0;
+    const idle = engine.kittyIdle;
+    if (idle?.phase === 'doze') {
+      const settle = clamp(idle.elapsed / 1.2, 0, 1);
+      const breath = (1 - Math.cos(idle.elapsed * Math.PI / 2)) / 2;
+      const popCycle = idle.elapsed % 12;
+      const restarted = idle.elapsed >= 12 ? clamp(popCycle / 0.8, 0, 1) : 1;
+      bubblePop = idle.elapsed >= 12 ? Math.max(0, 1 - popCycle / 0.22) : 0;
+      sleepBubble = settle * restarted * (0.55 + 0.45 * breath);
+      Object.assign(targets, { body: 0.065 * settle, head: 0.065 * settle, arm_front: 0.1 * settle,
+        lift: -(1.5 + breath * 3.5) * settle, squash: (breath - 0.7) * 0.12 * settle,
+        headLift: -2.3 * settle, nuzzle: 0, tail: 0.04 * Math.sin(idle.elapsed * 1.5) });
+      [eyes, mouth] = [settle < 0.35 ? 'half' : 'closed', 'neutral'];
+    } else if (idle?.phase === 'wake') {
+      const p = idle.elapsed / KITTY_IDLE.wakeSeconds;
+      const jump = Math.sin(Math.PI * Math.min(1, p * 1.2)) * (1 - p * 0.45);
+      earStretch = 0.13 * jump;
+      bubblePop = Math.max(0, 1 - idle.elapsed / 0.22);
+      Object.assign(targets, { body: -0.045 * jump, head: -0.088 * jump, lift: 15 * jump,
+        squash: 0.08 * jump, headLift: 2 * jump, nuzzle: 0, tail: 0.4 * jump });
+      [eyes, mouth] = [p < 0.82 ? 'wide' : 'open', p < 0.6 ? 'open' : 'w'];
+    }
+    if (engine.autoLift) {
+      const lift = engine.autoLift.progress;
+      const pull = Math.sin(Math.PI * Math.min(1, lift * 1.25));
+      Object.assign(targets, { body: -0.12 * pull, head: -0.12 * pull, arm_front: -0.82 * pull,
+        tail: 0.22 * Math.sin(t * 12) * pull, lift: 8 * pull });
+      [eyes, mouth] = PHASE_FACE.caught;
+    }
     const pose = {};
     for (const [id, joint] of Object.entries(this.joints)) {
       const fast = id === 'arm_front';
@@ -489,9 +529,9 @@ export class KittyAnimator {
       joint.value += joint.speed * step;
       pose[id] = clamp(joint.value, ...JOINT_LIMITS[id]);
     }
-    Object.assign(pose, { phase, time: t, look, gesture,
+    Object.assign(pose, { phase, time: t, look, gesture, earStretch, sleepBubble, bubblePop,
       enjoyment: this.enjoyment, purring: this.purring,
-      eyes: this.blink > 0 || (phase === 'reeling' && engine.struggleRemaining > 0) ? 'closed' : eyes,
+      eyes: !idle && !engine.autoLift && (this.blink > 0 || (phase === 'reeling' && engine.struggleRemaining > 0)) ? 'closed' : eyes,
       mouth, blushLevel: clamp((this.enjoyment - 0.30) / 0.55, 0, 1),
       blush: Boolean((engine.isGoldenCast && ['casting', 'waiting', 'nibble'].includes(phase)) ||
         (engine.isPerfectReel && phase === 'reeling') || (phase === 'caught' && engine.caughtResult?.golden)),
@@ -522,18 +562,124 @@ export function placeKittyRig(rig, pose, x, y, size = 114) {
   }
   transforms.head.x += pose.nuzzle ?? 0;
   transforms.head.y -= pose.headLift ?? 0;
+  if (pose.earStretch) {
+    const head = transforms.head;
+    const pivot = point(head, ...rig.pivots.head);
+    head.sy *= 1 + pose.earStretch;
+    head.y += pivot.y - point(head, ...rig.pivots.head).y;
+  }
   const layers = Object.fromEntries(rig.layers.map((id) => [id, transforms[ATTACHMENTS[id] ?? id]]));
   return { layers, grip: point(transforms.arm_front, ...rig.grip) };
 }
 
-export function kittyRigImages(skin, hat, scarf, readImage = getKittyRigImage, accessories = {}) {
+const TAIL_PALETTES = {
+  red_plaid_bow: ['#b84749', '#f2a289'], bell_ribbon: ['#7b9967', '#fadb83'],
+  fish_pendant: ['#9f7454', '#7eb6af'], brass_bell: ['#86523b', '#e3a654'],
+  blue_fish_charm: ['#5378a6', '#c3def1'],
+};
+
+export function drawTailPlaceholder(ctx, id, x, y, scale) {
+  const [ribbon, charm] = TAIL_PALETTES[id];
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.rotate(-0.22);
+  ctx.fillStyle = ribbon;
+  ctx.fillRect(-31, -9, 62, 18);
+  ctx.fillStyle = charm;
+  if (id === 'red_plaid_bow') {
+    ctx.fillRect(-25, -18, 20, 32);
+    ctx.fillRect(5, -18, 20, 32);
+    ctx.fillStyle = ribbon;
+    ctx.fillRect(-8, -10, 16, 20);
+  } else {
+    ctx.beginPath();
+    ctx.ellipse(23, 19, 12, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+const tailSprites = new Map();
+
+function tailAccessorySprite(id, image) {
+  const fit = tailFits[`tail_${id}`];
+  if (image && !fit) return image;
+  const cached = tailSprites.get(id);
+  if (cached && cached.image === image) return cached.canvas;
+  const size = KITTY_RIG_DEFAULTS.canvasSize;
+  const canvas = createOffscreenCanvas(size, size);
+  const ctx = canvas?.getContext('2d');
+  if (!ctx) return image;
+  if (image) {
+    const { scale, offset: [dx, dy] } = fit;
+    ctx.drawImage(image, dx + TAIL_ACCESSORY_X * (1 - scale), dy + TAIL_ACCESSORY_Y * (1 - scale), size * scale, size * scale);
+  } else {
+    drawTailPlaceholder(ctx, id, TAIL_ACCESSORY_X, TAIL_ACCESSORY_Y, 1);
+  }
+  tailSprites.set(id, { image, canvas });
+  return canvas;
+}
+
+const accessoryBounds = new WeakMap();
+
+function getKittyAccessoryBounds(image) {
+  if (accessoryBounds.has(image)) return accessoryBounds.get(image);
+  const width = image.naturalWidth || image.width;
+  const height = image.naturalHeight || image.height;
+  let bounds = null;
+  if (width > 0 && height > 0) {
+    const ctx = createOffscreenCanvas(width, height)?.getContext('2d');
+    if (typeof ctx?.getImageData === 'function') {
+      try {
+        ctx.drawImage(image, 0, 0, width, height);
+        const { data } = ctx.getImageData(0, 0, width, height);
+        let left = width, top = height, right = -1, bottom = -1;
+        for (let y = 0, alpha = 3; y < height; y++) {
+          for (let x = 0; x < width; x++, alpha += 4) {
+            if (data[alpha] === 0) continue;
+            left = Math.min(left, x);
+            top = Math.min(top, y);
+            right = Math.max(right, x);
+            bottom = y;
+          }
+        }
+        if (right >= left) bounds = { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+      } catch {
+        // 平台无法读取像素时，继续显示程序占位。
+      }
+    }
+  }
+  accessoryBounds.set(image, bounds);
+  return bounds;
+}
+
+export function drawCroppedKittyAccessory(ctx, image, x, y, size) {
+  const bounds = image && getKittyAccessoryBounds(image);
+  if (!bounds) return false;
+  const scale = size / Math.max(bounds.width, bounds.height);
+  const width = bounds.width * scale;
+  const height = bounds.height * scale;
+  ctx.drawImage(image, bounds.x, bounds.y, bounds.width, bounds.height, x - width / 2, y - height / 2, width, height);
+  return true;
+}
+
+export function drawTailAccessoryThumb(ctx, id, x, y, size) {
+  const image = getKittyRigImage('accessories', `tail_${id}.png`);
+  if (!drawCroppedKittyAccessory(ctx, image, x, y, size)) drawTailPlaceholder(ctx, id, x, y, size / 78);
+}
+
+export function kittyRigImages(skin, hat, accessories = {}, readImage = getKittyRigImage) {
   const images = Object.fromEntries(PARTS.map((part) => [part, readImage(skin, `${part}.png`)]));
   if (images.body && images.head && images.tail && images.arm_front) {
     if (hat && hat !== 'none') images.hat = readImage('accessories', `hat_${hat}.png`);
-    if (scarf && scarf !== 'none') images.scarf = readImage('accessories', `scarf_${scarf}.png`);
-    for (const [slot, layer] of Object.entries(NEW_ACCESSORY_LAYERS)) {
+    const tail = accessories.tail?.equipped;
+    if (getKittyAccessory('tail', tail)) {
+      images.tail_accessory = tailAccessorySprite(tail, readImage('accessories', `tail_${tail}.png`));
+    }
+    for (const [slot, layer] of Object.entries(ACCESSORY_LAYERS)) {
       const id = accessories[slot]?.equipped;
-      if (getKittyAccessory(slot, id) && (slot !== 'neck' || id !== scarf)) {
+      if (getKittyAccessory(slot, id)) {
         images[layer] = readImage('accessories', `${slot}_${id}.png`);
       }
     }
