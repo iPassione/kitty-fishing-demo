@@ -1,8 +1,8 @@
 // @ts-check
 /**
  * 生态缸互动的平台能力封装（GEM-02）：
- * - 键盘输入：网页端走 window.prompt；抖音小游戏走 tt.showKeyboard（未在抖音开发者工具/真机验证）。
- * - 拍照分享：网页端导出 PNG 下载；抖音小游戏走 canvas.toTempFilePath + tt.shareAppMessage（未验证）。
+ * - 键盘输入：网页端走 window.prompt；小游戏走 wx / tt 原生键盘。
+ * - 拍照分享：网页端导出 PNG；小游戏用画布临时文件作为分享图片。
  */
 
 const g = /** @type {any} */ (globalThis);
@@ -14,7 +14,8 @@ const g = /** @type {any} */ (globalThis);
  */
 export function hasKeyboardInput(env = g) {
   if (!env) return false;
-  if (env.tt && typeof env.tt.showKeyboard === 'function') return true;
+  const api = env.wx || env.tt;
+  if (typeof api?.showKeyboard === 'function' && typeof api.onKeyboardConfirm === 'function') return true;
   if (typeof env.prompt === 'function') return true;
   return false;
 }
@@ -22,24 +23,23 @@ export function hasKeyboardInput(env = g) {
 /**
  * 调起平台键盘或输入框，让玩家为猫猫鱼起名。
  * 无键盘能力的平台返回 null（调用方自动回退为随机起名）。
- * 注意：抖音 tt.showKeyboard 分支尚未在抖音开发者工具或真机验证。
  * @param {{ defaultValue?: string, maxLength?: number, title?: string, env?: any }} [opts]
  * @returns {Promise<string | null>}
  */
 export function requestFishNameInput(opts = {}) {
   const { defaultValue = '', maxLength = 6, title = '给猫猫鱼起个可爱的名字（最多6字）', env = g } = opts;
 
-  // 抖音小游戏键盘（未验证接口封装）
-  if (env?.tt && typeof env.tt.showKeyboard === 'function') {
+  const api = env?.wx || env?.tt;
+  if (typeof api?.showKeyboard === 'function' && typeof api.onKeyboardConfirm === 'function') {
     return new Promise((resolve) => {
       let settled = false;
       const done = (val) => {
         if (settled) return;
         settled = true;
         try {
-          if (typeof env.tt.offKeyboardConfirm === 'function') env.tt.offKeyboardConfirm(onConfirm);
-          if (typeof env.tt.offKeyboardComplete === 'function') env.tt.offKeyboardComplete(onComplete);
-          if (typeof env.tt.hideKeyboard === 'function') env.tt.hideKeyboard();
+          if (typeof api.offKeyboardConfirm === 'function') api.offKeyboardConfirm(onConfirm);
+          if (typeof api.offKeyboardComplete === 'function') api.offKeyboardComplete(onComplete);
+          if (typeof api.hideKeyboard === 'function') api.hideKeyboard();
         } catch {
           // ignore cleanup error
         }
@@ -49,9 +49,9 @@ export function requestFishNameInput(opts = {}) {
       const onComplete = () => done(null);
 
       try {
-        if (typeof env.tt.onKeyboardConfirm === 'function') env.tt.onKeyboardConfirm(onConfirm);
-        if (typeof env.tt.onKeyboardComplete === 'function') env.tt.onKeyboardComplete(onComplete);
-        env.tt.showKeyboard({
+        if (typeof api.onKeyboardConfirm === 'function') api.onKeyboardConfirm(onConfirm);
+        if (typeof api.onKeyboardComplete === 'function') api.onKeyboardComplete(onComplete);
+        api.showKeyboard({
           defaultValue: String(defaultValue || ''),
           maxLength: Math.max(1, Math.floor(maxLength)),
           multiple: false,
@@ -81,17 +81,18 @@ export function requestFishNameInput(opts = {}) {
 /**
  * 导出或分享生态缸照片。
  * - 网页端：toDataURL('image/png') 并触发浏览器下载。
- * - 抖音小游戏：canvas.toTempFilePath + tt.shareAppMessage（未在开发者工具/真机验证）。
+ * - 小游戏：canvas.toTempFilePath + 宿主 shareAppMessage。
  * @param {any} canvas
  * @param {{ title?: string, filename?: string, env?: any }} [opts]
- * @returns {Promise<{ ok: boolean, mode: 'web_download' | 'douyin_share' | 'unsupported', dataUrl?: string, tempFilePath?: string }>}
+ * @returns {Promise<{ ok: boolean, mode: 'web_download' | 'wechat_share' | 'douyin_share' | 'unsupported', dataUrl?: string, tempFilePath?: string }>}
  */
 export function shareAquariumPhoto(canvas, opts = {}) {
   const { title = '我的喵鱼缸', filename = 'kitty-aquarium.png', env = g } = opts;
   if (!canvas) return Promise.resolve({ ok: false, mode: 'unsupported' });
 
-  // 抖音小游戏分享（未在抖音开发者工具或真机验证，仅按官方文档写好接口）
-  if (env?.tt && typeof env.tt.shareAppMessage === 'function' && typeof canvas.toTempFilePath === 'function') {
+  const api = env?.wx || env?.tt;
+  const mode = env?.wx ? 'wechat_share' : 'douyin_share';
+  if (typeof api?.shareAppMessage === 'function' && typeof canvas.toTempFilePath === 'function') {
     return new Promise((resolve) => {
       try {
         canvas.toTempFilePath({
@@ -100,19 +101,19 @@ export function shareAquariumPhoto(canvas, opts = {}) {
           success: (res) => {
             const tempFilePath = res?.tempFilePath || '';
             try {
-              env.tt.shareAppMessage({
+              api.shareAppMessage({
                 title,
                 imageUrl: tempFilePath,
               });
-              resolve({ ok: true, mode: 'douyin_share', tempFilePath });
+              resolve({ ok: true, mode, tempFilePath });
             } catch {
-              resolve({ ok: false, mode: 'douyin_share', tempFilePath });
+              resolve({ ok: false, mode, tempFilePath });
             }
           },
-          fail: () => resolve({ ok: false, mode: 'douyin_share' }),
+          fail: () => resolve({ ok: false, mode }),
         });
       } catch {
-        resolve({ ok: false, mode: 'douyin_share' });
+        resolve({ ok: false, mode });
       }
     });
   }

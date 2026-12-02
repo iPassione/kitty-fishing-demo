@@ -7,6 +7,7 @@ import { AQUARIUM_AFFECTION, CATFISH_SPECIES, COLLECTION_MARKS, RARITY_META, get
 import { affectionLevel } from '../core/aquariumLife.js';
 import { getWeatherById } from '../core/weatherSystem.js';
 import { drawCatfish } from '../render/catfishDraw.js';
+import { drawTrophy } from './achievementModal.js';
 import { THEME, font } from './theme.js';
 import {
   drawDashedLine,
@@ -65,11 +66,13 @@ export function drawBookDrawer(ctx, opts) {
   const { state, layout, scrollView, totalTime, pressedId = null, paint = true, actions } = opts;
   const d = layout.drawerRect;
   const pad = 14;
+  const achievementTitle = state.getAchievementTitle?.() || '';
+  const headerH = HEADER_H + (achievementTitle ? 20 : 0);
   const viewportRect = {
     x: d.x + pad,
-    y: d.y + HEADER_H + 6,
+    y: d.y + headerH + 6,
     w: d.w - pad * 2,
-    h: Math.max(40, d.h - HEADER_H - 16),
+    h: Math.max(40, d.h - headerH - 16),
   };
 
   const totalRows = Math.ceil(CATFISH_SPECIES.length / 2);
@@ -85,7 +88,9 @@ export function drawBookDrawer(ctx, opts) {
     w: helpSize,
     h: helpSize,
   };
+  const trophyRect = { x: helpRect.x - 38, y: helpRect.y - 2, w: 29, h: 28 };
   const hitTargets = [
+    { id: 'book:achievements', rect: trophyRect, visualRect: trophyRect, onClick: () => actions?.onOpenAchievements?.() },
     {
       id: 'book:starsHelp',
       rect: expandHitRect(helpRect, 40, d),
@@ -138,16 +143,30 @@ export function drawBookDrawer(ctx, opts) {
   // 吸顶标题栏
   drawUiIcon(ctx, 'tab_book', d.x + pad + 10, headCy, 20);
   const prog = state.getCollectionProgress();
-  const titleText = `猫猫鱼绘本图鉴 (${state.getDiscoveredCount()}/${state.getTotalSpeciesCount()}) · 收藏 ${prog.stars}/${prog.total}`;
+  const speciesProgress = `${state.getDiscoveredCount()}/${state.getTotalSpeciesCount()}`;
+  const starProgress = `${prog.stars}/${prog.total}`;
+  const titleText = `猫猫鱼绘本图鉴 (${speciesProgress}) · 收藏 ${starProgress}`;
+  const titleWidth = Math.max(60, trophyRect.x - 4 - (d.x + pad + 26));
   ctx.font = font(16, 700);
+  if (measureTextWidth(ctx, titleText) > titleWidth) ctx.font = font(14, 700);
+  const visibleTitle = measureTextWidth(ctx, titleText) <= titleWidth
+    ? titleText
+    : `图鉴 ${speciesProgress} · 收藏 ${starProgress}`;
   ctx.fillStyle = THEME.ink;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(
-    fitText(ctx, titleText, Math.max(60, helpRect.x - 8 - (d.x + pad + 26)), 16),
+    fitText(ctx, visibleTitle, titleWidth, 14),
     d.x + pad + 26,
     headCy + THEME.textYOffset
   );
+  drawButton(ctx, trophyRect, '', { variant: 'neutral', pressed: pressedId === 'book:achievements', radius: 10 });
+  drawTrophy(ctx, trophyRect.x + trophyRect.w / 2, headCy, 0.82);
+  if (achievementTitle) {
+    ctx.fillStyle = '#94622c';
+    ctx.font = font(11, 700);
+    ctx.fillText(achievementTitle, d.x + pad + 26, headCy + 20 + THEME.textYOffset);
+  }
   drawButton(ctx, helpRect, '?', {
     variant: 'neutral',
     pressed: pressedId === 'book:starsHelp',
@@ -156,7 +175,7 @@ export function drawBookDrawer(ctx, opts) {
     shadowOffset: 1.4,
     lineWidth: 1.6,
   });
-  drawDashedLine(ctx, d.x + pad, d.y + HEADER_H, d.x + d.w - pad, d.y + HEADER_H, THEME.divider, 1.5);
+  drawDashedLine(ctx, d.x + pad, d.y + headerH, d.x + d.w - pad, d.y + headerH, THEME.divider, 1.5);
 
   // 可裁剪滚动区域 + 虚拟行裁剪
   ctx.save();

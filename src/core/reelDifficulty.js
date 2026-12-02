@@ -4,6 +4,9 @@
  * 纯函数，不导入平台层、不碰 DOM。数值档案在 catfishData.js 的 RARITY_REEL_PROFILES 和 ROD_UPGRADES。
  *
  * 公式：
+ *   有效操控 control  = clamp(竿的操控, -0.5, 0.9)；正值再乘 (1 - controlResist)，负值保留
+ *   竿的舒适区加宽 zoneBonus、收线加速 reelSpeed − 1 也一样：正的部分乘 (1 - controlResist)，负的部分（Lv.1）照常生效
+ *   （CLAUDE-05：“再好的竿也驯服不了传说和神话”，否则高级竿的收线速度会让传说也变得几乎必中）
  *   有效难度 effD      = difficulty × (1 - control)
  *   舒适区半宽         = clamp(zoneBase - effD × zonePerDifficulty + zoneBonus, 0.07, 0.3)
  *   收线速度（每秒）   = 0.34 × reelSpeed / (0.78 + effD × 0.14) × gainMult
@@ -34,9 +37,13 @@ export function getReelParams(species, rod) {
   const profile =
     /** @type {Record<string, import('./catfishData.js').ReelProfile>} */ (RARITY_REEL_PROFILES)[species.rarity] ||
     RARITY_REEL_PROFILES.rare;
-  const control = clamp(Number(rod?.control) || 0, 0, 0.9);
-  const zoneBonus = Number(rod?.zoneBonus) || 0;
-  const reelSpeed = Number(rod?.reelSpeed) || 1;
+  const rodControl = clamp(Number(rod?.control) || 0, -0.5, 0.9);
+  const control = rodControl > 0 ? rodControl * (1 - profile.controlResist) : rodControl;
+  const keep = 1 - profile.controlResist;
+  const rawZone = Number(rod?.zoneBonus) || 0;
+  const zoneBonus = rawZone > 0 ? rawZone * keep : rawZone;
+  const rawSpeed = Number(rod?.reelSpeed) || 1;
+  const reelSpeed = rawSpeed > 1 ? 1 + (rawSpeed - 1) * keep : rawSpeed;
   const effD = Math.max(0, Number(species.difficulty) || 0) * (1 - control);
 
   const zoneHalfWidth = clamp(profile.zoneBase - effD * profile.zonePerDifficulty + zoneBonus, 0.07, 0.3);

@@ -42,6 +42,42 @@ export const RARITY_META = {
  */
 
 /** @type {CatfishSpecies[]} */
+// ---------- GPT-16 漂流瓶纸条 ----------
+export const FISHING_NOTES = Object.freeze([
+  '今天的风有一点橘子味。',
+  '我把晒过太阳的那一面礁石留给你。',
+  '浪把脚印收走了，散步还是算数。',
+  '如果今天只钓到一团云，就带它去晒晒。',
+  '看见迟到的月亮了吗？我也常常睡过头。',
+  '码头第三块木板记得每只猫的脚步。',
+  '蟹在换一只壳。它说，旧的可以用来装盐。',
+  '石头在口袋里睡着了，今天还它回海里。',
+  '下雨时，一杯茶够坐很久。',
+  '借你一粒星星。明晚放回去就好。',
+  '不用等到退潮，你现在就可以歇会儿。',
+  '海鸥闹腾了一早上，原来是在学叫妈妈。',
+  '我的鱼钩空着，篮子里有两个烤红薯。',
+  '海把贝壳递给我，好像它也会打招呼。',
+  '猫晒暖了肚皮，才想起来今天还没钓鱼。',
+  '浪花溅到鼻尖，猫以为是海在摸它。',
+  '路过的鱼慢了一拍，只为看你打个哈欠。',
+  '旧草帽漏下几个小圆点，正好给蚂蚁乘凉。',
+  '溪边的小桥今天有点响，它在练习唱歌。',
+  '今天晚饭有鱼，不过我留了一条给明天。',
+  '看见水里那朵花了吗？树借给水的。',
+  '我总在涨潮前回家。炉子上有人替我温着汤。',
+  '鱼群转弯的时候，有一条悄悄朝我眨眼。',
+  '沙滩上最小的贝壳，也能盛住一滴月光。',
+  '小鱼把颠倒的树认成了家，每天绕它游一圈。',
+  '水洼里的天也会放晴。',
+  '岸边有两排脚印，一排是我，一排是借伞的猫。',
+  '你以为风停了？芦苇尖还舍不得点头。',
+  '我把想说的话写了一半，另一半留给收信的人。',
+  '海面那么宽，我们刚好坐在同一块木板上。',
+  '小猫等到一片落叶，认真跟它挥了挥爪。',
+  '太阳下山时慢一点。岸上有人还在晾袜子。',
+]);
+
 export const CATFISH_SPECIES = [
   {
     id: 'orange_goldfish',
@@ -173,7 +209,7 @@ export const CATFISH_SPECIES = [
     id: 'blackcat_lantern',
     name: '黑猫灯笼鱼',
     rarity: 'legendary',
-    weight: 3.5,
+    weight: 1.4,
     minCm: 30,
     maxCm: 66,
     baseShells: 180,
@@ -282,7 +318,7 @@ export const CATFISH_SPECIES = [
     id: 'silver_star_whale',
     name: '银渐层星鲸',
     rarity: 'legendary',
-    weight: 3,
+    weight: 1.2,
     minCm: 80,
     maxCm: 150,
     baseShells: 200,
@@ -537,7 +573,7 @@ export const CATFISH_SPECIES = [
     name: '金渐层皇冠鲟',
     rarity: 'legendary',
     sizeClass: 'huge',
-    weight: 2.8,
+    weight: 1.1,
     minCm: 150,
     maxCm: 300,
     baseShells: 250,
@@ -556,7 +592,7 @@ export const CATFISH_SPECIES = [
     name: '梵猫银龙鱼',
     rarity: 'legendary',
     sizeClass: 'large',
-    weight: 3,
+    weight: 1.2,
     minCm: 60,
     maxCm: 110,
     baseShells: 195,
@@ -609,6 +645,83 @@ export const CATFISH_SPECIES = [
     bodyColor: '#dfe7f2',
     accentColor: '#5b6b8c',
     finColor: '#9ff0d8',
+  },
+  // ---------- GPT-26 云梦泽 ----------
+  // CLAUDE-05 定稿：体长和收益沿用 GPT-26（同稀有度里体型越大越值钱，已核对）；三条传说的权重按“叠满运气也要两天以上才能
+  // 集齐 7 种传说”压到 1.0~1.1（tools/sim/luckCheck.mjs），其他鱼的权重和难度不变。
+  {
+    id: 'shorthair_cloud_crucian', name: '美短云纹鲫', rarity: 'common', difficulty: 1.6,
+    weight: 28, minCm: 12, maxCm: 30, baseShells: 15, purrPerMin: 7,
+    biomes: ['yunmeng_marsh'], preferredWeathers: ['sunny'], behavior: { type: 'glide' },
+    quote: '“今天背着三朵云，其中一朵是留给你的。”',
+    shape: 'carp', bodyColor: '#d8e1df', accentColor: '#677b87', finColor: '#b9d1d3',
+  },
+  {
+    id: 'munchkin_bitterling', name: '曼基康短鳍鳑鲏', rarity: 'common', difficulty: 1.4,
+    weight: 30, minCm: 6, maxCm: 14, baseShells: 12, purrPerMin: 5,
+    biomes: ['yunmeng_marsh'], behavior: { type: 'pauseTurn' },
+    quote: '“鳍短也能赶上，走莲叶底下那条近路就好。”',
+    shape: 'clown', bodyColor: '#dfca9f', accentColor: '#ab7980', finColor: '#f3b691',
+  },
+  {
+    id: 'russianblue_mist_perch', name: '俄蓝雾鲈', rarity: 'rare', difficulty: 2.6,
+    weight: 13, minCm: 25, maxCm: 48, baseShells: 48, purrPerMin: 18,
+    biomes: ['yunmeng_marsh'], preferredWeathers: ['rainy'], behavior: { type: 'glide' },
+    quote: '“雾太厚的话，看我眼睛里的那点绿。”',
+    shape: 'carp', bodyColor: '#8fa7bc', accentColor: '#52697f', finColor: '#acc8ce',
+  },
+  {
+    id: 'lioncat_redfin', name: '狮子猫红鳍鲌', rarity: 'rare', difficulty: 2.8,
+    weight: 12, minCm: 30, maxCm: 68, baseShells: 55, purrPerMin: 21,
+    biomes: ['yunmeng_marsh'], preferredWeathers: ['sunset'],
+    behavior: { type: 'dart', dashInterval: [2.5, 3.5], dashDistance: [0.18, 0.28] },
+    quote: '“水里一片白，水面一抹红，都是我。”',
+    shape: 'koi', bodyColor: '#f3e9d8', accentColor: '#d1b9aa', finColor: '#bc6060',
+  },
+  {
+    id: 'mau_lotus_lantern', name: '埃及猫莲灯鱼', rarity: 'epic', difficulty: 3.6,
+    weight: 5.6, minCm: 28, maxCm: 55, baseShells: 110, purrPerMin: 39,
+    biomes: ['yunmeng_marsh'], preferredWeathers: ['starry'], behavior: { type: 'pauseTurn' },
+    quote: '“灯芯要歇一会儿，借我一点月亮吧。”',
+    shape: 'lantern', bodyColor: '#bd9b70', accentColor: '#6e5548', finColor: '#e2aabe',
+  },
+  {
+    id: 'laperm_whisker_fish', name: '拉邦龙须鱼', rarity: 'epic', difficulty: 3.8,
+    weight: 5.2, minCm: 35, maxCm: 82, baseShells: 120, purrPerMin: 43,
+    biomes: ['yunmeng_marsh'], preferredWeathers: ['rainy'], behavior: { type: 'dart' },
+    quote: '“龙须天生就卷，打结那一段是今天新添的。”',
+    shape: 'eel', bodyColor: '#bc9473', accentColor: '#825d55', finColor: '#ebc7a7',
+  },
+  {
+    id: 'exotic_dragongate_carp', name: '加菲跃门金鲤', rarity: 'legendary', difficulty: 4.4,
+    weight: 1.1, minCm: 55, maxCm: 105, baseShells: 218, purrPerMin: 76,
+    biomes: ['yunmeng_marsh'], preferredWeathers: ['sunny'],
+    behavior: { type: 'dart', dashInterval: [2.6, 3.6], telegraph: 0.5, dashDistance: [0.24, 0.36] },
+    quote: '“龙门我认得，今天想带小鲤鱼一起去。”',
+    shape: 'koi', bodyColor: '#efb861', accentColor: '#b56b46', finColor: '#f9df9f',
+  },
+  {
+    id: 'angora_moonpalace_bream', name: '安哥拉广寒鲂', rarity: 'legendary', difficulty: 4.5,
+    weight: 1.1, minCm: 40, maxCm: 76, baseShells: 205, purrPerMin: 73,
+    biomes: ['yunmeng_marsh'], preferredWeathers: ['starry'],
+    behavior: { type: 'glide' },
+    quote: '“桂枝有一点香，月亮落水时最闻得见。”',
+    shape: 'carp', bodyColor: '#f2edf7', accentColor: '#a4aec7', finColor: '#c5d7ed',
+  },
+  {
+    id: 'somali_wenyao', name: '索马里文鳐', rarity: 'legendary', difficulty: 4.6,
+    weight: 1.0, minCm: 80, maxCm: 150, baseShells: 245, purrPerMin: 82,
+    biomes: ['yunmeng_marsh'], preferredWeathers: ['starry'],
+    behavior: { type: 'dart', dashInterval: [2.8, 3.8], telegraph: 0.45 },
+    quote: '“夜里看见我飞过，记得给米缸腾一点地方。”',
+    shape: 'jelly', bodyColor: '#ca8b63', accentColor: '#637f87', finColor: '#e3cfab',
+  },
+  {
+    id: 'siberian_kun', name: '北冥鲲猫', rarity: 'mythic', difficulty: 4.9,
+    weight: 0.03, minCm: 240, maxCm: 400, baseShells: 720, purrPerMin: 180,
+    biomes: ['yunmeng_marsh'], behavior: { type: 'glide' },
+    quote: '“背上这一片云，原来是还没展开的翅膀。”',
+    shape: 'jelly', bodyColor: '#698698', accentColor: '#344e6b', finColor: '#c9e0e4',
   },
 ];
 
@@ -663,15 +776,16 @@ export const AQUARIUM_BONDS = [
 /**
  * 童话海域（M2-02）。
  * unlock 为 null 表示默认解锁；否则满足任一条件即可：图鉴种类数达到 discovered（自动解锁），
- * 或花费 costShells 贝壳币手动解锁。海域之间没有前后置要求。
- * @typedef {{ id: string, name: string, desc: string, unlock: null | { discovered: number, costShells: number } }} Biome
+ * 或花费 costShells 贝壳币手动解锁。requiresBoth 时必须先达到图鉴门槛，再手动付费。
+ * @typedef {{ id: string, name: string, desc: string, unlock: null | { discovered: number, costShells: number, requiresBoth?: boolean } }} Biome
  * @type {Biome[]}
  */
 export const BIOMES = [
   { id: 'dandelion_creek', name: '晴日蒲公英溪', desc: '暖阳和蒲公英，新手小猫的第一片水。', unlock: null },
   { id: 'sakura_lake', name: '夕阳樱花湖', desc: '花瓣铺满湖面，害羞的喵鱼躲在落樱下。', unlock: { discovered: 5, costShells: 3000 } },
   { id: 'starlight_sea', name: '午夜星光海', desc: '星星掉进海里，传说喵鱼在这里发光。', unlock: { discovered: 9, costShells: 10000 } },
-  { id: 'misty_pool', name: '雾林深潭', desc: '晨雾笼着森林，萤火照亮藏着大鱼的潭水。', unlock: { discovered: 24, costShells: 40000 } },
+  { id: 'misty_pool', name: '雾林深潭', desc: '晨雾笼着森林，萤火照亮藏着大鱼的潭水。', unlock: { discovered: 20, costShells: 40000 } },
+  { id: 'yunmeng_marsh', name: '云梦泽', desc: '云海浮在水面，莲叶托着淡月。古书里的喵鱼在这里出没。', unlock: { discovered: 18, costShells: 10000, requiresBoth: true } },
 ];
 
 export const DEFAULT_BIOME_ID = 'dandelion_creek';
@@ -679,7 +793,7 @@ export const DEFAULT_BIOME_ID = 'dandelion_creek';
 /**
  * 鱼饵（M2-02）。
  * - consumable=false 的基础饵免费无限；消耗型鱼饵按 packSize 一包购买，每次抛竿出手扣 1 个。
- * - rareBonus 与逗猫竿、羁绊、金色抛竿的稀有加成相加。
+ * - rareBonus 与羁绊、金色抛竿的稀有加成相加。
  * - biteWindowBonus 为咬钩窗口额外秒数（基础 1.9 秒）。
  * - goldenMult（可选，M3-07）：钓起金色个体的概率倍数，缺省为 1。
  * @typedef {{ id: string, name: string, desc: string, consumable: boolean, packSize: number, costShells: number, costPurr: number, rareBonus: number, biteWindowBonus: number, goldenMult?: number }} Bait
@@ -695,8 +809,12 @@ export const BAITS = [
 
 export const DEFAULT_BAIT_ID = 'yarn_ball';
 
-/** 偏好天气下的默认权重倍率 */
-export const DEFAULT_WEATHER_WEIGHT_MULT = 2.4;
+/**
+ * 偏好天气下的默认权重倍率。在运气上限之外单独乘，不管稀有加成叠到多少，偏好天气都是这个倍数（见 getFishLuckMultiplier）。
+ * CLAUDE-05 验收补丁：2.4 → 2.0。天气倍率不再被运气上限吃掉以后，2.4 会让反应慢的轻度玩家在偏好天气里遇到更多遛不上来的珍稀鱼，
+ * 主线慢约 5 天；2.0 让他们回到修之前的节奏，普通玩家的节奏不变。
+ */
+export const DEFAULT_WEATHER_WEIGHT_MULT = 2.0;
 
 /**
  * 鱼种在某天气下的权重倍率：没有偏好天气、或天气不匹配时为 1。
@@ -712,7 +830,7 @@ export function getWeatherWeightMult(sp, weatherId) {
 /**
  * 生态缸摆件（M2-04）。一次只能摆一件（单选），买过的可以随时换。
  * - purrBonus：与羁绊的咕噜币加成相加
- * - rareBonus：与逗猫竿、羁绊、鱼饵、金色抛竿的稀有加成相加
+ * - rareBonus：与羁绊、鱼饵、金色抛竿的稀有加成相加
  * - offlineHoursBonus：离线收益累计上限额外增加的小时数（基础 8 小时）
  * @typedef {{ id: string, name: string, desc: string, costShells: number, costPurr: number, purrBonus: number, rareBonus: number, offlineHoursBonus: number }} AquariumDecor
  * @type {AquariumDecor[]}
@@ -720,7 +838,7 @@ export function getWeatherWeightMult(sp, weatherId) {
 export const AQUARIUM_DECORS = [
   { id: 'lotus', name: '睡莲小叶', desc: '生态缸咕噜币产出 +10%', costShells: 0, costPurr: 50000, purrBonus: 0.1, rareBonus: 0, offlineHoursBonus: 0 },
   { id: 'paper_lantern', name: '纸灯笼', desc: '稀有喵鱼概率 +5%', costShells: 0, costPurr: 120000, purrBonus: 0, rareBonus: 0.05, offlineHoursBonus: 0 },
-  { id: 'shell_castle', name: '贝壳城堡', desc: '离线收益上限 +10 小时（8 → 18 小时）', costShells: 3000, costPurr: 0, purrBonus: 0, rareBonus: 0, offlineHoursBonus: 10 },
+  { id: 'shell_castle', name: '贝壳城堡', desc: '离线收益上限 +16 小时（8 → 24 小时）', costShells: 3000, costPurr: 0, purrBonus: 0, rareBonus: 0, offlineHoursBonus: 16 },
 ];
 
 /** @param {string} id */
@@ -746,27 +864,69 @@ export function getSpeciesForBiome(biomeId) {
   return CATFISH_SPECIES.filter((sp) => !Array.isArray(sp.biomes) || sp.biomes.includes(biomeId));
 }
 
-export const AUTO_FISHING = { rodLevel: 5, idleSeconds: 20, catchSeconds: 40, basketCapacity: 20 };
+// CLAUDE-05：容量和价格与鱼竿等级独立。第一级在买到 Lv.5 的当天就买得起；贝壳币价格压得比鱼竿低，
+// 不跟 Lv.6 / Lv.7 抢后期最紧的贝壳币（模拟见 docs/ECONOMY_SIM.md）。
+export const BASKET_UPGRADES = [
+  { level: 1, capacity: 20, costShells: 0, costPurr: 0 },
+  { level: 2, capacity: 30, costShells: 0, costPurr: 600000 },
+  { level: 3, capacity: 45, costShells: 3000, costPurr: 2500000 },
+  { level: 4, capacity: 60, costShells: 6000, costPurr: 5000000 },
+  { level: 5, capacity: 80, costShells: 10000, costPurr: 8000000 },
+];
+
+export const AUTO_FISHING = {
+  rodLevel: 5,
+  idleSeconds: 20,
+  legendaryWeight: 0.3,
+  legendaryHint: '传说喵鱼只会咬住有人在等它的鱼线',
+  byLevel: {
+    5: { catchesPerMinute: 2, rarityWeights: { common: 1, rare: 1, epic: 0 } },
+    6: { catchesPerMinute: 3, rarityWeights: { common: 1, rare: 1, epic: 0.5 } },
+    7: { catchesPerMinute: 4, rarityWeights: { common: 1, rare: 1, epic: 1 } },
+  },
+};
+
+// CLAUDE-05：稀有加成上限 0.8（最高档竿饰 + 最好的饵 + 金色抛竿刚好碰到）；传说加成上限 0.8 = 诱鱼香 0.5 + 广告 0.3。
+export const FISHING_LUCK = {
+  rareCap: 0.8,
+  legendaryCap: 0.8,
+};
+
+export const LEGENDARY_INCENSE = {
+  name: '传说诱鱼香',
+  costShells: 1200,
+  durationSeconds: 30 * 60,
+  maxSeconds: 2 * 60 * 60,
+  legendaryBonus: 0.5,
+};
+
+/** @param {number} rodLevel */
+export function getAutoFishingProfile(rodLevel) {
+  return AUTO_FISHING.byLevel[/** @type {keyof typeof AUTO_FISHING.byLevel} */ (rodLevel)] || null;
+}
 
 /**
  * 逗猫竿。M3-02 起主要靠 control（操控）降低遛鱼难度：
- * - control：难度减免 0~1。有效难度 = 鱼种 difficulty × (1 - control)，同时按比例削弱挣扎强度、放慢掉进度。
+ * - control：允许负值。正操控受鱼的稀有度抵抗，影响难度、挣扎强度和掉进度速度。
  * - zoneBonus：舒适区半宽额外加宽。
  * - reelSpeed：在舒适区内的收线速度倍率。
- * - rareBonus：稀有加成（抽鱼用，与遛鱼难度无关）。
  * 具体公式见 src/core/reelDifficulty.js。
  */
 export const ROD_UPGRADES = [
-  { level: 1, name: '竹制毛线竿', costShells: 0, costPurr: 0, control: 0, zoneBonus: 0, reelSpeed: 1.0, rareBonus: 0 },
-  { level: 2, name: '铃铛枫木竿', costShells: 300, costPurr: 5000, control: 0.08, zoneBonus: 0.01, reelSpeed: 1.06, rareBonus: 0.06 },
-  { level: 3, name: '樱花羽毛竿', costShells: 1500, costPurr: 500000, control: 0.16, zoneBonus: 0.02, reelSpeed: 1.12, rareBonus: 0.14 },
-  { level: 4, name: '星光逗猫竿', costShells: 5000, costPurr: 2200000, control: 0.24, zoneBonus: 0.03, reelSpeed: 1.2, rareBonus: 0.25 },
-  { level: AUTO_FISHING.rodLevel, name: '招财猫竿', costShells: 30000, costPurr: 3000000, control: 0.24, zoneBonus: 0.03, reelSpeed: 1.2, rareBonus: 0.25 },
+  { level: 1, name: '竹制毛线竿', costShells: 0, costPurr: 0, control: -0.45, zoneBonus: -0.03, reelSpeed: 0.75 },
+  { level: 2, name: '铃铛枫木竿', costShells: 300, costPurr: 5000, control: 0, zoneBonus: 0, reelSpeed: 1 },
+  { level: 3, name: '樱花羽毛竿', costShells: 1500, costPurr: 500000, control: 0.15, zoneBonus: 0.02, reelSpeed: 1.15 },
+  { level: 4, name: '星光逗猫竿', costShells: 5000, costPurr: 2200000, control: 0.28, zoneBonus: 0.04, reelSpeed: 1.32 },
+  { level: 5, name: '招财猫竿', costShells: 30000, costPurr: 3000000, control: 0.38, zoneBonus: 0.05, reelSpeed: 1.5 },
+  // CLAUDE-05：Lv.5~7 主要卡在贝壳币上（3 万 / 4.5 万 / 7 万），普通玩家大约第 11、16、25 天买到。
+  { level: 6, name: '流云钓竿', costShells: 45000, costPurr: 4000000, control: 0.47, zoneBonus: 0.05, reelSpeed: 1.7 },
+  { level: 7, name: '天河星竿', costShells: 70000, costPurr: 6000000, control: 0.55, zoneBonus: 0.07, reelSpeed: 1.9 },
 ];
 
-/** @param {CatfishSpecies} species */
-export function isAutoFishingSpecies(species) {
-  return species.rarity === 'common' || species.rarity === 'rare';
+/** @param {number} rodLevel @param {Rarity} rarity */
+export function getAutoFishingRarityWeight(rodLevel, rarity) {
+  if (rarity === 'legendary' || rarity === 'mythic') return 0;
+  return getAutoFishingProfile(rodLevel)?.rarityWeights[rarity] || 0;
 }
 
 /**
@@ -777,13 +937,14 @@ export function isAutoFishingSpecies(species) {
  * - struggle：周期性挣扎（null 表示不挣扎）。挣扎前 warnSeconds 秒给预警，挣扎期间舒适区缩到 zoneScale 倍、鱼速 × speedMult。
  *   interval 是两次挣扎之间的秒数范围，duration 是每次挣扎的秒数。
  * @typedef {{ interval: [number, number], warnSeconds: number, duration: number, zoneScale: number, speedMult: number }} StruggleProfile
- * @typedef {{ zoneBase: number, zonePerDifficulty: number, gainMult: number, lossRate: number, speedMult: number, struggle: StruggleProfile | null }} ReelProfile
+ * @typedef {{ controlResist: number, zoneBase: number, zonePerDifficulty: number, gainMult: number, lossRate: number, speedMult: number, struggle: StruggleProfile | null }} ReelProfile
  * @type {Record<Rarity, ReelProfile>}
  */
 export const RARITY_REEL_PROFILES = {
-  common: { zoneBase: 0.2, zonePerDifficulty: 0.012, gainMult: 1.1, lossRate: 0.1, speedMult: 0.9, struggle: null },
-  rare: { zoneBase: 0.16, zonePerDifficulty: 0.014, gainMult: 1.0, lossRate: 0.24, speedMult: 1.05, struggle: null },
+  common: { controlResist: 0, zoneBase: 0.2, zonePerDifficulty: 0.012, gainMult: 1.1, lossRate: 0.1, speedMult: 0.9, struggle: null },
+  rare: { controlResist: 0, zoneBase: 0.16, zonePerDifficulty: 0.014, gainMult: 1.0, lossRate: 0.24, speedMult: 1.05, struggle: null },
   epic: {
+    controlResist: 0,
     zoneBase: 0.16,
     zonePerDifficulty: 0.014,
     gainMult: 1.1,
@@ -792,21 +953,22 @@ export const RARITY_REEL_PROFILES = {
     struggle: { interval: [3.2, 4.5], warnSeconds: 0.8, duration: 1.5, zoneScale: 0.58, speedMult: 1.25 },
   },
   legendary: {
+    controlResist: 0.85,
     zoneBase: 0.16,
     zonePerDifficulty: 0.015,
-    gainMult: 1.15,
-    lossRate: 0.45,
+    gainMult: 0.8,
+    lossRate: 0.4,
     speedMult: 1.1,
     struggle: { interval: [2.8, 4], warnSeconds: 0.8, duration: 1.7, zoneScale: 0.5, speedMult: 1.3 },
   },
-  // CLAUDE-02：逗猫竿满级时两条神话鱼的模拟成功率约 84%（目标 85% 左右）
   mythic: {
+    controlResist: 0.85,
     zoneBase: 0.155,
     zonePerDifficulty: 0.016,
-    gainMult: 1.15,
-    lossRate: 0.48,
+    gainMult: 1.2,
+    lossRate: 0.42,
     speedMult: 1.14,
-    struggle: { interval: [2.5, 3.6], warnSeconds: 0.8, duration: 1.7, zoneScale: 0.47, speedMult: 1.35 },
+    struggle: { interval: [2.5, 3.6], warnSeconds: 0.8, duration: 1.7, zoneScale: 0.48, speedMult: 1.3 },
   },
 };
 
@@ -845,11 +1007,15 @@ export const DEFAULT_SCARF_ID = 'none';
 export const DEFAULT_HAT_ID = 'straw';
 
 /** @typedef {'head' | 'neck' | 'face' | 'back' | 'rod_charm'} AccessorySlot */
-/** @typedef {{ id: string, slot: AccessorySlot, name: string, costPurr: number, costShells: number, desc: string, premium?: { ads: number, productId: string } }} KittyAccessory */
+/** @typedef {{ id: string, slot: AccessorySlot, name: string, costPurr: number, costShells: number, desc: string, rareBonus?: number, eventOnly?: boolean, premium?: { ads: number, productId: string } }} KittyAccessory */
 
 /** @type {Record<AccessorySlot, KittyAccessory[]>} */
 export const KITTY_ACCESSORIES = {
-  head: HEAD_ACCESSORIES.map((item) => ({ ...item, slot: 'head', costShells: 0 })),
+  head: [
+    ...HEAD_ACCESSORIES.map((item) => ({ ...item, slot: /** @type {const} */ ('head'), costShells: 0 })),
+    { id: 'head_sakura_hairpin', slot: 'head', name: '樱花发夹', costPurr: 0, costShells: 0,
+      desc: '樱花祭委托奖励', eventOnly: true },
+  ],
   neck: [
     ...LEGACY_SCARVES.map((item) => ({ ...item, slot: /** @type {const} */ ('neck'), costShells: 0 })),
     // CLAUDE-04 定价：新饰品是主线买满之后的咕噜币花处，做工越复杂越贵；带贝壳币价格的那件也给后期贝壳币一个花处。
@@ -865,8 +1031,11 @@ export const KITTY_ACCESSORIES = {
     { id: 'canvas_backpack', slot: 'back', name: '帆布小背包', costPurr: 1200000, costShells: 5000, desc: '苔绿色背包带一片小叶徽章' },
   ],
   rod_charm: [
-    { id: 'paper_star', slot: 'rod_charm', name: '纸星挂件', costPurr: 200000, costShells: 0, desc: '细绳吊着一颗折纸星星' },
-    { id: 'seashell', slot: 'rod_charm', name: '贝壳挂件', costPurr: 450000, costShells: 2000, desc: '短绳吊着一枚淡紫扇贝壳' },
+    { id: 'paper_star', slot: 'rod_charm', name: '纸星挂件', costPurr: 10000, costShells: 0, desc: '细绳吊着一颗折纸星星', rareBonus: 0.05 },
+    { id: 'seashell', slot: 'rod_charm', name: '贝壳挂件', costPurr: 80000, costShells: 0, desc: '短绳吊着一枚淡紫扇贝壳', rareBonus: 0.10 },
+    { id: 'bell_tassel', slot: 'rod_charm', name: '铃铛流苏', costPurr: 250000, costShells: 0, desc: '金色小铃下面垂着一束流苏', rareBonus: 0.15 },
+    { id: 'glass_fish', slot: 'rod_charm', name: '琉璃小鱼', costPurr: 600000, costShells: 0, desc: '透光的琉璃小鱼在竿尖摇晃', rareBonus: 0.20 },
+    { id: 'moon_pearl', slot: 'rod_charm', name: '月光珍珠', costPurr: 1200000, costShells: 0, desc: '圆润的珍珠泛着柔和月光', rareBonus: 0.25 },
   ],
 };
 
@@ -895,7 +1064,7 @@ export const AQUARIUM_CAPACITY_UPGRADES = [
   { slots: 5, costShells: 500, costPurr: 20000 },
   { slots: 6, costShells: 2000, costPurr: 150000 },
   { slots: 7, costShells: 5000, costPurr: 1000000 },
-  { slots: 8, costShells: 10000, costPurr: 2400000 },
+  { slots: 8, costShells: 6000, costPurr: 2400000 },
 ];
 
 /**
@@ -932,6 +1101,7 @@ export const FEED_BUFF = { purrBonus: 0.35, durationSeconds: 10 * 60, maxSeconds
  * - free_bait：每天免费领一包鱼饵
  * - reroll_quest：换掉一个还没完成的每日委托
  * - unlock_item：给“看广告解锁”的装扮攒 1 次进度（见各装扮的 premium.ads）
+ * - legendary_boost：限时提高传说鱼权重
  */
 export const AD_REWARDS = {
   // multiplier：看完广告后这批离线收益变成几倍（2 = 双倍）
@@ -942,6 +1112,7 @@ export const AD_REWARDS = {
   free_bait: { dailyCap: 1, baitId: 'catnip_bell', amount: 3 },
   reroll_quest: { dailyCap: 2 },
   unlock_item: { dailyCap: 10 },
+  legendary_boost: { dailyCap: 3, durationSeconds: 10 * 60, legendaryBonus: 0.3 },
 };
 
 /**
@@ -1140,6 +1311,7 @@ export const COLLECTION_MILESTONES = [
   { stars: 90, rewardPurr: 3000000, rewardFood: 40 },
   { stars: 105, rewardPurr: 6000000, rewardFood: 50 },
   { stars: 120, rewardPurr: 10000000, rewardFood: 80 },
+  { stars: 160, rewardPurr: 12000000, rewardFood: 90 }, // CLAUDE-05：保留 GPT-26 的值，比 120 星多一档
 ];
 
 // ---------- M3-08 收藏陈列柜 ----------
@@ -1149,7 +1321,7 @@ export const COLLECTION_MILESTONES = [
  * 按 purrShare 比例计入生态缸产出（再吃同一套加成）。格子用咕噜币逐个扩建，价格按 costGrowth 指数上涨，
  * 是后期咕噜币的长期花处。
  */
-export const SHOWCASE = { maxSlots: 10, firstCostPurr: 200000, costGrowth: 1.6, purrShare: 0.5 };
+export const SHOWCASE = { maxSlots: 10, firstCostPurr: 200000, costGrowth: 1.55, purrShare: 0.5 };
 
 /**
  * 扩建第 n 格（从 1 开始）要花的咕噜币；超过上限返回 null。

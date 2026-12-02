@@ -46,13 +46,13 @@ export function drawBasketModal(ctx, opts) {
   }
 
   const basket = Array.isArray(state.fishBasket) ? state.fishBasket : [];
-  const cap = AUTO_FISHING.basketCapacity;
+  const cap = state.getBasketCapacity();
   const tankFull = state.aquarium.length >= state.getAquariumCapacity();
 
   const cardW = Math.min(layout.contentW - 24, 348);
   const pad = 14;
   const innerW = cardW - pad * 2;
-  const headerH = 38;
+  const headerH = 56;
   const footerH = basket.length > 0 ? 46 : 0;
   const maxListH = Math.max(120, Math.min(320, layout.height - 130 - headerH - footerH - pad * 2));
   const contentH = basket.length > 0 ? basket.length * ROW_H : 88;
@@ -94,12 +94,15 @@ export function drawBasketModal(ctx, opts) {
       shadowOffset: 4,
     });
 
-    const headCy = cardY + pad + headerH * 0.5;
+    const headCy = cardY + pad + 19;
     ctx.font = font(16, 700);
     ctx.fillStyle = THEME.ink;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`招财猫鱼篓 (${basket.length}/${cap})`, cardX + pad, headCy + THEME.textYOffset);
+    ctx.fillText(`挂机鱼篓 (${basket.length}/${cap})`, cardX + pad, headCy + THEME.textYOffset);
+    ctx.font = font(11, 600);
+    ctx.fillStyle = THEME.inkSoft;
+    ctx.fillText(AUTO_FISHING.legendaryHint, cardX + pad, headCy + 24 + THEME.textYOffset);
 
     drawButton(ctx, closeRect, '×', {
       variant: 'neutral',

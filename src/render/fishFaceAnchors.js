@@ -12,7 +12,7 @@ import { createOffscreenCanvas } from './catfishDraw.js';
 /**
  * @typedef {{ x: number, y: number }} AnchorPoint
  * @typedef {{ x: number, y: number, r: number }} EyeAnchor
- * @typedef {{ mouth: AnchorPoint, eyes: EyeAnchor[], cheek: AnchorPoint }} FishFaceAnchor
+ * @typedef {{ mouth: AnchorPoint, eyes: EyeAnchor[], cheek: AnchorPoint, lidColor?: string }} FishFaceAnchor
  */
 
 /** @type {FishFaceAnchor} */
@@ -240,6 +240,94 @@ export const FISH_FACE_ANCHORS = {
     ],
     cheek: { x: 0.81, y: 0.47 },
   },
+  // GEM-21：云梦泽 10 种新鱼
+  shorthair_cloud_crucian: {
+    mouth: { x: 0.838, y: 0.548 },
+    eyes: [
+      { x: 0.748, y: 0.494, r: 0.036 },
+      { x: 0.874, y: 0.482, r: 0.028 },
+    ],
+    cheek: { x: 0.728, y: 0.556 },
+  },
+  munchkin_bitterling: {
+    mouth: { x: 0.836, y: 0.536 },
+    eyes: [
+      { x: 0.73, y: 0.482, r: 0.038 },
+      { x: 0.864, y: 0.456, r: 0.03 },
+    ],
+    cheek: { x: 0.715, y: 0.546 },
+  },
+  russianblue_mist_perch: {
+    mouth: { x: 0.858, y: 0.538 },
+    eyes: [
+      { x: 0.762, y: 0.47, r: 0.036 },
+      { x: 0.878, y: 0.46, r: 0.026 },
+    ],
+    cheek: { x: 0.742, y: 0.534 },
+  },
+  lioncat_redfin: {
+    mouth: { x: 0.84, y: 0.506 },
+    eyes: [
+      { x: 0.758, y: 0.454, r: 0.032 },
+      { x: 0.86, y: 0.44, r: 0.024 },
+    ],
+    cheek: { x: 0.744, y: 0.512 },
+  },
+  mau_lotus_lantern: {
+    mouth: { x: 0.866, y: 0.568 },
+    eyes: [
+      { x: 0.772, y: 0.498, r: 0.036 },
+      { x: 0.882, y: 0.486, r: 0.024 },
+    ],
+    cheek: { x: 0.754, y: 0.562 },
+  },
+  laperm_whisker_fish: {
+    mouth: { x: 0.81, y: 0.526 },
+    eyes: [
+      { x: 0.74, y: 0.474, r: 0.032 },
+      { x: 0.816, y: 0.458, r: 0.022 },
+    ],
+    cheek: { x: 0.726, y: 0.528 },
+    // 眼周有深色描边与卷毛阴影，自动取样偏灰；手动指定眼周浅奶油毛色
+    lidColor: '#f2d9b8',
+  },
+  exotic_dragongate_carp: {
+    mouth: { x: 0.862, y: 0.34 },
+    eyes: [
+      { x: 0.798, y: 0.312, r: 0.028 },
+      { x: 0.88, y: 0.296, r: 0.022 },
+    ],
+    cheek: { x: 0.784, y: 0.362 },
+  },
+  angora_moonpalace_bream: {
+    mouth: { x: 0.874, y: 0.488 },
+    eyes: [
+      { x: 0.802, y: 0.442, r: 0.03 },
+      { x: 0.88, y: 0.432, r: 0.022 },
+    ],
+    cheek: { x: 0.788, y: 0.496 },
+  },
+  somali_wenyao: {
+    mouth: { x: 0.896, y: 0.452 },
+    eyes: [
+      { x: 0.826, y: 0.412, r: 0.028 },
+      { x: 0.896, y: 0.398, r: 0.02 },
+    ],
+    cheek: { x: 0.814, y: 0.464 },
+    // 眼周深棕虎斑易让自动取样发黑（像戴墨镜）；手动指定暖橘金毛色
+    lidColor: '#e69c52',
+  },
+  siberian_kun: {
+    // 按 IMG-15 第二次返工定稿（#132，art_src/catfish/siberian_kun.png）重新标定
+    mouth: { x: 0.902, y: 0.502 },
+    eyes: [
+      { x: 0.838, y: 0.474, r: 0.022 },
+      { x: 0.896, y: 0.469, r: 0.014 },
+    ],
+    cheek: { x: 0.824, y: 0.506 },
+    // 眼上方有深青蓝虎斑，手动指定眼周浅雪奶油毛色
+    lidColor: '#e8ddd2',
+  },
 };
 
 /** @param {string | null | undefined} speciesId @returns {FishFaceAnchor} */
@@ -292,17 +380,44 @@ export function resolveFishFacePoints(speciesId, opts = {}) {
 const eyelidColorCache = new Map();
 
 /**
- * 从立绘眼睛周围一圈取样鱼脸毛色（用于睡觉时画眼皮盖住睁开的眼睛），结果按 speciesId 缓存。
+ * 将手动配置的 lidColor（支持 #rgb / #rrggbb / rgb(...)）归一化为 rgb(r, g, b)，
+ * 以便渲染层统一用正则计算亮度并决定眼皮闭眼描边色。
+ * @param {string} raw
+ * @returns {string}
+ */
+export function normalizeLidColor(raw) {
+  const s = String(raw).trim();
+  const hex6 = s.match(/^#([0-9a-f]{6})$/i);
+  if (hex6) {
+    const n = parseInt(hex6[1], 16);
+    return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+  }
+  const hex3 = s.match(/^#([0-9a-f]{3})$/i);
+  if (hex3) {
+    const h = hex3[1];
+    return `rgb(${parseInt(h[0] + h[0], 16)}, ${parseInt(h[1] + h[1], 16)}, ${parseInt(h[2] + h[2], 16)})`;
+  }
+  return s;
+}
+
+/**
+ * 获取睡觉/被撸时的眼皮填充色：
+ * 1. 若锚点配置了 lidColor（眼周有深色条纹或描边、自动取样不准的鱼），直接返回归一化后的手动颜色；
+ * 2. 否则从立绘眼睛周围一圈取样鱼脸毛色，结果按 speciesId 缓存。
  * 无法读取像素（无离屏画布或画布受跨域限制）时返回 null，调用方自动退回只画 Zzz。
  * @param {string} speciesId
  * @param {HTMLImageElement | null} sprite
  * @returns {string | null}
  */
 export function sampleEyelidColor(speciesId, sprite) {
-  if (!speciesId || !sprite) return null;
+  if (!speciesId) return null;
+  const anchor = getFishFaceAnchor(speciesId);
+  if (typeof anchor.lidColor === 'string' && anchor.lidColor.trim()) {
+    return normalizeLidColor(anchor.lidColor);
+  }
+  if (!sprite) return null;
   if (eyelidColorCache.has(speciesId)) return eyelidColorCache.get(speciesId) ?? null;
 
-  const anchor = getFishFaceAnchor(speciesId);
   const primaryEye = anchor.eyes[0];
   if (!primaryEye) {
     eyelidColorCache.set(speciesId, null);

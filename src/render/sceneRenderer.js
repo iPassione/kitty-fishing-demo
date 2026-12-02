@@ -1,5 +1,7 @@
 // @ts-check
-import { CATFISH_SPECIES, getSpeciesById, getSpeciesForBiome } from '../core/catfishData.js';
+import { eventFade } from '../core/fishingEvents.js';
+import { SAKURA_HAIRPIN_ID } from '../core/seasonalEvents.js';
+import { CATFISH_SPECIES, ROD_UPGRADES, getSpeciesById, getSpeciesForBiome } from '../core/catfishData.js';
 import { createAquariumLife } from '../core/aquariumLife.js';
 import {
   getBobberImage,
@@ -67,6 +69,7 @@ export const SHADOW_COLORS = {
   sakura_lake: 'rgba(104, 61, 76, 0.24)',
   starlight_sea: 'rgba(178, 222, 255, 0.22)',
   misty_pool: 'rgba(18, 68, 66, 0.34)',
+  yunmeng_marsh: 'rgba(41, 95, 103, 0.28)',
 };
 
 /**
@@ -105,12 +108,14 @@ const SHADOW_DEPTH_BY_RARITY = {
   mythic: { minDepth: 0.66, maxDepth: 0.92, alpha: 0.68 },
 };
 
-/** 4 级逗猫竿的材质配色与竿尖挂件（DEV-03） */
+/** 各级逗猫竿的材质配色与竿尖挂件 */
 const ROD_STYLES = {
   1: { grip: '#8d6e5a', body: '#b5835a', tip: '#d9a878', trim: '#7f5539', trinket: 'yarn' },
   2: { grip: '#7d5b41', body: '#a9714b', tip: '#d7a06e', trim: '#e3b23c', trinket: 'bell' },
   3: { grip: '#a06d84', body: '#c98aa3', tip: '#e8b3c4', trim: '#f3c6d0', trinket: 'petal' },
   4: { grip: '#4f4b78', body: '#6d689c', tip: '#9b95c9', trim: '#ffe4a0', trinket: 'star' },
+  6: { grip: '#436d72', body: '#70a4a3', tip: '#bde5d9', trim: '#f9fff3', trinket: 'cloud' },
+  7: { grip: '#3a315e', body: '#655295', tip: '#bcb3ee', trim: '#ffe59b', trinket: 'galaxy' },
 };
 
 /**
@@ -226,6 +231,36 @@ export function computeAquariumLighting(hourFloat, weatherId = 'sunny') {
   };
 }
 
+/**
+ * GEM-21：根据升级前后两级鱼竿的数值差，挑选变化最明显的一项作为首次遛鱼飘字文案
+ * @param {any} prevRod
+ * @param {any} nextRod
+ * @returns {{ metric: 'zone' | 'speed' | 'control', text: string }}
+ */
+export function computeRodUpgradeHighlight(prevRod, nextRod) {
+  const prevControl = Number(prevRod?.control) || 0;
+  const nextControl = Number(nextRod?.control) || 0;
+  const prevZone = Number(prevRod?.zoneBonus) || 0;
+  const nextZone = Number(nextRod?.zoneBonus) || 0;
+  const prevSpeed = Number(prevRod?.reelSpeed) || 1;
+  const nextSpeed = Number(nextRod?.reelSpeed) || 1;
+
+  const zoneScore = Math.max(0, (nextZone - prevZone) / 0.025);
+  const speedScore = Math.max(0, (nextSpeed / Math.max(0.05, prevSpeed) - 1) / 0.14);
+  const controlScore = Math.max(0, (nextControl - prevControl) / 0.22);
+
+  if (zoneScore >= speedScore && zoneScore > 0) {
+    return { metric: 'zone', text: '舒适区变宽了' };
+  }
+  if (speedScore > 0) {
+    return { metric: 'speed', text: '收线更快了' };
+  }
+  if (controlScore > 0) {
+    return { metric: 'control', text: '遛鱼更轻松了' };
+  }
+  return { metric: 'zone', text: '舒适区变宽了' };
+}
+
 export class SceneRenderer {
   /** @param {HTMLCanvasElement} canvas */
   constructor(canvas) {
@@ -279,6 +314,13 @@ export class SceneRenderer {
     this.kittyPetEmitTimer = 0;
     this.lastKittyHeadPos = { x: 80, y: 210 };
     this.autoCatchFlashTimer = 0;
+    /** GEM-21：鱼竿升级后首次遛鱼的舒适区闪光与飘字状态 */
+    this.lastSeenRodLevel = null;
+    /** @type {{ fromLevel: number, toLevel: number, metric: string, text: string } | null} */
+    this.pendingRodUpgradeFeedback = null;
+    /** @type {{ fromLevel: number, toLevel: number, metric: string, text: string, elapsed: number, duration: number } | null} */
+    this.activeRodUpgradeFlash = null;
+    this.lastReelPhase = '';
     this.castCamera = new CastCamera();
     this.landingEffects = new WeakMap();
   }
@@ -294,6 +336,63 @@ export class SceneRenderer {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
+  drawFishingEvent(event, width, waterTop) {
+    if (!event || event.id === 'bottle') return;
+    const { ctx } = this;
+    const { elapsed, duration, id } = event;
+    ctx.save();
+    ctx.globalAlpha = eventFade(event);
+    if (id === 'school') {
+      ctx.fillStyle = 'rgba(40,105,113,0.6)';
+      for (let i = 0; i < 24; i++) {
+        const x = ((width * 1.4 - elapsed * 35 + i * 29) % (width * 1.4) + width * 1.4) % (width * 1.4) - width * 0.2;
+        const swim = Math.sin(elapsed * 2.4 + i * 2.1);
+        const leap = i % 5 === 0 ? Math.max(0, Math.sin(elapsed * 1.3 + i)) ** 6 * 36 : 0;
+        const y = waterTop + 31 + (i % 4) * 11 + swim * 5 - leap;
+        ctx.beginPath();
+        ctx.ellipse(x, y, 8, 3.6, swim * 0.2, 0, Math.PI * 2);
+        ctx.moveTo(x + 5, y);
+        ctx.lineTo(x + 13, y - 5);
+        ctx.lineTo(x + 13, y + 4);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (id === 'rainbow') {
+      const colors = ['#ffa690', '#fbc682', '#f9e5a2', '#acd8b7', '#aacfeb', '#d5bfe9'];
+      for (let i = 0; i < colors.length; i++) {
+        ctx.strokeStyle = colors[i];
+        ctx.lineWidth = 4;
+        ctx.globalAlpha = eventFade(event) * 0.68;
+        ctx.beginPath();
+        ctx.ellipse(width * 0.63, waterTop - 14, width * 0.38 - i * 4, waterTop * 0.53 - i * 4, -0.09, Math.PI, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha *= 0.28;
+        ctx.beginPath();
+        ctx.ellipse(width * 0.63, waterTop + 20, width * 0.38 - i * 4, 32 - i * 3, 0.04, 0, Math.PI);
+        ctx.stroke();
+      }
+    } else {
+      const p = Math.min(1, elapsed / (duration * 0.7));
+      const x = width * (0.18 + p * 0.58);
+      const y = waterTop * (0.25 + p * 0.21);
+      const trail = ctx.createLinearGradient(x - 66, y - 20, x, y);
+      trail.addColorStop(0, 'rgba(255,231,171,0)');
+      trail.addColorStop(1, '#fff5c9');
+      ctx.strokeStyle = trail;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x - 66, y - 20);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.fillStyle = '#fff4ca';
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   getBobberCoords(engine) {
     const rodTipX = this.width * 0.45;
     const rodTipY = this.height * 0.28;
@@ -301,7 +400,7 @@ export class SceneRenderer {
   }
 
   /** @param {import('../core/fishingEngine.js').FishingEngine} engine @param {import('../core/gameState.js').GameState} state @param {number} dt */
-  renderFishing(engine, state, dt) {
+  renderFishing(engine, state, dt, showFishingEvents = true) {
     const { ctx, width: w, height: h } = this;
     const waterTop = h * 0.44;
     const biomeId = state?.currentBiomeId || 'dandelion_creek';
@@ -325,6 +424,8 @@ export class SceneRenderer {
       // 雾林深潭（GEM-01 程序化兜底背景）：晨雾森林 + 深青绿潭水 + 萤火微光
       this.drawMistyPoolBackdrop(engine.time, w, h, waterTop);
       this.drawMistyPoolFireflies(w, h, waterTop, engine.time);
+    } else if (biomeId === 'yunmeng_marsh') {
+      this.drawYunmengBackdrop(w, h, waterTop);
     } else {
       // 晴日蒲公英溪：保持现有暖阳青绿绘本氛围
       this.drawCreekBackdrop(engine.time, w, h, waterTop);
@@ -333,18 +434,23 @@ export class SceneRenderer {
 
     // 天气天空分层：雨 / 晚霞 / 星夜用独立天空图羽化融入上半部（缺失时保持原背景）
     // 樱花湖远山、蒲公英溪远岸属于前景剪影，天空只铺到它们上方，避免把岸线盖掉
-    if (weatherId === 'rainy' || weatherId === 'sunset' || weatherId === 'starry') {
+    // 云梦泽保留原图的月亮和云海，天气仍用水面叠层表现。
+    if (biomeId !== 'yunmeng_marsh' && (weatherId === 'rainy' || weatherId === 'sunset' || weatherId === 'starry')) {
       const skyInset = biomeId === 'sakura_lake' ? 44 : biomeId === 'starlight_sea' ? 0 : 36;
       this.drawWeatherSky(weatherId, w, h, waterTop - skyInset);
     }
 
     // 樱花瓣飘在天气天空层之上（仅在程序化背景回退时绘制，保持原有触发条件）
-    if (!bgImg && biomeId === 'sakura_lake') {
+    const season = state?.getSeasonalEvent?.();
+    this.drawSeasonalDecor(season, w, h, waterTop, engine.time);
+    if (!season?.petals && !bgImg && biomeId === 'sakura_lake') {
       this.drawSakuraPetals(w, h, waterTop, engine.time);
     }
 
     // 水下猫猫鱼剪影（按当前海域鱼种立绘缓存生成、按体型缩放、稀有鱼在更深处）
     this.drawUnderwaterShadows(biomeId, dt, engine.time, w, h, waterTop);
+
+    if (showFishingEvents) this.drawFishingEvent(engine.fishingEvents?.getActive(), w, waterTop);
 
     // 3. 绘本风木质码头（ART-06）：优先 assets/scenes/pier_wood.png，缺失时回退带木纹的手绘码头。
     //    甲板顶面 deckY 就是小猫坐垫线，木纹和码头前沿都按这条线定位，小猫因此不悬空。
@@ -363,8 +469,10 @@ export class SceneRenderer {
     ctx.fill();
     ctx.restore();
     const pose = this.updateKittyPose(engine, dt);
+    const hasHairpin = state.selectedHat === SAKURA_HAIRPIN_ID;
     const kittyRig = drawRiggedKitty(ctx, kittyX, kittyY, pose, this.kittyRig,
-      state.selectedSkin || 'orange_tabby', state.selectedHat, state.selectedScarf, state.accessories);
+      state.selectedSkin || 'orange_tabby', hasHairpin ? null : state.selectedHat, state.selectedScarf, state.accessories);
+    if (hasHairpin) this.drawSakuraHairpin();
 
     const { rodTipX, rodTipY } = this.getBobberCoords(engine);
     const rod = this.resolveRod(engine, dt, rodTipX, rodTipY);
@@ -470,7 +578,8 @@ export class SceneRenderer {
     this.drawWeatherOverlay(weatherId, engine.time, w, h, waterTop);
     ctx.restore();
 
-    // 5. 蓄力条 / 遛鱼张力条 / 提示语
+    // 5. 蓄力条 / 遛鱼张力条 / 提示语（GEM-21 跟踪鱼竿升级后首次遛鱼的闪光与飘字）
+    this.updateRodUpgradeFeedback(engine, state, dt);
     if (engine.phase === 'charging') {
       this.drawChargeBar(ctx, w * 0.5, h * 0.78, engine.chargePower);
     } else if (engine.phase === 'reeling') {
@@ -489,6 +598,32 @@ export class SceneRenderer {
       ctx.textBaseline = 'middle';
       ctx.fillText(engine.feedbackText, w * 0.5, h * 0.2 + 17);
       ctx.restore();
+    }
+  }
+
+  /** 云梦泽场景图加载前，保留月、云海和水面位置。 */
+  drawYunmengBackdrop(w, h, waterTop) {
+    const { ctx } = this;
+    const sky = ctx.createLinearGradient(0, 0, 0, waterTop);
+    sky.addColorStop(0, '#a1bbc7');
+    sky.addColorStop(1, '#ecd9b1');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, waterTop);
+    ctx.fillStyle = '#fff1d0';
+    ctx.beginPath();
+    ctx.arc(w * 0.72, waterTop * 0.30, w * 0.084, 0, Math.PI * 2);
+    ctx.fill();
+
+    const water = ctx.createLinearGradient(0, waterTop, 0, h);
+    water.addColorStop(0, '#b2cdc4');
+    water.addColorStop(1, '#54908d');
+    ctx.fillStyle = water;
+    ctx.fillRect(0, waterTop, w, h - waterTop);
+    for (const [ratio, color] of [[0.95, '#f2e7cb'], [1.08, '#d9e1ce'], [1.29, '#a9c8bb']]) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.ellipse(w * 0.45, waterTop * ratio, w * 0.67, h * 0.027, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -763,9 +898,12 @@ export class SceneRenderer {
    * @param {number} waterTop
    * @param {number} time
    */
-  drawSakuraPetals(w, h, waterTop, time) {
+  drawSakuraPetals(w, h, waterTop, time, count = 10, illustrated = false) {
     const { ctx } = this;
-    for (let i = 0; i < 10; i++) {
+    const sprites = illustrated
+      ? [getMiscImage('fx_sakura_petal_1'), getMiscImage('fx_sakura_petal_2'), getMiscImage('fx_sakura_petal_3')]
+      : [];
+    for (let i = 0; i < count; i++) {
       const speed = 16 + (i % 4) * 7;
       const y = ((time * speed + i * 97) % (h + 80)) - 40;
       const sway = Math.sin(time * 1.1 + i * 1.7) * 18;
@@ -775,12 +913,53 @@ export class SceneRenderer {
       ctx.translate(x, y);
       ctx.rotate(Math.sin(time * 1.6 + i) * 1.1 + i * 0.6);
       ctx.globalAlpha = y > waterTop ? 0.55 : 0.9;
-      ctx.fillStyle = i % 2 === 0 ? '#ffdbe4' : '#ffeef2';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, size, size * 0.55, 0, 0, Math.PI * 2);
-      ctx.fill();
+      const sprite = sprites[i % 3];
+      if (sprite) {
+        ctx.drawImage(sprite, -size * 1.5, -size * 1.5, size * 3, size * 3);
+      } else {
+        ctx.fillStyle = i % 2 === 0 ? '#ffdbe4' : '#ffeef2';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, size, size * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
+  }
+
+  drawSeasonalDecor(season, w, h, waterTop, time) {
+    if (!season) return;
+    if (season.decorTint) {
+      this.ctx.save();
+      this.ctx.fillStyle = season.decorTint;
+      this.ctx.fillRect(0, 0, w, h);
+      this.ctx.restore();
+    }
+    if (season.petals) this.drawSakuraPetals(w, h, waterTop, time, 24, true);
+  }
+
+  drawSakuraHairpin() {
+    const head = this.kitty.hitFrame?.head;
+    if (!head) return;
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(head.x, head.y);
+    ctx.rotate(head.angle);
+    ctx.scale(head.sx, head.sy);
+    ctx.translate(340, 135);
+    ctx.fillStyle = '#a15c65';
+    ctx.fillRect(-10, 5, 93, 12);
+    for (let i = 0; i < 5; i += 1) {
+      ctx.rotate(Math.PI * 2 / 5);
+      ctx.fillStyle = '#f0a3b8';
+      ctx.beginPath();
+      ctx.ellipse(0, -16, 10, 19, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#ffe8a6';
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   /**
@@ -1165,6 +1344,48 @@ export class SceneRenderer {
     ctx.restore();
   }
 
+  /** GEM-21：检测鱼竿升级并在升级后第一次进入 reeling 时触发舒适区闪光、飘字与短音效 */
+  updateRodUpgradeFeedback(engine, state, dt) {
+    const safeDt = Math.max(0, Math.min(0.05, Number.isFinite(dt) ? dt : 0));
+    const curLevel = Number(state?.rodLevel) || 1;
+    if (this.lastSeenRodLevel === null) {
+      this.lastSeenRodLevel = curLevel;
+    } else if (curLevel > this.lastSeenRodLevel) {
+      const prevRod = ROD_UPGRADES.find((r) => r.level === this.lastSeenRodLevel) || ROD_UPGRADES[0];
+      const nextRod = ROD_UPGRADES.find((r) => r.level === curLevel) || ROD_UPGRADES[ROD_UPGRADES.length - 1];
+      const hl = computeRodUpgradeHighlight(prevRod, nextRod);
+      this.pendingRodUpgradeFeedback = {
+        fromLevel: this.lastSeenRodLevel,
+        toLevel: curLevel,
+        metric: hl.metric,
+        text: hl.text,
+      };
+      this.lastSeenRodLevel = curLevel;
+    } else if (curLevel < this.lastSeenRodLevel) {
+      this.lastSeenRodLevel = curLevel;
+      this.pendingRodUpgradeFeedback = null;
+    }
+
+    const phase = engine?.phase || '';
+    if (phase === 'reeling' && this.lastReelPhase !== 'reeling' && this.pendingRodUpgradeFeedback) {
+      this.activeRodUpgradeFlash = {
+        ...this.pendingRodUpgradeFeedback,
+        elapsed: 0,
+        duration: 1.65,
+      };
+      this.pendingRodUpgradeFeedback = null;
+      engine?.platform?.playSfx?.('rod_upgrade_shimmer');
+    }
+    this.lastReelPhase = phase;
+
+    if (this.activeRodUpgradeFlash) {
+      this.activeRodUpgradeFlash.elapsed += safeDt;
+      if (phase !== 'reeling' || this.activeRodUpgradeFlash.elapsed >= this.activeRodUpgradeFlash.duration) {
+        this.activeRodUpgradeFlash = null;
+      }
+    }
+  }
+
   drawReelingHud(ctx, cx, cy, engine) {
     const bw = 236, bh = 24;
     ctx.save();
@@ -1190,6 +1411,45 @@ export class SceneRenderer {
     roundRectPath(ctx, zx, cy + 3, zw, bh - 6, 8);
     ctx.fill();
     ctx.stroke();
+
+    // GEM-21：鱼竿升级后首次遛鱼——舒适区边缘闪两下 + 飘字提示变化最大的一项
+    const upFlash = this.activeRodUpgradeFlash;
+    if (upFlash) {
+      if (upFlash.elapsed < 0.9) {
+        // 0.9s 内完成 2 次柔和脉冲闪烁（每次 0.45s）
+        const pulse = Math.max(0, Math.sin((upFlash.elapsed / 0.45) * Math.PI));
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 234, 138, ${(0.35 + pulse * 0.65).toFixed(3)})`;
+        ctx.lineWidth = 2.6 + pulse * 2.0;
+        roundRectPath(ctx, zx - 1.5, cy + 1.5, zw + 3, bh - 3, 9);
+        ctx.stroke();
+        // 左右边缘加亮强调舒适区变宽/手感提升
+        ctx.fillStyle = `rgba(255, 246, 186, ${(pulse * 0.95).toFixed(3)})`;
+        ctx.fillRect(zx - 1.5, cy + 2, 3.2, bh - 4);
+        ctx.fillRect(zx + zw - 1.7, cy + 2, 3.2, bh - 4);
+        ctx.restore();
+      }
+      const p = Math.min(1, upFlash.elapsed / upFlash.duration);
+      const alpha = p < 0.15 ? p / 0.15 : p > 0.78 ? Math.max(0, (1 - p) / 0.22) : 1;
+      const riseY = p * 14;
+      const pillW = 132;
+      const pillH = 24;
+      const pillY = cy - 58 - riseY;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgba(255, 248, 224, 0.95)';
+      ctx.strokeStyle = '#d98c2b';
+      ctx.lineWidth = 1.8;
+      roundRectPath(ctx, cx - pillW * 0.5, pillY, pillW, pillH, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK;
+      ctx.font = '700 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(upFlash.text, cx, pillY + pillH * 0.5 + 0.5);
+      ctx.restore();
+    }
 
     // 玩家毛线球指示标
     const px = cx - bw / 2 + engine.tensionPos * bw;
@@ -1283,9 +1543,12 @@ export class SceneRenderer {
 
     // GEM-14：雨天水面涟漪 / 星夜水面洒下的星光束与星尘
     this.drawAquariumWeatherOverlay(weatherId, time, w, h, waterBounds);
+    const season = state.getSeasonalEvent?.();
+    this.drawSeasonalDecor(season, w, h, waterBounds.y, time);
 
     // 生态缸已装备摆件（睡莲小叶 / 纸灯笼 / 贝壳城堡），按可用水域定位不与底栏或陈列柜重叠
     this.drawAquariumDecor(state.equippedDecorId, time, w, h, waterBounds);
+    if (season?.id === 'sakura_festival_2027') this.drawAquariumDecor('sakura_branch', time, w, h, waterBounds);
 
     // GEM-14：夜里纸灯笼柔和发光，照亮周围一小圈水域
     if (state.equippedDecorId === 'paper_lantern' && lighting.nightGlow > 0.05) {
@@ -2552,7 +2815,7 @@ export class SceneRenderer {
   }
 
   /**
-   * 4 级逗猫竿：材质分层 + 竿身节点细节 + 竿尖挂件。
+   * 逗猫竿：材质分层 + 竿身节点细节 + 竿尖挂件。
    * 握把中段锁定小猫骨架的握竿点 kittyRig.grip：竿尾沿反切线方向略微伸出，
    * 因此小猫呼吸 / 后仰 / 抛竿前倾 / 弹跳 / 遛鱼抖动时，小猫、鱼竿、前爪三者同源联动。
    * @param {CanvasRenderingContext2D} ctx
@@ -2672,6 +2935,14 @@ export class SceneRenderer {
         ctx.ellipse(pt.x, pt.y, 3.4, 2.2, -0.5 + t, 0, Math.PI * 2);
         ctx.fill();
       }
+    } else if (style.trinket === 'cloud') {
+      ctx.fillStyle = style.trim;
+      for (const t of [0.35, 0.53, 0.71]) {
+        const pt = qp(t);
+        ctx.beginPath();
+        ctx.ellipse(pt.x, pt.y, 4, 2, -0.65, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else {
       // 星光微粒
       ctx.fillStyle = style.trim;
@@ -2693,9 +2964,9 @@ export class SceneRenderer {
   }
 
   /**
-   * 竿尖挂件：毛线球 / 金铃 / 樱花瓣 / 星光
+   * 竿尖挂件随鱼竿变化，装配独立竿饰时优先显示贴图。
    * @param {CanvasRenderingContext2D} ctx
-   * @param {'yarn'|'bell'|'petal'|'star'} kind
+   * @param {'yarn'|'bell'|'petal'|'star'|'cloud'|'galaxy'} kind
    * @param {number} x
    * @param {number} y
    * @param {number} time
@@ -2745,6 +3016,26 @@ export class SceneRenderer {
       ctx.beginPath();
       ctx.moveTo(0, 1);
       ctx.lineTo(0, 13);
+      ctx.stroke();
+    } else if (kind === 'cloud') {
+      ctx.fillStyle = '#f4fff7';
+      ctx.strokeStyle = '#547c80';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-5, 11);
+      ctx.bezierCurveTo(-11, 11, -10, 4, -5, 5);
+      ctx.bezierCurveTo(-3, -1, 3, 1, 4, 5);
+      ctx.bezierCurveTo(10, 4, 11, 11, 5, 11);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'galaxy') {
+      ctx.fillStyle = '#fff2be';
+      this.drawSparkle(ctx, 0, 8, 7);
+      ctx.strokeStyle = '#8577ba';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 8, 10, 3.5, -0.48, 0, Math.PI * 2);
       ctx.stroke();
     } else if (kind === 'star') {
       ctx.globalAlpha = 0.5;
@@ -3089,6 +3380,12 @@ export class SceneRenderer {
       const y = wb.y + wb.height - size - 4;
       return { id: 'shell_castle', x, y, w: size, h: size, cx: x + size * 0.5, cy: y + size * 0.5 };
     }
+    if (decorId === 'sakura_branch') {
+      const size = Math.min(104, wb.width * 0.27);
+      const x = wb.x + wb.width - size - 12;
+      const y = wb.y + wb.height - size - 10;
+      return { id: decorId, x, y, w: size, h: size, cx: x + size * 0.5, cy: y + size * 0.5 };
+    }
     const size = 72;
     const x = wb.x + Math.round(wb.width * 0.5 - size * 0.5);
     const y = wb.y + wb.height - size - 4;
@@ -3128,7 +3425,7 @@ export class SceneRenderer {
         ctx.translate(lx, ly);
         ctx.rotate(Math.sin(time * 1.3) * 0.04);
         ctx.drawImage(decorImg, -rect.w / 2, -rect.h / 2, rect.w, rect.h);
-      } else if (decorId === 'shell_castle') {
+      } else {
         ctx.drawImage(decorImg, rect.x, rect.y, rect.w, rect.h);
       }
       ctx.restore();
@@ -3137,7 +3434,32 @@ export class SceneRenderer {
 
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2;
-    if (decorId === 'lotus') {
+    if (decorId === 'sakura_branch') {
+      ctx.translate(rect.x, rect.y);
+      ctx.scale(rect.w / 100, rect.h / 100);
+      ctx.fillStyle = '#b9aa8f';
+      ctx.beginPath();
+      ctx.ellipse(48, 88, 24, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#986850';
+      ctx.beginPath();
+      ctx.moveTo(48, 83);
+      ctx.quadraticCurveTo(35, 65, 69, 30);
+      ctx.moveTo(48, 65);
+      ctx.quadraticCurveTo(42, 55, 26, 50);
+      ctx.stroke();
+      ctx.fillStyle = '#eda4b9';
+      for (const [x, y] of [[69, 29], [26, 50]]) {
+        for (let i = 0; i < 5; i++) {
+          const angle = i * Math.PI * 0.4;
+          ctx.beginPath();
+          ctx.arc(x + 6 * Math.cos(angle), y + 6 * Math.sin(angle), 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (decorId === 'lotus') {
       const lx = rect.cx + Math.sin(time * 1.4) * 3;
       const ly = rect.cy;
       const r = rect.w * 0.3;

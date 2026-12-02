@@ -15,6 +15,7 @@ export const SCENE_ASSET_PATHS = {
   bg_sakura_lake: 'assets/scenes/bg_sakura_lake.jpg',
   bg_starlight_sea: 'assets/scenes/bg_starlight_sea.jpg',
   bg_misty_pool: 'assets/scenes/bg_misty_pool.jpg',
+  bg_yunmeng_marsh: 'assets/scenes/bg_yunmeng_marsh.jpg',
   bg_aquarium: 'assets/scenes/bg_aquarium.jpg',
 };
 
@@ -48,6 +49,28 @@ function buildSceneCandidates(sceneKey) {
 
 /** @type {Map<string, AssetEntry>} */
 const cache = new Map();
+
+/** @type {Set<AssetEntry> | null} */
+let observedImages = null;
+
+/**
+ * 只检查本次同步查询涉及的图片，其他页面的异步请求不会阻塞它。
+ * @param {() => void} readImages
+ */
+export function hasPendingImageLoads(readImages) {
+  const previous = observedImages;
+  const images = new Set();
+  observedImages = images;
+  try {
+    readImages();
+  } finally {
+    observedImages = previous;
+  }
+  for (const image of images) {
+    if (image.status === 'loading') return true;
+  }
+  return false;
+}
 
 /** @type {(() => any) | null} */
 let customImageFactory = null;
@@ -195,7 +218,9 @@ export function preloadImage(key, url) {
  */
 export function getLoadedImage(key) {
   const entry = cache.get(key);
-  if (!entry || entry.status !== 'loaded' || !entry.image) return null;
+  if (!entry) return null;
+  observedImages?.add(entry);
+  if (entry.status !== 'loaded' || !entry.image) return null;
   const img = /** @type {any} */ (entry.image);
   const w = img.naturalWidth ?? img.width ?? 0;
   if (('complete' in img && !img.complete) || w <= 0) return null;
@@ -235,6 +260,7 @@ export const DECOR_ASSET_PATHS = {
   lotus: 'assets/decor/lotus.png',
   paper_lantern: 'assets/decor/paper_lantern.png',
   shell_castle: 'assets/decor/shell_castle.png',
+  sakura_branch: 'assets/decor/sakura_branch.png',
 };
 
 /** 绘本风 UI 图标与标题字标路径（供 DOM 与后续纯 Canvas UI 复用） */
@@ -254,6 +280,26 @@ export const UI_ASSET_PATHS = {
   mark_huge: 'assets/ui/mark_huge.png',
   mark_giant: 'assets/ui/mark_giant.png',
   mark_golden: 'assets/ui/mark_golden.png',
+  icon_calendar: 'assets/ui/icon_calendar.png',
+  icon_trophy: 'assets/ui/icon_trophy.png',
+  badge_aquarium: 'assets/ui/badge_aquarium.png',
+  badge_collection: 'assets/ui/badge_collection.png',
+  badge_events: 'assets/ui/badge_events.png',
+  badge_fishing: 'assets/ui/badge_fishing.png',
+  badge_kitty: 'assets/ui/badge_kitty.png',
+  badge_locked: 'assets/ui/badge_locked.png',
+  trait_clingy: 'assets/ui/trait_clingy.png',
+  trait_curious: 'assets/ui/trait_curious.png',
+  trait_greedy: 'assets/ui/trait_greedy.png',
+  trait_lazy: 'assets/ui/trait_lazy.png',
+  trait_playful: 'assets/ui/trait_playful.png',
+  trait_shy: 'assets/ui/trait_shy.png',
+  // GEM-21 / DS-14：GPT-25 运气图标与新竿饰缩略图
+  legendary_incense: 'assets/ui/icon_legend_incense.png',
+  legendary_video: 'assets/ui/icon_legend_ad_boost.png',
+  charm_bell: 'assets/gear/rod_charm_bell_tassel.png',
+  charm_fish: 'assets/gear/rod_charm_glass_fish.png',
+  charm_pearl: 'assets/gear/rod_charm_moon_pearl.png',
 };
 
 /**
@@ -343,6 +389,14 @@ export const BOBBER_ASSET_PATHS = {
 export const MISC_ASSET_PATHS = {
   fx_gold_sparkle: 'assets/misc/fx_gold_sparkle.png',
   showcase_cabinet: 'assets/misc/showcase_cabinet.png',
+  prop_drift_bottle: 'assets/misc/prop_drift_bottle.png',
+  prop_drift_note: 'assets/misc/prop_drift_note.png',
+  prop_checkin_gift: 'assets/misc/prop_checkin_gift.png',
+  prop_checkin_stamp: 'assets/misc/prop_checkin_stamp.png',
+  event_sakura_banner: 'assets/misc/event_sakura_banner.png',
+  fx_sakura_petal_1: 'assets/misc/fx_sakura_petal_1.png',
+  fx_sakura_petal_2: 'assets/misc/fx_sakura_petal_2.png',
+  fx_sakura_petal_3: 'assets/misc/fx_sakura_petal_3.png',
 };
 
 /** 天气天空分层图（720×640 JPEG，与海域背景上半部融合；sunny 沿用原背景） */

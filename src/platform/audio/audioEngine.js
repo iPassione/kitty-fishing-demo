@@ -37,6 +37,7 @@ export const SFX_THROTTLE_MS = Object.freeze({
   meow: 220,
   struggle_warn: 300,
   golden_shimmer: 200,
+  rod_upgrade_shimmer: 300,
   catch_legendary: 400,
   catch_mythic: 500,
 });
@@ -47,6 +48,7 @@ const EXACT_PITCH_SFX = new Set([
   'expand',
   'perfect_hook',
   'golden_shimmer',
+  'rod_upgrade_shimmer',
   'catch_legendary',
   'catch_mythic',
   'purr_loop',

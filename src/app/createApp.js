@@ -5,7 +5,9 @@
  */
 import { AQUARIUM_AFFECTION, AUTO_FISHING, RETURN_BONUS, getSpeciesById } from '../core/catfishData.js';
 import { createAquariumLife } from '../core/aquariumLife.js';
-import { GameState } from '../core/gameState.js';
+import { GameState, todayKey } from '../core/gameState.js';
+import { drawAchievementModal, drawAchievementNotice } from '../ui/achievementModal.js';
+import { drawFishingEventCard } from '../ui/fishingEventCard.js';
 import { FishingEngine } from '../core/fishingEngine.js';
 import { createOffscreenCanvas } from '../render/catfishDraw.js';
 import { SceneRenderer, computeAquariumWaterBounds } from '../render/sceneRenderer.js';
@@ -16,6 +18,7 @@ import { stripEmoji, pointInRect } from '../ui/canvasUtils.js';
 import { computeLayout, computeTopBannerLayout } from '../ui/layout.js';
 import { ScrollView, TAP_MOVE_THRESHOLD } from '../ui/scrollView.js';
 import { drawHudAndBars } from '../ui/hud.js';
+import { drawDailyCheckInModal } from '../ui/dailyCheckInModal.js';
 import { drawAquariumBar, drawReleaseConfirmModal } from '../ui/aquariumBar.js';
 import { drawBookDrawer } from '../ui/bookDrawer.js';
 import { drawBookDetailModal, renderDexShareCard } from '../ui/bookDetailModal.js';
@@ -240,6 +243,77 @@ export function createApp(options = {}) {
   const lifecycle = options.lifecycle || null;
   let inLifecycleHook = false;
 
+  /* WEB_DEBUG_START */
+  if (options.platform?.name === 'web' && globalThis.location?.search &&
+      new URLSearchParams(globalThis.location?.search).get('debug') === '1') {
+    const storeKey = 'kitty_fishing_debug_session_v1';
+    const browserNow = resolved.corePlatform.now;
+    let sandbox = { save: null, offset: 0 };
+    try {
+      const saved = JSON.parse(globalThis.sessionStorage.getItem(storeKey) || 'null');
+      if (saved && Number.isFinite(saved.offset)) sandbox = saved;
+    } catch {
+      // 禁用存储时仍可在当前页面使用调试面板。
+    }
+    function persistSandbox() {
+      try { globalThis.sessionStorage.setItem(storeKey, JSON.stringify(sandbox)); } catch { /* 当前页仍保留内存存档。 */ }
+    }
+    resolved.corePlatform.now = () => browserNow() + sandbox.offset;
+    resolved.corePlatform.loadStorage = () => sandbox.save;
+    resolved.corePlatform.saveStorage = (_, save) => {
+      sandbox.save = JSON.parse(JSON.stringify(save));
+      persistSandbox();
+    };
+    import('./debugPanel.js').then(({ mountDebugPanel }) => mountDebugPanel({
+      state, engine, aquariumLife,
+      setTime(now) {
+        sandbox.offset = now - browserNow();
+        state.refreshDailyQuests(now);
+        state.save();
+      },
+      replaceSave(save) {
+        sandbox.save = save;
+        sandbox.offset = 0;
+        globalThis.sessionStorage.setItem(storeKey, JSON.stringify(sandbox));
+        globalThis.location.reload();
+      },
+      navigate(view, value) {
+        state.markDailyCheckInPrompted();
+        dailyCheckInOpen = false;
+        achievementOpen = false;
+        basketModalOpen = false;
+        bookDetailSpeciesId = null;
+        helpTopic = null;
+        aquariumExpanded = false;
+        engine.resetFishing();
+        const tab = view === 'shop' || view === 'book' || view === 'aquarium' ? view : 'fishing';
+        actions.onSelectTab(tab);
+        if (view === 'shop') {
+          selectShopTab(value || 'gear');
+          shopTabTransition = 1;
+        }
+        if (view === 'book') {
+          bookScroll.offset = 0;
+          renderUiLayers(false);
+          if (value === 'end') bookScroll.offset = bookScroll.maxOffset();
+          else if (value) actions.onOpenBookDetail(value);
+        }
+        if (view === 'aquarium' && value) {
+          aquariumExpanded = true;
+          aquariumScroll.offset = 0;
+          renderUiLayers(false);
+          if (value === 'showcase') aquariumScroll.offset = aquariumScroll.maxOffset();
+        }
+        if (view === 'daily') actions.onOpenDailyCheckIn();
+        if (view === 'achievements') openAchievements();
+        if (view === 'basket') actions.onOpenBasket();
+        if (view === 'help') actions.onOpenHelp(value);
+        renderUiLayers(false);
+      },
+    }));
+  }
+  /* WEB_DEBUG_END */
+
   if (typeof options.platform?.createImage === 'function') {
     setImageFactory(() => options.platform.createImage());
   }
@@ -370,6 +444,20 @@ export function createApp(options = {}) {
 
   // 指针交互状态
   let pointerActive = false;
+  let achievementOpen = false;
+  let dailyCheckInOpen = false;
+  const showDailyCheckInOnLaunch = ['web', 'wechat', 'douyin'].includes(options.platform?.name);
+  let achievementGroup = 'fishing';
+  let achievementPage = 0;
+  let achievementNotice = null;
+  let achievementNoticeTimer = 0;
+
+  function openAchievements(group = 'fishing') {
+    achievementOpen = true;
+    achievementGroup = group;
+    achievementPage = 0;
+    achievementNotice = null;
+  }
   /** GEM-04 / GEM-16：小猫骨骼与互动事件音效（blink/ear_flick 静默；purr 循环停手即停） */
   function drainKittyEvents() {
     if (!renderer.kitty || typeof renderer.kitty.drainEvents !== 'function') return;
@@ -436,7 +524,9 @@ export function createApp(options = {}) {
     const evs = aquariumLife.drainEvents();
     for (const ev of evs) {
       if (ev.type === 'petted') {
+        state.trackAchievement('pets', { save: false });
         const added = state.addAffection(ev.uid, 'pet');
+        if (!added) state.save();
         resolved.playSfx('purr_loop');
         renderer.onAquariumEvent(ev, { affectionAdded: added });
       } else if (ev.type === 'ate') {
@@ -521,6 +611,7 @@ export function createApp(options = {}) {
       activeTab = 'shop';
       selectShopTab(tabId);
     },
+    onOpenDailyCheckIn: () => { dailyCheckInOpen = true; },
     onOpenHelp: (topic) => {
       helpTopic = topic;
     },
@@ -636,13 +727,16 @@ export function createApp(options = {}) {
     onUpgradeRod: () => {
       if (state.upgradeRod()) {
         resolved.playSfx('catch');
-        if (state.rodLevel >= AUTO_FISHING.rodLevel && !hasSeenHint('auto_fishing_intro')) {
+        if (state.rodLevel === AUTO_FISHING.rodLevel && !hasSeenHint('auto_fishing_intro')) {
           markHintSeen('auto_fishing_intro');
           engine.showFeedback(
             `已解锁招财猫竿！停在钓鱼页 ${AUTO_FISHING.idleSeconds} 秒不操作就会自动钓鱼，鱼会先放进鱼篓`
           );
         }
       }
+    },
+    onUpgradeBasket: () => {
+      if (state.upgradeBasket()) resolved.playSfx('catch');
     },
     onSwitchBiome: (id) => {
       if (state.switchBiome(id)) resolved.playSfx('splash');
@@ -652,6 +746,15 @@ export function createApp(options = {}) {
     },
     onBuyBait: (id) => {
       if (state.buyBait(id)) resolved.playSfx('coin');
+    },
+    onBuyLegendaryIncense: () => {
+      if (state.buyLegendaryIncense()) resolved.playSfx('coin');
+    },
+    onRodCharmAction: (id) => {
+      const changed = state.accessories.rod_charm.equipped === id
+        ? state.unequipAccessory('rod_charm')
+        : state.buyOrEquipAccessory('rod_charm', id);
+      if (changed) resolved.playSfx('equip');
     },
     onSelectBait: (id) => {
       if (state.selectBait(id)) resolved.playSfx('meow');
@@ -808,7 +911,7 @@ export function createApp(options = {}) {
         totalTime,
         pressedId,
         paint,
-        actions,
+        actions: { ...actions, onOpenAchievements: () => openAchievements() },
       });
     } else if (activeTab === 'shop') {
       shopDrawer = drawShopDrawer(drawCtx, {
@@ -826,12 +929,22 @@ export function createApp(options = {}) {
       });
     }
 
+    const fishingHit = activeTab === 'fishing' ? drawFishingEventCard(drawCtx, layout, engine.fishingEvents, paint, (id) => {
+      const reward = engine.fishingEvents.interact(id);
+      if (reward?.id === 'bottle') {
+        state.shells += reward.shells;
+        state.fishFood += reward.food;
+        state.save();
+      }
+    }) : null;
+
     const hudRes = drawHudAndBars(drawCtx, {
       state,
       engine,
       layout,
       activeTab,
       audioEnabled: resolved.isAudioEnabled(),
+      legendaryAdAvailable: !adPending && resolved.ads.isAvailable('legendary_boost'),
       toyMode: aquariumLife.isToyMode(),
       topSlots,
       totalTime,
@@ -1050,10 +1163,33 @@ export function createApp(options = {}) {
       actions,
     });
 
-    const hudHits = [...adRes.hitTargets, ...hudRes.hitTargets.filter((t) => t.id.startsWith('hud:'))];
+    const achievementHits = achievementOpen ? drawAchievementModal(drawCtx, {
+      state, layout, group: achievementGroup, page: achievementPage, paint, pressedId,
+      actions: {
+        close: () => { achievementOpen = false; },
+        group: (id) => { achievementGroup = id; achievementPage = 0; },
+        page: (page) => { achievementPage = page; },
+        claim: (id) => state.claimAchievement(id),
+        title: (id) => state.equipAchievementTitle(id),
+      },
+    }) : [];
+    const checkInHits = dailyCheckInOpen ? drawDailyCheckInModal(drawCtx, {
+      state, layout, time: totalTime, pressedId, paint,
+      actions: {
+        close: () => { dailyCheckInOpen = false; },
+        claim: () => { if (state.claimDailyCheckIn()) resolved.playSfx('coin'); },
+      },
+    }) : [];
+    const canShowNotice = (activeTab === 'fishing' || (activeTab === 'aquarium' && !aquariumExpanded)) &&
+      !(dailyCheckInOpen || achievementOpen || modalRes.active || releaseModalRes.active || helpModalRes.active ||
+      bookDetailRes.active || basketModalRes.active);
+    const noticeHit = canShowNotice ? drawAchievementNotice(drawCtx, layout, achievementNotice, paint,
+      () => openAchievements(achievementNotice?.group), activeTab === 'fishing') : null;
+
+    const hudHits = [...(noticeHit ? [noticeHit] : []), ...adRes.hitTargets, ...hudRes.hitTargets.filter((t) => t.id.startsWith('hud:'))];
     const tabHits = hudRes.hitTargets.filter((t) => t.id.startsWith('tab:'));
     const subBarHits = hudRes.hitTargets.filter((t) => t.id.startsWith('fishing:'));
-    const activeModalHits = replaceConfirmRes.active
+    const activeModalHits = dailyCheckInOpen ? checkInHits : achievementOpen ? achievementHits : replaceConfirmRes.active
       ? replaceConfirmRes.hitTargets
       : replaceModalRes.active
         ? replaceModalRes.hitTargets
@@ -1070,7 +1206,9 @@ export function createApp(options = {}) {
                   : [];
 
     hitSnapshot = {
+      fishingHit,
       modalActive:
+        dailyCheckInOpen || achievementOpen ||
         modalRes.active ||
         replaceModalRes.active ||
         replaceConfirmRes.active ||
@@ -1078,7 +1216,7 @@ export function createApp(options = {}) {
         helpModalRes.active ||
         bookDetailRes.active ||
         basketModalRes.active,
-      modalViewportRect: replaceConfirmRes.active
+      modalViewportRect: dailyCheckInOpen || achievementOpen || replaceConfirmRes.active
         ? null
         : replaceModalRes.active
           ? replaceModalRes.viewportRect || null
@@ -1163,7 +1301,7 @@ export function createApp(options = {}) {
       Boolean(pendingReleaseUid) ||
       Boolean(helpTopic) ||
       Boolean(bookDetailSpeciesId) ||
-      basketModalOpen;
+      basketModalOpen || achievementOpen || dailyCheckInOpen;
     if (!hitSnapshot || hitSnapshot.modalActive !== modalShouldBeActive) {
       renderUiLayers(false);
     }
@@ -1217,7 +1355,7 @@ export function createApp(options = {}) {
       if (pointInRect(x, y, hitSnapshot.drawerRect)) {
         // 图鉴标题栏上的“？”说明按钮优先于滚动区域
         if (activeTab === 'book' && Array.isArray(hitSnapshot.book)) {
-          const bookHelpHit = hitSnapshot.book.find((t) => t.id === 'book:starsHelp' && pointInRect(x, y, t.rect));
+          const bookHelpHit = hitSnapshot.book.find((t) => (t.id === 'book:starsHelp' || t.id === 'book:achievements') && pointInRect(x, y, t.rect));
           if (bookHelpHit) {
             pointerOwner = 'ui';
             activeHit = bookHelpHit;
@@ -1269,6 +1407,14 @@ export function createApp(options = {}) {
         pointerOwner = 'ui';
         activeHit = subHit;
         pressedId = subHit.id;
+        return;
+      }
+
+      const eventHit = hitSnapshot.fishingHit;
+      if (eventHit && pointInRect(x, y, eventHit.rect)) {
+        pointerOwner = 'ui';
+        activeHit = eventHit;
+        pressedId = eventHit.id;
         return;
       }
 
@@ -1388,6 +1534,7 @@ export function createApp(options = {}) {
       }
     } else if (pointerOwner === 'kitty' && activeTab === 'fishing') {
       renderer.kitty?.pointerUp?.(x, y, engine.phase);
+      state.trackAchievement('kittyTouches');
       drainKittyEvents();
     } else if (pointerOwner === 'canvas' && activeTab === 'fishing') {
       engine.onPointerUp();
@@ -1443,7 +1590,17 @@ export function createApp(options = {}) {
     }
     totalTime += dt;
 
+    if (showDailyCheckInOnLaunch && totalTime >= 0.6 && !isAppHidden && activeTab === 'fishing' &&
+        engine.phase === 'idle' && !pointerActive && !hitSnapshot?.modalActive && state.markDailyCheckInPrompted()) {
+      dailyCheckInOpen = true;
+    }
     state.tickPassivePurr(dt);
+    const weatherId = state.getCurrentWeather().id;
+    engine.updateFishingEvents(dt, {
+      online: !isAppHidden && activeTab === 'fishing',
+      weather: weatherId,
+      date: todayKey(state.now()),
+    });
     const bob = renderer.getBobberCoords(engine);
     engine.update(dt, bob.x, bob.y);
 
@@ -1474,6 +1631,7 @@ export function createApp(options = {}) {
       } else if (ev.type === 'line_tangle') {
         resolved.playSfx('kitty_sad');
       } else if (ev.type === 'perfect_hook') {
+        state.trackAchievement('perfect');
         resolved.playSfx('perfect_hook');
       } else if (ev.type === 'struggle_warn') {
         resolved.playSfx('struggle_warn');
@@ -1483,6 +1641,9 @@ export function createApp(options = {}) {
         if (rarity === 'mythic') resolved.playSfx('catch_mythic');
         else if (rarity === 'legendary') resolved.playSfx('catch_legendary');
         if (ev.golden || engine.caughtResult?.golden) resolved.playSfx('golden_shimmer');
+      } else if (ev.type === 'fishing_event') {
+        const metric = ev.id === 'bottle_collected' ? 'bottles' : ev.id;
+        state.trackAchievement(metric);
       } else if (ev.type === 'escape') {
         resolved.playSfx('kitty_sad');
       }
@@ -1502,7 +1663,6 @@ export function createApp(options = {}) {
       }
     }
 
-    const weatherId = state.getCurrentWeather().id;
     if (weatherId !== lastWeatherId) {
       lastWeatherId = weatherId;
       resolved.audioPort?.setBgm?.(weatherId);
@@ -1540,7 +1700,7 @@ export function createApp(options = {}) {
       if (activeTab === 'aquarium') {
         renderer.renderAquarium(state, dt, totalTime, { aquariumLife, hourOfDay, waterBounds });
       } else {
-        renderer.renderFishing(engine, state, dt);
+        renderer.renderFishing(engine, state, dt, activeTab === 'fishing' && !isAppHidden);
       }
     }
 
@@ -1553,6 +1713,17 @@ export function createApp(options = {}) {
     ) {
       markHintSeen('kitty_pet');
       engine.showFeedback('摸摸小猫的头，它会打呼噜');
+    }
+
+    const canQueueNotice = activeTab === 'fishing' || (activeTab === 'aquarium' && !aquariumExpanded);
+    if (achievementNotice && canQueueNotice) {
+      achievementNoticeTimer -= dt;
+      if (achievementNoticeTimer <= 0) achievementNotice = null;
+    }
+    if (!achievementNotice && canQueueNotice && state.achievementNotices.length && !achievementOpen &&
+        !(engine.phase === 'caught' && engine.caughtResult) && !hitSnapshot?.modalActive) {
+      achievementNotice = state.achievementNotices.shift();
+      achievementNoticeTimer = 4.5;
     }
 
     // GEM-04 / GEM-16：小猫骨骼与互动事件音效
@@ -1581,6 +1752,7 @@ export function createApp(options = {}) {
 
   function onHide() {
     isAppHidden = true;
+    engine.updateFishingEvents(0, { online: false });
     pointerActive = false;
     pointerOwner = 'none';
     engine.resetAutoFishing?.();

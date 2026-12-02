@@ -2,6 +2,9 @@
 import {
   AD_REWARDS,
   AUTO_FISHING,
+  BASKET_UPGRADES,
+  FISHING_LUCK,
+  LEGENDARY_INCENSE,
   AQUARIUM_AFFECTION,
   AQUARIUM_BONDS,
   COLLECTION_MARKS,
@@ -43,11 +46,19 @@ import {
   getDecorById,
   getSpeciesById,
   getSpeciesForBiome,
-  isAutoFishingSpecies,
+  getAutoFishingProfile,
+  getAutoFishingRarityWeight,
 } from './catfishData.js';
+import { rollFishPersonality, sanitizeFishPersonality } from './fishPersonalities.js';
+import { claimDailyCheckIn, getDailyCheckIn, recoverDailyCheckInClock, sanitizeDailyCheckIn } from './dailyCheckIn.js';
+import { ACHIEVEMENTS, ACHIEVEMENT_COUNTERS, achievementMetrics, awardAchievements, sanitizeAchievements } from './achievements.js';
 import { affectionLevel, randomFishName, sanitizeFishName } from './aquariumLife.js';
 import { defaultPlatform } from '../platform/adapter.js';
-import { getWeatherAt } from './weatherSystem.js';
+import { getWeatherById } from './weatherSystem.js';
+import {
+  SEASONAL_EVENTS, createSeasonalQuestGroup, getActiveSeasonalEvent, getSeasonalWeather,
+  sanitizeSeasonalQuests, seasonalEventEnded,
+} from './seasonalEvents.js';
 import {
   createStarterQuests,
   drawReplacementQuest,
@@ -78,18 +89,20 @@ const SAVE_KEY = 'kitty_fishing_save_v1';
  * - 11：GPT-09 追加鱼粮限购记录；在线回归奖励结束时间已由 GPT-12 废弃。
  * - 12：GPT-15 追加饰品槽位和图鉴首捕时间。
  * - 13：GPT-14 追加挂机鱼篓，rodLevel 支持 Lv.5。
+ * - 18：GPT-24 追加 basketLevel，rodLevel 支持 Lv.7。
+ * - 19：GPT-25 保存诱鱼香和广告加成的真实结束时间。
  */
-export const SAVE_SCHEMA_VERSION = 13;
+export const SAVE_SCHEMA_VERSION = 19;
 const MAX_SEEN_HINTS = 64;
 const MAX_OFFLINE_SECONDS = 8 * 3600;
 
 /** @typedef {{ uid: string, speciesId: string, cm: number, caughtAt: number, fedAt?: number, golden?: boolean,
- *   affection?: number, petAt?: number, affectionDate?: string, affectionToday?: number, name?: string }} AquariumFish
+ *   affection?: number, petAt?: number, affectionDate?: string, affectionToday?: number, name?: string, personality?: string }} AquariumFish
  * @typedef {keyof typeof AQUARIUM_AFFECTION.gains} AffectionSource
  */
 
 /** @param {number} nowMs */
-function todayKey(nowMs) {
+export function todayKey(nowMs) {
   const d = new Date(nowMs);
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 }
@@ -235,6 +248,14 @@ export function migrateSave(data, nowMs = Date.now()) {
 
   sanitizeCoreFields(out, version);
   sanitizeAdFields(out);
+  for (const [key, maxSeconds] of Object.entries({
+    legendaryIncenseUntil: LEGENDARY_INCENSE.maxSeconds,
+    legendaryAdUntil: AD_REWARDS.legendary_boost.durationSeconds,
+  })) {
+    const until = nonNegative(out[key]);
+    out[key] = version >= 19 && until > nowMs ? Math.min(until, nowMs + maxSeconds * 1000) : 0;
+  }
+  if (version < 19) delete out.adCounts.legendary_boost;
   const hints = version >= 10 && Array.isArray(out.seenHints) ? out.seenHints : [];
   out.seenHints = [...new Set(hints.filter((id) => typeof id === 'string'))].slice(-MAX_SEEN_HINTS);
 
@@ -255,6 +276,10 @@ export function migrateSave(data, nowMs = Date.now()) {
     head: { equipped: out.selectedHat, unlocked: out.unlockedHats },
     neck: { equipped: out.selectedScarf, unlocked: out.unlockedScarves },
   });
+  out.achievements = sanitizeAchievements(version >= 15 ? out.achievements : null);
+  awardAchievements(out.achievements, achievementMetrics(out, out.achievements));
+  out.dailyCheckIn = sanitizeDailyCheckIn(version >= 16 ? out.dailyCheckIn : null);
+  out.seasonalQuests = sanitizeSeasonalQuests(version >= 17 ? out.seasonalQuests : null);
   out.schemaVersion = SAVE_SCHEMA_VERSION;
   return out;
 }
@@ -317,9 +342,13 @@ function sanitizeCoreFields(out, version) {
     out.showcaseSlots = Math.max(out.showcase.length, Math.min(SHOWCASE.maxSlots, slots));
   }
 
-  const maxRod = version < 13 ? AUTO_FISHING.rodLevel - 1 : ROD_UPGRADES.length;
+  const maxRod = version < 13 ? 4 : version < 18 ? 5 : ROD_UPGRADES.length;
   const rod = Number(out.rodLevel);
   out.rodLevel = Number.isFinite(rod) ? Math.max(1, Math.min(maxRod, Math.floor(rod))) : 1;
+  const autoFishing = getAutoFishingProfile(out.rodLevel);
+  const basketLevel = version >= 18 && autoFishing ? Math.floor(nonNegative(out.basketLevel)) : 1;
+  out.basketLevel = Math.max(1, Math.min(BASKET_UPGRADES.length, basketLevel));
+  const basketCapacity = BASKET_UPGRADES[out.basketLevel - 1].capacity;
 
   const dataFishBasket = out.fishBasket;
   const usedUids = new Set([
@@ -327,12 +356,17 @@ function sanitizeCoreFields(out, version) {
     ...(out.showcase || []),
   ].map((fish) => fish.uid));
   out.fishBasket = [];
-  if (out.rodLevel >= AUTO_FISHING.rodLevel && Array.isArray(dataFishBasket)) {
+  if (autoFishing && Array.isArray(dataFishBasket)) {
     for (const fish of sanitizeFishList(dataFishBasket, 'basket', version)) {
-      if (usedUids.has(fish.uid) || !isAutoFishingSpecies(getSpeciesById(fish.speciesId))) continue;
+      const species = getSpeciesById(fish.speciesId);
+      if (usedUids.has(fish.uid) || !species) continue;
+      // 已入篓的传说在诱鱼香到期后仍要保留。
+      const knownLegendary = version >= 19 && species.rarity === 'legendary' &&
+        Number(out.encyclopedia?.[species.id]?.count) > 0;
+      if (!knownLegendary && !getAutoFishingRarityWeight(out.rodLevel, species.rarity)) continue;
       usedUids.add(fish.uid);
       out.fishBasket.push(fish);
-      if (out.fishBasket.length === AUTO_FISHING.basketCapacity) break;
+      if (out.fishBasket.length === basketCapacity) break;
     }
   }
 
@@ -390,6 +424,8 @@ function sanitizeFishList(list, uidPrefix, version) {
       const sp = /** @type {import('./catfishData.js').CatfishSpecies} */ (findSpecies(f.speciesId));
       const cm = Number(f.cm);
       const { golden, name, affection, petAt, affectionDate, affectionToday, ...rest } = f;
+      const uid = typeof f.uid === 'string' && f.uid ? f.uid : `${uidPrefix}_${i}_${sp.id}`;
+      const personality = sanitizeFishPersonality(version >= 14 ? f.personality : null, uid, sp.rarity);
       const value = version >= 9 ? Math.min(AQUARIUM_AFFECTION.max, Math.floor(nonNegative(affection))) : 0;
       const cleanName = affectionLevel(value) >= AQUARIUM_AFFECTION.nameLevel ? sanitizeFishName(name) : '';
       const date = version >= 9 && typeof affectionDate === 'string' && /^\d{4}-\d{1,2}-\d{1,2}$/.test(affectionDate)
@@ -398,7 +434,8 @@ function sanitizeFishList(list, uidPrefix, version) {
         ...rest,
         // M3-07 金色个体只在为 true 时存这个字段
         ...(golden === true ? { golden: true } : {}),
-        uid: typeof f.uid === 'string' && f.uid ? f.uid : `${uidPrefix}_${i}_${sp.id}`,
+        uid,
+        personality,
         // M3-03 起缸里的鱼能长到 maxCm × 1.25
         cm: Number.isFinite(cm) ? Math.min(getGrowthCapCm(sp), Math.max(sp.minCm, cm)) : sp.minCm,
         caughtAt: nonNegative(f.caughtAt),
@@ -444,7 +481,8 @@ function applyAffectionGain(fish, source, now) {
   const today = todayKey(now);
   const earned = fish.affectionDate === today ? fish.affectionToday || 0 : 0;
   const before = fish.affection || 0;
-  const added = Math.max(0, Math.min(config.gains[source], config.dailyMax - earned, config.max - before));
+  const traitBonus = fish.personality === 'clingy' || (source === 'pet' && fish.personality === 'shy') ? 1 : 0;
+  const added = Math.max(0, Math.min(config.gains[source] + traitBonus, config.dailyMax - earned, config.max - before));
   if (added === 0) return 0;
   fish.affection = before + added;
   fish.affectionDate = today;
@@ -510,6 +548,7 @@ export class GameState {
     this.offlineEarned = 0;
     this.offlineReturnBonus = 0;
     this.rodLevel = 1;
+    this.basketLevel = 1;
     this.accessories = sanitizeAccessories(null);
     /** @type {string[]} */
     this.seenHints = [];
@@ -533,6 +572,8 @@ export class GameState {
     this.questRolloverAt = nextMidnight(this.now());
     // M3-05 激励视频：当天各奖励已领次数、看广告解锁装扮的进度、当天已刷新委托次数
     this.adDate = '';
+    this.legendaryIncenseUntil = 0;
+    this.legendaryAdUntil = 0;
     /** @type {Record<string, number>} */
     this.adCounts = {};
     /** @type {Record<string, number>} */
@@ -550,6 +591,10 @@ export class GameState {
     /** @type {number | null} */
     this.suspendedAt = null;
     this.totalCaught = 0;
+    this.achievements = sanitizeAchievements(null);
+    this.dailyCheckIn = sanitizeDailyCheckIn(null);
+    this.seasonalQuests = sanitizeSeasonalQuests(null);
+    this.achievementNotices = [];
     // M2-02 海域与鱼饵
     this.currentBiomeId = DEFAULT_BIOME_ID;
     /** @type {string[]} */
@@ -581,18 +626,22 @@ export class GameState {
     return typeof this.platform.now === 'function' ? this.platform.now() : Date.now();
   }
 
-  load() {
-    const raw = this.platform.loadStorage(SAVE_KEY);
+  load(raw = this.platform.loadStorage(SAVE_KEY)) {
     if (!raw || typeof raw !== 'object') return;
     const nowMs = this.now();
     const data = migrateSave(raw, nowMs);
     this.seenHints = data.seenHints;
+    this.achievements = data.achievements;
+    this.dailyCheckIn = data.dailyCheckIn;
+    const recoveredCheckIn = recoverDailyCheckInClock(this.dailyCheckIn, nowMs);
+    this.seasonalQuests = data.seasonalQuests;
     this.fishFoodPurchaseDate = data.fishFoodPurchaseDate;
     this.fishFoodPurchaseCounts = data.fishFoodPurchaseCounts;
     this.shells = Number(data.shells) || 0;
     this.purrCoins = Number(data.purrCoins) || 0;
     this.pendingPurr = Number(data.pendingPurr) || 0;
     this.rodLevel = data.rodLevel;
+    this.basketLevel = data.basketLevel;
     this.fishBasket = data.fishBasket;
     this.accessories = data.accessories;
     this.aquarium = Array.isArray(data.aquarium) ? data.aquarium.slice(0, MAX_AQUARIUM_SLOTS) : [];
@@ -609,6 +658,8 @@ export class GameState {
     this.selectedSkin = data.selectedSkin;
     this.unlockedSkins = data.unlockedSkins;
     this.adDate = data.adDate;
+    this.legendaryIncenseUntil = data.legendaryIncenseUntil;
+    this.legendaryAdUntil = data.legendaryAdUntil;
     this.adCounts = data.adCounts;
     this.adUnlockProgress = data.adUnlockProgress;
     this.questRerolls = data.questRerolls;
@@ -631,7 +682,8 @@ export class GameState {
     this.syncAquariumQuest();
     // 老玩家的图鉴进度已达标时，读档即解锁对应海域
     this.refreshBiomeUnlocks();
-    if (earned > 0) this.save();
+    const settledSeason = this.settleSeasonalQuests(nowMs);
+    if (earned > 0 || settledSeason || recoveredCheckIn) this.save();
   }
 
   /**
@@ -666,7 +718,7 @@ export class GameState {
 
   /** 全部委托（每日在前、每周在后） */
   getAllQuests() {
-    return [...this.dailyQuests, ...this.weeklyQuests];
+    return [...this.dailyQuests, ...this.weeklyQuests, ...this.getSeasonalQuests()];
   }
 
   /**
@@ -674,9 +726,10 @@ export class GameState {
    * @param {import('./quests.js').QuestEvent} ev
    */
   applyQuestEvent(ev) {
+    const seasonalDefs = this.getSeasonalEvent()?.quests;
     for (const q of this.getAllQuests()) {
-      const def = getQuestDef(q.id);
-      if (!def) continue;
+      const def = getQuestDef(q.id) || seasonalDefs?.find(item => item.id === q.id);
+      if (!def || q.claimed) continue;
       const inc = questIncrement(def, ev, getSpeciesById);
       if (inc > 0) q.progress = Math.min(q.target, q.progress + inc);
     }
@@ -729,21 +782,31 @@ export class GameState {
     const nowMs = this.now();
     const earned = this.settleOfflineEarnings(since, nowMs);
     this.refreshDailyQuests(nowMs);
+    this.settleSeasonalQuests(nowMs);
     this.save();
     return earned;
   }
 
   save() {
+    this.achievementNotices.push(...awardAchievements(this.achievements, achievementMetrics(this)));
     this.lastActiveAt = this.now();
-    this.platform.saveStorage(SAVE_KEY, {
+    this.platform.saveStorage(SAVE_KEY, this.getSaveSnapshot());
+  }
+
+  getSaveSnapshot() {
+    return {
       schemaVersion: SAVE_SCHEMA_VERSION,
       seenHints: this.seenHints,
+      achievements: this.achievements,
+      dailyCheckIn: this.dailyCheckIn,
+      seasonalQuests: this.seasonalQuests,
       fishFoodPurchaseDate: this.fishFoodPurchaseDate,
       fishFoodPurchaseCounts: this.fishFoodPurchaseCounts,
       shells: this.shells,
       purrCoins: this.purrCoins,
       pendingPurr: this.pendingPurr,
       rodLevel: this.rodLevel,
+      basketLevel: this.basketLevel,
       accessories: this.accessories,
       selectedHat: this.selectedHat,
       unlockedHats: this.unlockedHats,
@@ -770,13 +833,81 @@ export class GameState {
       selectedScarf: this.selectedScarf,
       unlockedScarves: this.unlockedScarves,
       adDate: this.adDate,
+      legendaryIncenseUntil: this.legendaryIncenseUntil,
+      legendaryAdUntil: this.legendaryAdUntil,
       adCounts: this.adCounts,
       adUnlockProgress: this.adUnlockProgress,
       questRerolls: this.questRerolls,
       collectionMilestones: this.collectionMilestones,
       showcase: this.showcase,
       showcaseSlots: this.showcaseSlots,
-    });
+    };
+  }
+
+  trackAchievement(metric, { save = true } = {}) {
+    if (!ACHIEVEMENT_COUNTERS.includes(metric)) return;
+    this.achievements.counters[metric] += 1;
+    if (save) this.save();
+  }
+
+  trackDailyCatch() {
+    const progress = this.achievements;
+    const today = todayKey(this.now());
+    if (progress.day !== today) {
+      progress.day = today;
+      progress.dailyCaught = 0;
+    }
+    progress.dailyCaught += 1;
+    progress.dailyBest = Math.max(progress.dailyBest, progress.dailyCaught);
+  }
+
+  claimAchievement(id) {
+    const def = ACHIEVEMENTS.find(entry => entry.id === id);
+    if (!def || !this.achievements.earned.includes(id) || this.achievements.claimed.includes(id)) return false;
+    this.achievements.claimed.push(id);
+    this.shells += def.reward.shells || 0;
+    this.purrCoins += def.reward.purr || 0;
+    this.fishFood += def.reward.food || 0;
+    this.save();
+    return true;
+  }
+
+  getDailyCheckInStatus() {
+    const nowMs = this.now();
+    if (recoverDailyCheckInClock(this.dailyCheckIn, nowMs)) this.save();
+    return getDailyCheckIn(this.dailyCheckIn, nowMs);
+  }
+
+  markDailyCheckInPrompted() {
+    const status = this.getDailyCheckInStatus();
+    if (!status.shouldPrompt) return false;
+    this.dailyCheckIn.lastPromptDate = status.today;
+    this.save();
+    return true;
+  }
+
+  claimDailyCheckIn() {
+    const reward = claimDailyCheckIn(this.dailyCheckIn, this.now());
+    if (!reward) return null;
+    this.shells += reward.shells || 0;
+    this.fishFood += reward.food || 0;
+    for (const [id, count] of Object.entries(reward.bait || {})) {
+      this.baitInventory[id] = (this.baitInventory[id] || 0) + count;
+    }
+    this.save();
+    return reward;
+  }
+
+  equipAchievementTitle(id) {
+    const def = ACHIEVEMENTS.find(entry => entry.id === id && entry.title);
+    if (!def || !this.achievements.earned.includes(id)) return false;
+    this.achievements.title = this.achievements.title === id ? null : id;
+    this.save();
+    return true;
+  }
+
+  getAchievementTitle() {
+    return ACHIEVEMENTS.find(def => def.id === this.achievements.title)?.title ?? '';
   }
 
   /** @param {string} id */
@@ -810,6 +941,24 @@ export class GameState {
       return { ok: false, reason: 'funds' };
     }
     return { ok: true, reason: null };
+  }
+
+  getBasketCapacity() {
+    return (BASKET_UPGRADES[this.basketLevel - 1] || BASKET_UPGRADES[0]).capacity;
+  }
+
+  getNextBasketUpgrade() {
+    return getAutoFishingProfile(this.rodLevel) ? BASKET_UPGRADES[this.basketLevel] || null : null;
+  }
+
+  upgradeBasket() {
+    const next = this.getNextBasketUpgrade();
+    if (!next || this.shells < next.costShells || this.purrCoins < next.costPurr) return false;
+    this.shells -= next.costShells;
+    this.purrCoins -= next.costPurr;
+    this.basketLevel = next.level;
+    this.save();
+    return true;
   }
 
   getActiveBonds() {
@@ -970,9 +1119,34 @@ export class GameState {
 
 
   getRareChanceBonus() {
-    const rodBonus = this.getCurrentRod().rareBonus;
     const bondBonus = this.getActiveBonds().reduce((sum, b) => sum + b.rareBonus, 0);
-    return rodBonus + bondBonus + (this.getEquippedDecor()?.rareBonus || 0);
+    const charm = getKittyAccessory('rod_charm', this.accessories.rod_charm.equipped);
+    return bondBonus + (this.getEquippedDecor()?.rareBonus || 0) + (charm?.rareBonus || 0);
+  }
+
+  getLegendaryIncenseSeconds(now = this.now()) {
+    return Math.max(0, (this.legendaryIncenseUntil - now) / 1000);
+  }
+
+  getLegendaryAdSeconds(now = this.now()) {
+    return Math.max(0, (this.legendaryAdUntil - now) / 1000);
+  }
+
+  getLegendaryChanceBonus(now = this.now()) {
+    const incense = this.getLegendaryIncenseSeconds(now) > 0 ? LEGENDARY_INCENSE.legendaryBonus : 0;
+    const ad = this.getLegendaryAdSeconds(now) > 0 ? AD_REWARDS.legendary_boost.legendaryBonus : 0;
+    return Math.min(FISHING_LUCK.legendaryCap, incense + ad);
+  }
+
+  buyLegendaryIncense() {
+    const now = this.now();
+    const { costShells, durationSeconds, maxSeconds } = LEGENDARY_INCENSE;
+    const maxUntil = now + maxSeconds * 1000;
+    if (this.shells < costShells || this.legendaryIncenseUntil >= maxUntil) return false;
+    this.shells -= costShells;
+    this.legendaryIncenseUntil = Math.min(maxUntil, Math.max(now, this.legendaryIncenseUntil) + durationSeconds * 1000);
+    this.save();
+    return true;
   }
 
   getShellBonus() {
@@ -983,7 +1157,9 @@ export class GameState {
   tickPassivePurr(dtSeconds) {
     // 一直开着玩到过零点时也换一批新委托（每帧只比较一次时间戳）
     const nowMs = this.now();
-    if (nowMs >= this.questRolloverAt && this.refreshDailyQuests(nowMs)) this.save();
+    const refreshed = nowMs >= this.questRolloverAt && this.refreshDailyQuests(nowMs);
+    const settled = this.settleSeasonalQuests(nowMs);
+    if (refreshed || settled) this.save();
     const perMin = this.getPurrPerMinute();
     if (perMin <= 0) return;
     this.pendingPurr += (perMin / 60) * dtSeconds;
@@ -1009,7 +1185,9 @@ export class GameState {
    *   这种鱼还没金色、且累计条数达到保底（GOLDEN_PITY）时也算金色，返回值里的 golden 以这里为准
    */
   recordCatch(speciesId, cm, opts = {}) {
-    return this._recordCatch(speciesId, cm, opts);
+    const result = this._recordCatch(speciesId, cm, opts);
+    this.lastManualCatch = { speciesId, cm, personality: result.personality };
+    return result;
   }
 
   /**
@@ -1042,6 +1220,7 @@ export class GameState {
     const newMarks = this.diffMarks(speciesId, prev);
     const milestones = this.grantCollectionMilestones();
     this.totalCaught += 1;
+    this.trackDailyCatch();
 
     this.applyQuestEvent({
       type: 'catch',
@@ -1060,6 +1239,7 @@ export class GameState {
     }
     this.save();
     return {
+      personality: basketFish?.personality ?? rollFishPersonality(sp.rarity),
       isNew,
       isRecord,
       shellValue,
@@ -1144,14 +1324,17 @@ export class GameState {
   /** @param {string} speciesId @param {number} cm @param {{ golden?: boolean }} [opts] */
   addToAquarium(speciesId, cm, opts = {}) {
     if (this.aquarium.length >= this.getAquariumCapacity()) return false;
-    this.aquarium.push(this._createFish(speciesId, cm, opts.golden));
+    const caught = this.lastManualCatch;
+    const personality = caught?.speciesId === speciesId && caught.cm === cm ? caught.personality : undefined;
+    if (personality) this.lastManualCatch = null;
+    this.aquarium.push(this._createFish(speciesId, cm, opts.golden, personality));
     this.syncAquariumQuest();
     this.save();
     return true;
   }
 
-  /** @private @param {string} speciesId @param {number} cm @param {boolean} [golden] */
-  _createFish(speciesId, cm, golden) {
+  /** @private @param {string} speciesId @param {number} cm @param {boolean} [golden] @param {string} [personality] */
+  _createFish(speciesId, cm, golden, personality) {
     const nowMs = this.now();
     const baseUid = `${nowMs}_${Math.random().toString(36).slice(2, 6)}`;
     const usedUids = new Set([...this.aquarium, ...this.showcase, ...this.fishBasket].map((fish) => fish.uid));
@@ -1160,6 +1343,7 @@ export class GameState {
     return {
       uid,
       speciesId,
+      personality: personality ?? sanitizeFishPersonality(null, uid, getSpeciesById(speciesId).rarity),
       cm,
       caughtAt: nowMs,
       fedAt: 0,
@@ -1172,13 +1356,22 @@ export class GameState {
   }
 
   canAutoFish() {
-    return this.rodLevel >= AUTO_FISHING.rodLevel && this.fishBasket.length < AUTO_FISHING.basketCapacity;
+    return Boolean(getAutoFishingProfile(this.rodLevel)) && this.fishBasket.length < this.getBasketCapacity();
+  }
+
+  /** @param {import('./catfishData.js').CatfishSpecies} species */
+  getAutoFishingSpeciesWeight(species, now = this.now()) {
+    if (species.rarity === 'legendary' && getAutoFishingProfile(this.rodLevel) &&
+        this.getLegendaryIncenseSeconds(now) > 0 && this.encyclopedia[species.id]?.count > 0) {
+      return AUTO_FISHING.legendaryWeight;
+    }
+    return getAutoFishingRarityWeight(this.rodLevel, species.rarity);
   }
 
   /** @param {string} speciesId @param {number} cm @param {{ golden?: boolean }} [opts] */
-  recordAutoCatch(speciesId, cm, opts = {}) {
+  recordAutoCatch(speciesId, cm, opts = {}, now = this.now()) {
     const sp = this.getCurrentSpeciesPool().find((species) => species.id === speciesId);
-    if (!this.canAutoFish() || !sp || !isAutoFishingSpecies(sp) ||
+    if (!this.canAutoFish() || !sp || !this.getAutoFishingSpeciesWeight(sp, now) ||
         !Number.isFinite(cm) || cm < sp.minCm || cm > sp.maxCm) return null;
     const fish = this._createFish(speciesId, cm);
     const meta = this._recordCatch(speciesId, cm, opts, fish);
@@ -1273,13 +1466,47 @@ export class GameState {
     return this.buyOrEquipAccessory('head', hatId);
   }
 
-  /** @param {string} questId */
-  claimQuest(questId) {
-    const q = this.getAllQuests().find((item) => item.id === questId);
+  getSeasonalEvent(nowMs = this.now()) {
+    return getActiveSeasonalEvent(nowMs);
+  }
+
+  getSeasonalQuests() {
+    const event = this.getSeasonalEvent();
+    if (!event?.quests?.length) return [];
+    const group = this.seasonalQuests[event.id] || (this.seasonalQuests[event.id] = createSeasonalQuestGroup(event));
+    return group.settled ? [] : group.quests;
+  }
+
+  settleSeasonalQuests(nowMs) {
+    let changed = false;
+    for (const event of SEASONAL_EVENTS) {
+      const group = this.seasonalQuests[event.id];
+      if (!group || group.settled || !seasonalEventEnded(event, nowMs)) continue;
+      for (const quest of group.quests) this.awardQuest(quest, event.quests?.find(def => def.id === quest.id));
+      group.settled = true;
+      changed = true;
+    }
+    return changed;
+  }
+
+  awardQuest(q, def) {
     if (!q || q.claimed || q.progress < q.target) return false;
     q.claimed = true;
     this.shells += q.rewardShells;
     this.purrCoins += q.rewardPurr;
+    if (def?.accessory) {
+      const { slot, id } = def.accessory;
+      const owned = this.accessories[slot].unlocked;
+      if (!owned.includes(id)) owned.push(id);
+    }
+    return true;
+  }
+
+  /** @param {string} questId */
+  claimQuest(questId) {
+    const q = this.getAllQuests().find((item) => item.id === questId);
+    const def = this.getSeasonalEvent()?.quests?.find(item => item.id === questId);
+    if (!this.awardQuest(q, def)) return false;
     this.save();
     return true;
   }
@@ -1318,7 +1545,7 @@ export class GameState {
     /** @type {string[]} */
     const added = [];
     for (const biome of BIOMES) {
-      if (!biome.unlock || this.isBiomeUnlocked(biome.id)) continue;
+      if (!biome.unlock || biome.unlock.requiresBoth || this.isBiomeUnlocked(biome.id)) continue;
       if (discovered >= biome.unlock.discovered && getSpeciesForBiome(biome.id).length > 0) {
         this.unlockedBiomes.push(biome.id);
         added.push(biome.id);
@@ -1328,14 +1555,21 @@ export class GameState {
   }
 
   /**
-   * 花贝壳币解锁海域。已解锁、id 无效或贝壳币不足时返回 false。
+   * 判断海域是否可以付费解锁。双门槛海域还需达到图鉴目标。
    * @param {string} biomeId
    */
-  unlockBiomeWithShells(biomeId) {
+  canUnlockBiomeWithShells(biomeId) {
     const biome = getBiomeById(biomeId);
     if (!biome || !biome.unlock || this.isBiomeUnlocked(biomeId)) return false;
     if (this.shells < biome.unlock.costShells) return false;
-    if (getSpeciesForBiome(biomeId).length === 0) return false;
+    if (biome.unlock.requiresBoth && this.getDiscoveredCount() < biome.unlock.discovered) return false;
+    return getSpeciesForBiome(biomeId).length > 0;
+  }
+
+  /** @param {string} biomeId */
+  unlockBiomeWithShells(biomeId) {
+    const biome = getBiomeById(biomeId);
+    if (!biome?.unlock || !this.canUnlockBiomeWithShells(biomeId)) return false;
     this.shells -= biome.unlock.costShells;
     this.unlockedBiomes.push(biomeId);
     this.save();
@@ -1420,12 +1654,17 @@ export class GameState {
 
   /** 当前天气（由注入时钟决定，见 weatherSystem.js） */
   getCurrentWeather() {
-    return getWeatherAt(this.now()).weather;
+    return this.getCurrentWeatherInfo().weather;
   }
 
   /** 当前天气及距离下次切换的秒数、下一个天气 */
   getCurrentWeatherInfo() {
-    return getWeatherAt(this.now());
+    const info = getSeasonalWeather(this.now());
+    return this.weatherOverride ? { ...info, weather: this.weatherOverride, nextWeather: this.weatherOverride } : info;
+  }
+
+  setWeatherOverride(id) {
+    this.weatherOverride = getWeatherById(id);
   }
 
   // ---------- M2-04 生态缸摆件 ----------
@@ -1508,7 +1747,7 @@ export class GameState {
     if (!item) return false;
     const entry = this.accessories[slot];
     if (!entry.unlocked.includes(id)) {
-      if (item.premium || this.purrCoins < item.costPurr || this.shells < item.costShells) return false;
+      if (item.eventOnly || item.premium || this.purrCoins < item.costPurr || this.shells < item.costShells) return false;
       this.purrCoins -= item.costPurr;
       this.shells -= item.costShells;
       entry.unlocked.push(id);
@@ -1583,6 +1822,7 @@ export class GameState {
    */
   releaseCatchWithFood(result) {
     if (!result || result.released) return { shells: 0, food: 0 };
+    this.lastManualCatch = null;
     result.released = true;
     const reward = this._creditCatchRelease(result);
     this.save();
@@ -1683,6 +1923,7 @@ export class GameState {
     const sp = getSpeciesById(fish.speciesId);
     const capCm = getGrowthCapCm(sp);
     const elapsed = (this.now() - (Number(fish.fedAt) || 0)) / 1000;
+    const cooldown = FISH_GROWTH.cooldownSeconds / (fish.personality === 'greedy' ? 1.1 : 1);
     return {
       cm: fish.cm,
       capCm,
@@ -1690,7 +1931,7 @@ export class GameState {
       minCm: sp.minCm,
       progress: Math.min(1, Math.max(0, (fish.cm - sp.minCm) / Math.max(0.1, capCm - sp.minCm))),
       isGiant: fish.cm >= getGiantCm(sp),
-      cooldownSeconds: fish.fedAt ? Math.max(0, FISH_GROWTH.cooldownSeconds - elapsed) : 0,
+      cooldownSeconds: fish.fedAt ? Math.max(0, cooldown - elapsed) : 0,
       atCap: capCm - fish.cm < 0.05,
     };
   }
@@ -1796,6 +2037,9 @@ export class GameState {
       case 'fill_feed_buff':
         applicable = this.aquarium.length > 0 && this.getFeedBuffRemainingSeconds() < FEED_BUFF.maxSeconds - 1;
         break;
+      case 'legendary_boost':
+        applicable = this.getLegendaryAdSeconds() === 0;
+        break;
       case 'reroll_quest': {
         const q = this.dailyQuests.find((x) => x.id === arg);
         applicable = Boolean(q) && !q.claimed && q.progress < q.target;
@@ -1852,6 +2096,10 @@ export class GameState {
       case 'free_bait':
         this.baitInventory[cfg.baitId] = this.getBaitCount(cfg.baitId) + cfg.amount;
         result = { baitId: cfg.baitId, amount: cfg.amount };
+        break;
+      case 'legendary_boost':
+        this.legendaryAdUntil = this.now() + cfg.durationSeconds * 1000;
+        result = { seconds: cfg.durationSeconds };
         break;
       case 'reroll_quest': {
         const idx = this.dailyQuests.findIndex((q) => q.id === arg);

@@ -14,6 +14,7 @@
     "neck"
   ],
   "accessoryFits": {
+    "hat_head_sakura_hairpin": { "offset": [-6, -10] },
     "hat_frog": { "offset": [0, -16] },
     "hat_sailor": { "offset": [0, -12] },
     "hat_star_nightcap": { "scale": 0.9, "offset": [-8, -11] }

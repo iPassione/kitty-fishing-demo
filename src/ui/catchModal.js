@@ -23,6 +23,45 @@ const GOLDEN_BADGE_TEXT = '#7a4a00';
 /** 记录每次钓起结算的起始时刻，用于传说慢动作与神话全屏演出 @type {WeakMap<object, number>} */
 const revealStartMap = new WeakMap();
 
+const KUN_WING_DURATION = 1.5;
+
+/** 鲲猫身后的鹏翼从背脊向两侧展开，并在结算画面中消散。 */
+function drawKunWings(ctx, x, y, previewWidth, elapsed) {
+  if (elapsed >= KUN_WING_DURATION) return;
+  const unfold = 1 - (1 - Math.min(1, elapsed / 0.42)) ** 3;
+  const opacity = Math.min(1, elapsed / 0.12) * (1 - Math.max(0, (elapsed - 0.55) / 0.95));
+  if (opacity <= 0) return;
+
+  const unit = previewWidth / 200;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha *= opacity;
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side * (0.32 + unfold * 0.68) * unit, unit);
+    ctx.rotate(-0.32 * (1 - unfold));
+    const light = ctx.createLinearGradient(1, 16, 97, -39);
+    light.addColorStop(0, 'rgba(87, 139, 174, 0.64)');
+    light.addColorStop(0.54, 'rgba(124, 180, 208, 0.55)');
+    light.addColorStop(1, 'rgba(255, 249, 222, 0.14)');
+    ctx.fillStyle = light;
+    ctx.strokeStyle = 'rgba(248, 247, 225, 0.8)';
+    ctx.lineWidth = 0.9;
+    for (let feather = 0; feather < 6; feather++) {
+      const tipX = 95 - feather * 8;
+      const tipY = -45 + feather * 9;
+      ctx.beginPath();
+      ctx.moveTo(2, 16);
+      ctx.bezierCurveTo(26, -18, tipX - 15, tipY - 6, tipX, tipY);
+      ctx.bezierCurveTo(tipX - 8, tipY + 15, 35, 28 + feather * 2, 2, 16);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 /**
  * 神话钓起全屏演出：暗场 + 纵贯光柱 + 上升流光粒子
  * @param {CanvasRenderingContext2D} ctx
@@ -250,6 +289,9 @@ export function drawCatchModal(ctx, opts) {
     ctx.save();
     roundRectPath(ctx, pvX + 2, pvY + 2, previewW - 4, previewH - 4, 12);
     ctx.clip();
+    if (sp.id === 'siberian_kun') {
+      drawKunWings(ctx, pvX + previewW * 0.5, pvY + previewH * 0.5, previewW, elapsed);
+    }
     const fishAnimTime =
       artTier === 'legendary' && elapsed < 0.9
         ? startTime + elapsed * 0.32

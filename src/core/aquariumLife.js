@@ -1,5 +1,7 @@
 import { AQUARIUM_AFFECTION, AQUARIUM_FISH_NAMES, getSizeClass, getSpeciesById } from './catfishData.js';
 
+const sleepsAt = (fish, hour) => fish.personality === 'lazy' ? hour >= 21 || hour < 7 : hour >= 22 || hour < 6;
+
 const TAU = Math.PI * 2;
 const NEAR_POINTER = 110;
 const FOLLOW_LIMIT = 2;
@@ -44,6 +46,7 @@ function distanceToStroke(fish, from, to) {
 
 /** 以逻辑像素推进。静态资料跟随 sync，行为计时和坐标只保存在当前生态缸实例。 */
 export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
+  let sleepOverride = null;
   const swimmers = new Map();
   const events = [];
   const food = [];
@@ -120,6 +123,8 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
       swimmer.size = Number.isFinite(fish.cm) && fish.cm > 0 ? fish.cm : maxCm;
       swimmer.affection = affectionLevel(fish.affection);
       swimmer.name = fish.name;
+      swimmer.personality = fish.personality;
+      swimmer.affectionPoints = Number(fish.affection) || 0;
     }
     if (resized) {
       activity = null;
@@ -194,7 +199,8 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
       } else if (fish && pointer.direction !== null && Math.abs(angleDelta(dir, pointer.direction)) > 1.9) {
         pointer.turns += 1;
       }
-      if (fish && pointer.turns >= 2 && !pointer.petted.has(fish.uid)) {
+      const turnsToRelax = fish?.personality === 'shy' ? 4 : 2;
+      if (fish && pointer.turns >= turnsToRelax && !pointer.petted.has(fish.uid)) {
         awake(fish);
         pointer.petted.add(fish.uid);
         fish.action = 'petted';
@@ -404,9 +410,10 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
     let bestDistance = Infinity;
     for (const fish of contenders) {
       const gap = distance(fish, crumb);
-      if (gap <= fish.hitRadius + 4 && gap < bestDistance) {
+      const priority = gap - (fish.personality === 'greedy' ? 10 : 0);
+      if (gap <= fish.hitRadius + 4 && priority < bestDistance) {
         winner = fish;
-        bestDistance = gap;
+        bestDistance = priority;
       }
     }
     if (!winner) return;
@@ -444,7 +451,7 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
     if (food.length) {
       const crumb = food.reduce((a, b) => distance(fish, a) <= distance(fish, b) ? a : b);
       const redirecting = time < fish.foodRedirectUntil;
-      return { state: 'eating', goal: crumb, speed: 54, mood: 'excited', crumb,
+      return { state: 'eating', goal: crumb, speed: fish.personality === 'greedy' ? 76 : 54, mood: 'excited', crumb,
         interaction: redirecting ? 'food_redirect' : null };
     }
     if (time < fish.foodRedirectUntil) {
@@ -453,12 +460,23 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
     if (toy && chasers.has(fish.uid)) {
       awake(fish);
       const close = distance(toy, fish) <= fish.hitRadius + 28;
-      return { state: 'toy_chase', goal: toy, speed: close ? 84 : 63, mood: 'excited',
+      return { state: 'toy_chase', goal: toy, speed: (close ? 84 : 63) * (fish.personality === 'playful' ? 1.3 : 1), mood: 'excited',
         interaction: close ? 'toy_pounce' : 'toy_chase' };
     }
+    if (!toyMode && pointer && fish.personality === 'shy' && distance(fish, pointer) < NEAR_POINTER) {
+      const held = time - pointer.since;
+      if (held < 0.85) {
+        const angle = Math.atan2(fish.y - pointer.y, fish.x - pointer.x);
+        const goal = { x: fish.x + Math.cos(angle) * 48, y: fish.y + Math.sin(angle) * 42 };
+        return { state: 'shy_retreat', goal, speed: 47, mood: 'alarmed' };
+      }
+      if (nearby.has(fish.uid)) {
+        return { state: 'curious', goal: orbit(pointer, fish, 44, 0.8), speed: 21, mood: 'curious' };
+      }
+    }
     if (pointer && followers.has(fish.uid)) return { state: 'follow', goal: pointer, speed: 59, mood: 'curious' };
-    if (!toyMode && pointer && nearby.has(fish.uid) && time - pointer.since >= 0.24 && time - pointer.movedAt > 0.16) {
-      return { state: 'curious', goal: orbit(pointer, fish, 28, 1.25), speed: 33, mood: 'curious' };
+    if (!toyMode && pointer && nearby.has(fish.uid) && time - pointer.since >= (fish.personality === 'curious' ? 0.08 : 0.24) && time - pointer.movedAt > (fish.personality === 'curious' ? 0.06 : 0.16)) {
+      return { state: 'curious', goal: orbit(pointer, fish, 28, 1.25), speed: fish.personality === 'curious' ? 49 : 33, mood: 'curious' };
     }
     if (time < fish.returnUntil && fish.returnTo) {
       return { state: 'curious', goal: orbit(fish.returnTo, fish, 19, 1.05), speed: 34,
@@ -490,12 +508,34 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
     if (time < fish.hideUntil && decor?.id === 'shell_castle') {
       return { state: 'hide', goal: decor, speed: 42, mood: 'curious' };
     }
+    const cycle = (time + fish.orbit) % 13;
+    if (fish.personality === 'playful' && cycle >= 10) {
+      return { state: 'event', goal: orbit(fish.goal, fish, 24, 3.2), speed: 56, mood: 'happy', event: 'chase_tail' };
+    }
+    if (fish.personality === 'curious' && cycle >= 9) {
+      const edge = fish.uid.length % 2 ? tank.x : tank.x + tank.width;
+      return { state: 'curious', goal: within({ x: edge, y: fish.goal.y }, fish.radius),
+        lookAt: { x: edge, y: fish.y }, speed: 38, mood: 'curious' };
+    }
+    if (fish.personality === 'clingy') {
+      const leader = [...swimmers.values()].reduce((best, other) =>
+        other !== fish && other.affectionPoints >= 30 && other.affectionPoints > (best?.affectionPoints ?? -1)
+          ? other : best, null);
+      if (leader) {
+        const gap = fish.radius + leader.radius + 10;
+        const goal = { x: leader.x - Math.cos(leader.angle) * gap, y: leader.y - Math.sin(leader.angle) * gap };
+        return { state: 'trail', goal, speed: 42, mood: 'happy', interaction: 'trail', partnerUid: leader.uid };
+      }
+    }
+    if (fish.personality === 'lazy' && cycle >= 7) {
+      return { state: 'wander', goal: { x: fish.goal.x, y: tank.y + tank.height * 0.88 }, speed: 18, mood: 'sleepy' };
+    }
     if (time >= fish.nextWander || (time >= fish.restUntil && distance(fish, fish.goal) < 9)) {
       fish.goal = randomPoint(fish.radius);
       fish.nextWander = time + 2 + rng() * 3;
       if (rng() < 0.22) fish.restUntil = time + 0.35 + rng() * 0.6;
     }
-    return { state: 'wander', goal: fish.goal, speed: time < fish.restUntil ? 0 : 58 - fish.hitRadius * 0.96, mood: 'calm' };
+    return { state: 'wander', goal: fish.goal, speed: time < fish.restUntil ? 0 : (58 - fish.hitRadius * 0.96) * (fish.personality === 'lazy' ? 0.66 : 1), mood: 'calm' };
   }
 
   function separationPairs(plans) {
@@ -604,7 +644,10 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
     const follow = pointer && time - pointer.movedAt < 0.2 && pointer.speed >= 12 && pointer.speed <= SLOW_TOUCH_SPEED;
     // 小幅移动手指时，已围过来的鱼有一点优先权，减少进出状态的抖动。
     const approachDistance = (fish) => distance(fish, pointer) - (pointer.approached?.has(fish.uid) ? 12 : 0);
-    if (close.length > POINTER_APPROACH_LIMIT) close.sort((a, b) => approachDistance(a) - approachDistance(b));
+    const priorityDistance = (fish) => approachDistance(fish) - (fish.personality === 'curious' ? 24 : 0);
+    if (close.length > POINTER_APPROACH_LIMIT || close.some((fish) => fish.personality === 'curious')) {
+      close.sort((a, b) => priorityDistance(a) - priorityDistance(b));
+    }
     const approached = close.slice(0, POINTER_APPROACH_LIMIT);
     const nearby = new Set(approached.map((fish) => fish.uid));
     if (pointer && !toyMode) pointer.approached = nearby;
@@ -613,7 +656,8 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
     const followers = new Set(follow ? approached.slice(0, FOLLOW_LIMIT).map((fish) => fish.uid) : []);
     const toy = getToyView();
     const chasers = new Set(toy ? nearest(toy, TOY_RANGE)
-      .sort((a, b) => Number(b.state === 'toy_chase') - Number(a.state === 'toy_chase'))
+      .sort((a, b) => Number(b.personality === 'playful') - Number(a.personality === 'playful') ||
+        Number(b.state === 'toy_chase') - Number(a.state === 'toy_chase'))
       .slice(0, FOLLOW_LIMIT).map((fish) => fish.uid) : []);
     if (activity && (night || activity.until <= time || !swimmers.has(activity.a) ||
       (activity.b && !swimmers.has(activity.b)) || (activity.decorId && activity.decorId !== decor?.id))) activity = null;
@@ -629,7 +673,8 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
     const motions = [];
     for (const fish of swimmers.values()) {
       updateTouch(fish, step);
-      const motion = chooseMotion(fish, nearby, followers, night, toy, chasers);
+      const motion = chooseMotion(fish, nearby, followers, sleepOverride ?? sleepsAt(fish, hourOfDay), toy, chasers);
+      fish.personalityEvent = motion.event;
       if (motion.state === 'wander' && glance?.has(fish.uid)) motion.glanceAt = pointer;
       motions.push({ fish, motion, steerX: 0, steerY: 0, contactBudget: CONTACT_SPEED * step });
       if (motion.crumb) {
@@ -658,11 +703,16 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
       interaction: f.interaction, enjoyment: f.enjoyment, touch: f.touch ?? null,
       petSpeed: f.petSpeed, petDirection: f.petDirection,
       event: f.interaction === 'lotus_shade' ? f.interaction
-        : f.state === 'event' || (f.state === 'curious' && time < f.returnUntil && f.event === 'cuddle') ? f.event : null,
+        : f.personalityEvent || (f.state === 'event' || (f.state === 'curious' && time < f.returnUntil && f.event === 'cuddle') ? f.event : null),
+      personality: f.personality,
     };
   }
 
   return {
+    setSleepOverride(value) {
+      sleepOverride = typeof value === 'boolean' ? value : null;
+      for (const fish of swimmers.values()) fish.awakeUntil = 0;
+    },
     sync, update, pointerDown, pointerMove, pointerUp, dropFood, getFishView, setToyMode, getToyView,
     isToyMode: () => toyMode,
     pointerCancel() { pointer = null; },

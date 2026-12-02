@@ -595,9 +595,21 @@ export const SFX_RECIPES_V2 = {
   catch_mythic: renderCatchMythic,
 };
 
-/** 全部音效配方（原有 13 个核心音效 + GEM-03 18 个扩充音效 + GEM-16 不耐烦短叫 = 32 个） */
+/** 鱼竿升级后首次遛鱼闪光短音效（GEM-21）：清亮短促的二连风铃泛音 */
+export function renderRodUpgradeShimmer(sr = 22050) {
+  const dur = 0.34;
+  const out = new Float32Array(Math.floor(sr * dur));
+  addChime(out, sr, 0.0, 0.22, 1046.5, 0.44, 0.14, 2.0, 0.18);   // C6
+  addChime(out, sr, 0.075, 0.24, 1567.98, 0.52, 0.16, 2.0, 0.2); // G6
+  applyCozyReverb(out, sr, { wet: 0.2, feedback: 0.24, dampHz: 3400, scale: 0.75 });
+  removeDcBlock(out, sr, 45);
+  return finalizeBuffer(out, sr, { targetPeak: 0.76, fadeInSec: 0.002, fadeOutSec: 0.024 });
+}
+
+/** 全部音效配方（原有 13 个核心音效 + GEM-03 18 个扩充音效 + GEM-16 不耐烦短叫 + GEM-21 鱼竿升级闪光 = 33 个） */
 export const ALL_SFX_RECIPES = {
   ...SFX_RECIPES,
   ...SFX_RECIPES_V2,
   kitty_annoyed: renderKittyAnnoyed,
+  rod_upgrade_shimmer: renderRodUpgradeShimmer,
 };

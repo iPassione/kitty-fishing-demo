@@ -23,6 +23,11 @@ const TIER_A_UI_KEYS = new Set([
   'mark_huge',
   'mark_giant',
   'mark_golden',
+  'legendary_incense',
+  'legendary_video',
+  'charm_bell',
+  'charm_fish',
+  'charm_pearl',
 ]);
 
 /**
@@ -105,7 +110,8 @@ function drawSparkle(ctx, cx, cy, r, color = '#f4b942') {
  * @param {{ color?: string, active?: boolean }} [opts]
  */
 export function drawUiIcon(ctx, iconId, cx, cy, size, opts = {}) {
-  if (TIER_A_UI_KEYS.has(iconId)) {
+  const isTrait = iconId?.startsWith('trait_');
+  if (TIER_A_UI_KEYS.has(iconId) || isTrait) {
     const img = getUiImage(/** @type {any} */ (iconId));
     if (img) {
       ctx.save();
@@ -114,7 +120,7 @@ export function drawUiIcon(ctx, iconId, cx, cy, size, opts = {}) {
       return;
     }
   }
-  drawVectorIcon(ctx, iconId, cx, cy, size, opts);
+  drawVectorIcon(ctx, isTrait ? 'heart_outline' : iconId, cx, cy, size, opts);
 }
 
 /**
@@ -537,6 +543,80 @@ function drawVectorIcon(ctx, id, cx, cy, size, opts = {}) {
       ctx.restore();
       drawSparkle(ctx, cx, cy, s * 0.85, opts.color || THEME.accentGold);
       return;
+    }
+
+    case 'legendary_video': {
+      ctx.fillStyle = '#fff4cd';
+      roundRectPath(ctx, -s * 0.54, -s * 0.38, s * 1.08, s * 0.76, s * 0.16);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.13, -s * 0.20);
+      ctx.lineTo(s * 0.22, 0);
+      ctx.lineTo(-s * 0.13, s * 0.20);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+
+    case 'legendary_incense': {
+      ctx.strokeStyle = '#9b604a';
+      ctx.beginPath();
+      ctx.moveTo(0, s * 0.32);
+      ctx.lineTo(0, -s * 0.08);
+      ctx.moveTo(0, -s * 0.16);
+      ctx.quadraticCurveTo(s * 0.38, -s * 0.30, s * 0.08, -s * 0.49);
+      ctx.stroke();
+      ctx.fillStyle = '#f2af82';
+      roundRectPath(ctx, -s * 0.45, s * 0.26, s * 0.9, s * 0.2, s * 0.08);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
+    case 'charm_bell': {
+      ctx.fillStyle = '#f2c14e';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.43, s * 0.15);
+      ctx.bezierCurveTo(-s * 0.32, -s * 0.62, s * 0.32, -s * 0.62, s * 0.43, s * 0.15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, s * 0.19);
+      ctx.lineTo(0, s * 0.46);
+      ctx.stroke();
+      break;
+    }
+
+    case 'charm_fish': {
+      ctx.fillStyle = '#9edfd2';
+      ctx.beginPath();
+      ctx.moveTo(s * 0.18, 0);
+      ctx.lineTo(s * 0.52, -s * 0.26);
+      ctx.lineTo(s * 0.52, s * 0.26);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(-s * 0.12, 0, s * 0.36, s * 0.24, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
+    case 'charm_pearl': {
+      ctx.fillStyle = '#e2cef4';
+      ctx.beginPath();
+      ctx.arc(0, s * 0.08, s * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fffdf6';
+      ctx.beginPath();
+      ctx.arc(-s * 0.12, -s * 0.04, s * 0.10, 0, Math.PI * 2);
+      ctx.fill();
+      break;
     }
 
     case 'chevron_up':

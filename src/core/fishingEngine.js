@@ -2,19 +2,40 @@
 import {
   AUTO_FISHING,
   CATFISH_SPECIES,
+  FISHING_LUCK,
   MYTHIC_ENCOUNTER,
   SIZE_TIERS,
   getGoldenChance,
+  getReleaseFoodReward,
+  getSizeTier,
   getHugePity,
   getSpeciesForBiome,
   getWeatherWeightMult,
-  isAutoFishingSpecies,
+  getAutoFishingProfile,
 } from './catfishData.js';
+import { createFishingEvents } from './fishingEvents.js';
+import { seasonalSpeciesMultiplier } from './seasonalEvents.js';
 import { createFishMotion, stepFishMotion } from './fishBehavior.js';
 import { getReelParams } from './reelDifficulty.js';
 import { defaultPlatform } from '../platform/adapter.js';
 
 const BASE_BITE_WINDOW = 1.9;
+const RARE_WEIGHT_SCALE = 2.2;
+
+/**
+ * @param {import('./catfishData.js').CatfishSpecies} species
+ * @param {number} rareBonus
+ * @param {number} legendaryBonus
+ * @param {number} weatherMult
+ */
+export function getFishLuckMultiplier(species, rareBonus, legendaryBonus, weatherMult = 1) {
+  if (species.rarity === 'common') return weatherMult;
+  // 天气偏好不进运气上限，最后单独乘（CLAUDE-05 验收补丁）。原来把天气折算成稀有加成一起封顶，
+  // 运气越好天气越没用：叠满时偏好天气只剩 ×1.02，“趁天气钓”的委托和图鉴里的偏好天气都失去意义。
+  const rareMult = 1 + Math.min(FISHING_LUCK.rareCap, rareBonus) * RARE_WEIGHT_SCALE;
+  const mult = rareMult * weatherMult;
+  return species.rarity === 'legendary' ? mult * (1 + legendaryBonus) : mult;
+}
 
 /**
  * M3-01 手感参数。集中放在这里方便调；改动后请跑 tests/fishBehavior.test.mjs 与 tests/m3GameplayAndFeel.test.mjs。
@@ -178,13 +199,23 @@ export class FishingEngine {
    * @param {Partial<Pick<import('../platform/adapter.js').PlatformPort, 'playSfx' | 'vibrateShort'>>} [platform]
    *   不传时使用默认平台端口；只提供其中一个方法也可以，缺的那个视为静默。
    */
-  constructor(gameState, platform = defaultPlatform) {
+  constructor(gameState, platform = defaultPlatform, eventRng) {
     this.gameState = gameState;
     this.platform = platform;
     /** @type {'idle'|'charging'|'casting'|'waiting'|'biting'|'reeling'|'caught'|'escaped'} */
     this.phase = 'idle';
     this.time = 0;
     this.resetAutoFishing();
+    // Standalone simulations use the unchanged fishing loop unless an event clock is driven.
+    this.fishingEvents = createFishingEvents({
+      rng: eventRng,
+      announce: (message) => this.showFeedback(message),
+      onEvent: (id) => this.emitFeel('fishing_event', { id }),
+    });
+    this.eventsOnline = false;
+    this.castFinished = true;
+    this.castWish = false;
+    this.castEventRareBonus = 0;
 
     // 甩竿蓄力
     this.chargePower = 0;
@@ -228,6 +259,7 @@ export class FishingEngine {
     /** 本竿出手时的天气（M2-04）；gameState 不提供天气时为 null，不影响抽鱼 */
     /** @type {string | null} */
     this.castWeatherId = null;
+    this.castSeasonalEvent = null;
 
     // 遛鱼博弈
     this.isHolding = false;
@@ -373,7 +405,21 @@ export class FishingEngine {
     }
   }
 
+  updateFishingEvents(dt, context) {
+    this.eventsOnline = context.online;
+    this.fishingEvents.update(dt, context);
+  }
+
+  finishCastEventRoll() {
+    if (this.castFinished) return;
+    this.castFinished = true;
+    if (this.eventsOnline) this.fishingEvents.finishCast();
+  }
+
   launchCast() {
+    this.castFinished = false;
+    this.castWish = this.eventsOnline && this.fishingEvents.takeWish();
+    this.castEventRareBonus = this.eventsOnline ? this.fishingEvents.rareBonus() : 0;
     this.phase = 'casting';
     this.castProgress = 0;
     this.castEase = 0;
@@ -393,6 +439,7 @@ export class FishingEngine {
     this.castBiomeId = typeof gs.currentBiomeId === 'string' ? gs.currentBiomeId : null;
     this.castBait = typeof gs.consumeBaitForCast === 'function' ? gs.consumeBaitForCast() : null;
     this.castWeatherId = typeof gs.getCurrentWeather === 'function' ? gs.getCurrentWeather()?.id ?? null : null;
+    this.castSeasonalEvent = gs.getSeasonalEvent?.() || null;
     this.sfx('cast');
     this.emitFeel('cast_release', {
       power: this.chargePower,
@@ -420,14 +467,17 @@ export class FishingEngine {
       this.gameState.getRareChanceBonus() +
       (this.isGoldenCast ? 0.18 : 0) +
       (this.castBait?.rareBonus || 0) +
-      (Number(this.castRareBonus) || 0);
-    const pool = this.getCastPool();
+      (Number(this.castRareBonus) || 0) + this.castEventRareBonus;
+    const legendaryBonus = this.gameState.getLegendaryChanceBonus?.() || 0;
+    const all = this.getCastPool();
+    const uncommon = this.castWish ? all.filter((species) => species.rarity !== 'common') : [];
+    const pool = uncommon.length ? uncommon : all;
     const gs = /** @type {any} */ (this.gameState);
     // CLAUDE-03 神话鱼初遇：还没发现的神话鱼越钓越容易遇见
     const encounterMult = 1 + Math.max(0, Number(gs.totalCaught) || 0) / MYTHIC_ENCOUNTER.rampCatches;
     const weighted = pool.map((sp) => {
-      let w = sp.weight * getWeatherWeightMult(sp, this.castWeatherId);
-      if (sp.rarity !== 'common') w *= 1 + rareBoost * 2.2;
+      let w = sp.weight * seasonalSpeciesMultiplier(this.castSeasonalEvent, this.castBiomeId, sp.id) *
+        getFishLuckMultiplier(sp, rareBoost, legendaryBonus, getWeatherWeightMult(sp, this.castWeatherId));
       if (sp.rarity === 'mythic' && !gs.encyclopedia?.[sp.id]) w *= encounterMult;
       return { sp, w };
     });
@@ -443,7 +493,9 @@ export class FishingEngine {
   /** @param {boolean} isPerfect */
   startReeling(isPerfect) {
     this.phase = 'reeling';
-    this.activeSpecies = this.pickCatfish();
+    this.activeCatchOverride = this.nextCatchOverride;
+    this.nextCatchOverride = null;
+    this.activeSpecies = this.activeCatchOverride?.species ?? this.pickCatfish();
     const rod = this.gameState.getCurrentRod();
     this.reelProgress = isPerfect ? 0.38 : 0.24;
     this.tensionPos = 0.5;
@@ -632,6 +684,40 @@ export class FishingEngine {
     }
   }
 
+  setNextCatch(speciesId, { golden = false, huge = false } = {}) {
+    const species = CATFISH_SPECIES.find((item) => item.id === speciesId);
+    if (!species) return false;
+    this.nextCatchOverride = { species, golden: golden === true, huge: huge === true };
+    return true;
+  }
+
+  showCatchPreview(speciesId, { golden = false, huge = false } = {}) {
+    const species = CATFISH_SPECIES.find((item) => item.id === speciesId);
+    if (!species) return false;
+    const cm = huge ? species.maxCm : Math.round((species.minCm + species.maxCm) * 5) / 10;
+    this.resetFishing();
+    this.phase = 'caught';
+    this.caughtResult = { species, cm, golden, sizeTier: getSizeTier(species, cm).id,
+      shellValue: species.baseShells, foodValue: getReleaseFoodReward(species.rarity), isNew: false, isRecord: false };
+    return true;
+  }
+
+  resetFishing() {
+    this.phase = 'idle';
+    this.isHolding = false;
+    this.activeSpecies = null;
+    this.activeCatchOverride = null;
+    this.caughtResult = null;
+    this.escapedFrom = null;
+    this.resetAutoFishing();
+  }
+
+  skipAutoFishingWait() {
+    if (this.phase !== 'idle' || !this.gameState.canAutoFish()) return false;
+    this.autoFishingSeconds = AUTO_FISHING.idleSeconds;
+    return true;
+  }
+
   /** 点击屏幕、离开钓鱼页、切到后台时调用。 */
   resetAutoFishing() {
     this.autoFishingActive = false;
@@ -646,7 +732,9 @@ export class FishingEngine {
    * @param {{ foreground?: boolean, fishingPage?: boolean }} [context]
    */
   updateAutoFishing(dt, { foreground = false, fishingPage = false } = {}) {
-    if (!foreground || !fishingPage || this.phase !== 'idle' || !this.gameState.canAutoFish() || dt > 1) {
+    const rodLevel = this.gameState.rodLevel;
+    const profile = getAutoFishingProfile(rodLevel);
+    if (!foreground || !fishingPage || this.phase !== 'idle' || !profile || !this.gameState.canAutoFish() || dt > 1) {
       this.resetAutoFishing();
       return null;
     }
@@ -655,17 +743,31 @@ export class FishingEngine {
     // 避免帧时间累计的浮点误差使整秒边界推迟一帧。
     if (this.autoFishingSeconds + 1e-9 < AUTO_FISHING.idleSeconds) return null;
     this.autoFishingActive = true;
-    const nextCatchAt = AUTO_FISHING.idleSeconds + AUTO_FISHING.catchSeconds;
+    const catchSeconds = 60 / profile.catchesPerMinute;
+    const nextCatchAt = AUTO_FISHING.idleSeconds + catchSeconds;
     if (this.autoFishingSeconds + 1e-9 < nextCatchAt) return null;
-    this.autoFishingSeconds -= AUTO_FISHING.catchSeconds;
+    this.autoFishingSeconds -= catchSeconds;
 
-    const pool = this.gameState.getCurrentSpeciesPool().filter(isAutoFishingSpecies);
+    const gs = this.gameState;
+    const now = gs.now();
+    const seasonalEvent = gs.getSeasonalEvent();
+    const weatherId = gs.getCurrentWeather().id;
+    const rareBonus = gs.getRareChanceBonus();
+    const legendaryBonus = gs.getLegendaryChanceBonus(now);
+    const pool = gs.getCurrentSpeciesPool().map(species => {
+      let weight = species.weight * gs.getAutoFishingSpeciesWeight(species, now) *
+        seasonalSpeciesMultiplier(seasonalEvent, gs.currentBiomeId, species.id);
+      if (species.rarity === 'legendary') {
+        weight *= getFishLuckMultiplier(species, rareBonus, legendaryBonus, getWeatherWeightMult(species, weatherId));
+      }
+      return { species, weight };
+    }).filter(entry => entry.weight > 0);
     if (!pool.length) return null;
-    let roll = Math.random() * pool.reduce((total, species) => total + species.weight, 0);
-    const species = pool.find((fish) => (roll -= fish.weight) < 0) || pool[pool.length - 1];
+    let roll = Math.random() * pool.reduce((total, entry) => total + entry.weight, 0);
+    const { species } = pool.find(entry => (roll -= entry.weight) < 0) || pool[pool.length - 1];
     const cm = this.rollCatchCm(species);
     const golden = Math.random() < getGoldenChance(species.rarity);
-    const result = this.gameState.recordAutoCatch(species.id, cm, { golden });
+    const result = gs.recordAutoCatch(species.id, cm, { golden }, now);
     if (!this.gameState.canAutoFish()) this.resetAutoFishing();
     return result;
   }
@@ -791,7 +893,7 @@ export class FishingEngine {
     }
 
     if (this.phase === 'waiting') {
-      this.waitTimer -= dt;
+      this.waitTimer -= this.eventsOnline ? dt / this.fishingEvents.waitMult() : dt;
       if (this.waitTimer <= 0) {
         if (this.nibblesLeft > 0) {
           this.nibblesLeft -= 1;
@@ -823,6 +925,7 @@ export class FishingEngine {
         this.sfx('escape');
         this.emitFeel('escape', { from: 'biting' });
         this.showFeedback('喵鱼摇着尾巴溜走啦~');
+        this.finishCastEventRoll();
       }
       return;
     }
@@ -877,9 +980,11 @@ export class FishingEngine {
 
       if (this.reelProgress >= 1) {
         this.reelProgress = 1;
-        const cm = this.rollCatchCm(sp);
+        const cm = this.activeCatchOverride?.huge ? sp.maxCm : this.rollCatchCm(sp);
         // M3-07 金色个体：按稀有度掷一次；金粉小鱼干饵等鱼饵可以提高倍数
-        const golden = Math.random() < getGoldenChance(sp.rarity) * (this.castBait?.goldenMult || 1);
+        const golden = this.activeCatchOverride?.golden ||
+          Math.random() < getGoldenChance(sp.rarity) * (this.castBait?.goldenMult || 1);
+        this.activeCatchOverride = null;
         const meta = this.gameState.recordCatch(sp.id, cm, { golden, biomeId: this.castBiomeId });
         this.caughtResult = { species: sp, cm, ...meta };
         this.phase = 'caught';
@@ -895,6 +1000,7 @@ export class FishingEngine {
         this.emitFeel('catch', { speciesId: sp.id, golden });
         this.vibrate();
         this.spawnSplash(bobberX, bobberY, 22, '#ffe8a3');
+        this.finishCastEventRoll();
       } else if (this.reelProgress <= 0) {
         this.reelProgress = 0;
         this.phase = 'escaped';
@@ -903,6 +1009,7 @@ export class FishingEngine {
         this.sfx('escape');
         this.emitFeel('escape', { from: 'reeling' });
         this.showFeedback('毛线球松开啦，下次一定哄上来！');
+        this.finishCastEventRoll();
       }
     }
   }

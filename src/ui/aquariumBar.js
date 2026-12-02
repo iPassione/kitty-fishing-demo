@@ -1,4 +1,5 @@
 // @ts-check
+import { FISH_PERSONALITIES } from '../core/fishPersonalities.js';
 /**
  * 生态缸底部信息栏（折叠态 44px + 向上展开态最大 185px 可滚动列表）
  * 对齐 docs/UI_SPEC.md 7.5 节。
@@ -487,14 +488,19 @@ export function drawAquariumBar(ctx, opts) {
           const maxTextW = Math.max(40, (showcaseOk ? showcaseRect.x : feedLabel ? fishFeedRect.x : btnRect.x) - 6 - viewportRect.x);
           const raritySize = drawRarityBadge(ctx, 0, 0, sp.rarity, { compact: true, paint: false });
           const rarityGap = 5;
-          const nameMaxW = Math.max(36, maxTextW - raritySize.w - rarityGap);
+          const trait = FISH_PERSONALITIES[fish.personality];
+          const traitStyle = { iconId: 'trait_' + fish.personality, bg: '#e6e7d3', color: '#4e6247' };
+          const traits = trait ? drawBadge(ctx, 0, 0, trait, { ...traitStyle, paint: false }).w + rarityGap : 0;
+          const nameMaxW = Math.max(24, maxTextW - raritySize.w - rarityGap - traits);
           ctx.font = font(12, 600);
           const fittedTitle = fitText(ctx, displayTitle, nameMaxW, 12);
           ctx.fillStyle = THEME.ink;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
           ctx.fillText(fittedTitle, viewportRect.x, rowY + 17 + THEME.textYOffset);
-          const badgeX = viewportRect.x + measureTextWidth(ctx, fittedTitle, 12) + rarityGap;
+          const traitX = viewportRect.x + measureTextWidth(ctx, fittedTitle, 12) + rarityGap;
+          if (trait) drawBadge(ctx, traitX, rowY + 7, trait, traitStyle);
+          const badgeX = traitX + traits;
           if (badgeX + raritySize.w <= viewportRect.x + maxTextW + 2) {
             drawRarityBadge(ctx, badgeX, rowY + 17 - raritySize.h * 0.5, sp.rarity, { compact: true });
           }
@@ -701,14 +707,19 @@ export function drawAquariumBar(ctx, opts) {
           : `${fish.golden ? '金色 ' : ''}${sp.name} (${fish.cm}cm)`;
         const raritySize = drawRarityBadge(ctx, 0, 0, sp.rarity, { compact: true, paint: false });
         const rarityGap = 5;
-        const nameMaxW = Math.max(36, maxTextW - raritySize.w - rarityGap);
+        const trait = FISH_PERSONALITIES[fish.personality];
+        const traitStyle = { iconId: 'trait_' + fish.personality, bg: '#e6e7d3', color: '#4e6247' };
+        const traits = trait ? drawBadge(ctx, 0, 0, trait, { ...traitStyle, paint: false }).w + rarityGap : 0;
+        const nameMaxW = Math.max(24, maxTextW - raritySize.w - rarityGap - traits);
         ctx.font = font(12, 600);
         const fittedLabel = fitText(ctx, label, nameMaxW, 12);
         ctx.fillStyle = THEME.ink;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(fittedLabel, viewportRect.x, rowY + 15 + THEME.textYOffset);
-        const badgeX = viewportRect.x + measureTextWidth(ctx, fittedLabel, 12) + rarityGap;
+        const traitX = viewportRect.x + measureTextWidth(ctx, fittedLabel, 12) + rarityGap;
+        if (trait) drawBadge(ctx, traitX, rowY + 5, trait, traitStyle);
+        const badgeX = traitX + traits;
         if (badgeX + raritySize.w <= viewportRect.x + maxTextW + 2) {
           drawRarityBadge(ctx, badgeX, rowY + 15 - raritySize.h * 0.5, sp.rarity, { compact: true });
         }

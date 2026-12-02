@@ -81,10 +81,11 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 
 ## 管线自动清单（tools/asset_pipeline）
 
-> 共 64 个文件 / 2.48 MB ｜ 生成时间 2026-11-30 14:38 ｜ 手改会被下次运行覆盖
+> 共 104 个文件 / 3.76 MB ｜ 生成时间 2026-12-01 20:40 ｜ 手改会被下次运行覆盖
 
 | 文件 | 组 | 尺寸 | 体积 | 来源 |
 | --- | --- | --- | --- | --- |
+| `assets/catfish/angora_moonpalace_bream.png` | catfish | 307×307 | 78.4 KB | DS-14 |
 | `assets/catfish/aurora_leopard_ray.png` | catfish | 358×358 | 121.1 KB | DS-09 |
 | `assets/catfish/bengal_catfish.png` | catfish | 256×256 | 56.4 KB | DS-09 |
 | `assets/catfish/blackcat_lantern.png` | catfish | 307×307 | 97.7 KB | IMG-08 |
@@ -93,21 +94,34 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 | `assets/catfish/chinchilla_butterfly.png` | catfish | 256×256 | 86.4 KB | DS-09 |
 | `assets/catfish/chinchilla_sturgeon.png` | catfish | 307×307 | 67.2 KB | DS-09 |
 | `assets/catfish/devon_seahorse.png` | catfish | 256×256 | 69.5 KB | DS-09 |
+| `assets/catfish/exotic_dragongate_carp.png` | catfish | 307×307 | 102.0 KB | DS-14 |
 | `assets/catfish/forest_pike.png` | catfish | 256×256 | 71.0 KB | DS-09 |
+| `assets/catfish/laperm_whisker_fish.png` | catfish | 256×256 | 53.0 KB | DS-14 |
+| `assets/catfish/lioncat_redfin.png` | catfish | 256×256 | 55.8 KB | DS-14 |
 | `assets/catfish/mainecoon_catfish.png` | catfish | 256×256 | 50.5 KB | IMG-08 |
 | `assets/catfish/mandarin_tabby.png` | catfish | 256×256 | 71.1 KB | DS-09 |
+| `assets/catfish/mau_lotus_lantern.png` | catfish | 256×256 | 61.2 KB | DS-14 |
 | `assets/catfish/milktea_sunset_carp.png` | catfish | 256×256 | 68.7 KB | IMG-08 |
+| `assets/catfish/munchkin_bitterling.png` | catfish | 256×256 | 50.5 KB | DS-14 |
 | `assets/catfish/nebula_bombay.png` | catfish | 256×256 | 66.5 KB | IMG-08 |
 | `assets/catfish/ninelives_dragon.png` | catfish | 358×358 | 118.5 KB | DS-09 |
 | `assets/catfish/orange_goldfish.png` | catfish | 256×256 | 77.0 KB | IMG-08 |
 | `assets/catfish/ragdoll_jelly.png` | catfish | 256×256 | 81.0 KB | DS-09 |
+| `assets/catfish/russianblue_mist_perch.png` | catfish | 256×256 | 53.5 KB | DS-14 |
+| `assets/catfish/shorthair_cloud_crucian.png` | catfish | 256×256 | 51.9 KB | DS-14 |
 | `assets/catfish/siamese_eel.png` | catfish | 256×256 | 36.5 KB | DS-09 |
+| `assets/catfish/siberian_kun.png` | catfish | 358×358 | 148.7 KB | DS-14 |
 | `assets/catfish/silver_minnow.png` | catfish | 256×256 | 40.3 KB | DS-09 |
+| `assets/catfish/somali_wenyao.png` | catfish | 307×307 | 91.4 KB | DS-14 |
 | `assets/catfish/sphynx_puffer.png` | catfish | 256×256 | 95.6 KB | IMG-08 |
 | `assets/catfish/tabby_loach.png` | catfish | 256×256 | 38.0 KB | DS-09 |
 | `assets/catfish/tuxedo_clown.png` | catfish | 256×256 | 83.1 KB | IMG-08 |
 | `assets/catfish/van_arowana.png` | catfish | 307×307 | 78.2 KB | DS-09 |
+| `assets/decor/sakura_branch.png` | decor | 256×256 | 63.4 KB | DS-13 |
 | `assets/gear/bobber_golden_lure.png` | gear | 96×96 | 11.5 KB | DS-04 |
+| `assets/gear/rod_charm_bell_tassel.png` | gear | 128×128 | 2.8 KB | DS-14 |
+| `assets/gear/rod_charm_glass_fish.png` | gear | 128×128 | 3.3 KB | DS-14 |
+| `assets/gear/rod_charm_moon_pearl.png` | gear | 128×128 | 3.9 KB | DS-14 |
 | `assets/gear/rod_charm_paper_star.png` | gear | 128×128 | 13.0 KB | IMG-10 |
 | `assets/gear/rod_charm_seashell.png` | gear | 128×128 | 17.1 KB | IMG-10 |
 | `assets/kitty/rig/accessories/back_canvas_backpack.png` | kitty | 256×256 | 18.2 KB | IMG-10 |
@@ -116,6 +130,7 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 | `assets/kitty/rig/accessories/face_round_glasses.png` | kitty | 256×256 | 4.4 KB | IMG-10 |
 | `assets/kitty/rig/accessories/hat_beret.png` | kitty | 256×256 | 11.8 KB | DS-05 |
 | `assets/kitty/rig/accessories/hat_frog.png` | kitty | 256×256 | 28.3 KB | DS-05 |
+| `assets/kitty/rig/accessories/hat_head_sakura_hairpin.png` | kitty | 256×256 | 2.8 KB | DS-13 |
 | `assets/kitty/rig/accessories/hat_sailor.png` | kitty | 256×256 | 19.1 KB | DS-05 |
 | `assets/kitty/rig/accessories/hat_star_nightcap.png` | kitty | 256×256 | 37.4 KB | IMG-10 |
 | `assets/kitty/rig/accessories/hat_straw.png` | kitty | 256×256 | 20.3 KB | DS-05 |
@@ -140,14 +155,39 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 | `assets/kitty/rig/tuxedo/body.png` | kitty | 256×256 | 31.9 KB | DS-05 |
 | `assets/kitty/rig/tuxedo/head.png` | kitty | 256×256 | 28.9 KB | DS-05 |
 | `assets/kitty/rig/tuxedo/tail.png` | kitty | 256×256 | 9.3 KB | DS-05 |
+| `assets/misc/event_sakura_banner.png` | misc | 640×200 | 92.7 KB | DS-13 |
 | `assets/misc/fx_gold_sparkle.png` | misc | 128×128 | 5.4 KB | DS-04 |
+| `assets/misc/fx_sakura_petal_1.png` | misc | 32×32 | 2.1 KB | DS-13 |
+| `assets/misc/fx_sakura_petal_2.png` | misc | 32×32 | 2.1 KB | DS-13 |
+| `assets/misc/fx_sakura_petal_3.png` | misc | 32×32 | 1.5 KB | DS-13 |
+| `assets/misc/prop_checkin_gift.png` | misc | 192×192 | 55.2 KB | DS-13 |
+| `assets/misc/prop_checkin_stamp.png` | misc | 96×96 | 18.6 KB | DS-13 |
+| `assets/misc/prop_drift_bottle.png` | misc | 96×96 | 12.6 KB | DS-13 |
+| `assets/misc/prop_drift_note.png` | misc | 320×240 | 78.5 KB | DS-13 |
 | `assets/misc/showcase_cabinet.png` | misc | 384×384 | 139.8 KB | DS-04 |
 | `assets/scenes/bg_misty_pool.jpg` | scenes | 941×1672 | 202.2 KB | IMG-03 |
+| `assets/scenes/bg_yunmeng_marsh.jpg` | scenes | 941×1672 | 189.1 KB | DS-14 |
+| `assets/ui/badge_aquarium.png` | ui | 96×96 | 4.4 KB | DS-13 |
+| `assets/ui/badge_collection.png` | ui | 96×96 | 4.0 KB | DS-13 |
+| `assets/ui/badge_events.png` | ui | 96×96 | 3.9 KB | DS-13 |
+| `assets/ui/badge_fishing.png` | ui | 96×96 | 3.8 KB | DS-13 |
+| `assets/ui/badge_kitty.png` | ui | 96×96 | 3.8 KB | DS-13 |
+| `assets/ui/badge_locked.png` | ui | 96×96 | 3.6 KB | DS-13 |
 | `assets/ui/food_pellet.png` | ui | 32×32 | 2.2 KB | DS-04 |
+| `assets/ui/icon_calendar.png` | ui | 64×64 | 1.6 KB | DS-13 |
 | `assets/ui/icon_camera.png` | ui | 64×64 | 7.5 KB | DS-04 |
+| `assets/ui/icon_legend_ad_boost.png` | ui | 64×64 | 1.8 KB | DS-14 |
+| `assets/ui/icon_legend_incense.png` | ui | 64×64 | 1.5 KB | DS-14 |
+| `assets/ui/icon_trophy.png` | ui | 64×64 | 2.0 KB | DS-13 |
 | `assets/ui/mark_caught.png` | ui | 64×64 | 3.9 KB | DS-04 |
 | `assets/ui/mark_giant.png` | ui | 64×64 | 5.6 KB | DS-04 |
 | `assets/ui/mark_golden.png` | ui | 64×64 | 5.6 KB | DS-04 |
 | `assets/ui/mark_huge.png` | ui | 64×64 | 7.8 KB | DS-04 |
+| `assets/ui/trait_clingy.png` | ui | 48×48 | 1.1 KB | DS-13 |
+| `assets/ui/trait_curious.png` | ui | 48×48 | 1.3 KB | DS-13 |
+| `assets/ui/trait_greedy.png` | ui | 48×48 | 1.2 KB | DS-13 |
+| `assets/ui/trait_lazy.png` | ui | 48×48 | 1.3 KB | DS-13 |
+| `assets/ui/trait_playful.png` | ui | 48×48 | 1.2 KB | DS-13 |
+| `assets/ui/trait_shy.png` | ui | 48×48 | 1.4 KB | DS-13 |
 
 <!-- DS01:MANIFEST:END -->

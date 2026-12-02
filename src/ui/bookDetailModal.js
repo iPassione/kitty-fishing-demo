@@ -1,4 +1,5 @@
 // @ts-check
+import { getFishStoryRows } from '../core/fishStories.js';
 /**
  * GEM-18：图鉴详情页弹窗与分享卡渲染
  * - 已解锁喵鱼：海域配色大图（轻柔游动摆尾）、分级稀有度边框、金色版切换、基本信息、我的记录（含首次钓到日期）、四颗收藏星及未点亮获取方式、右上角分享按钮
@@ -131,14 +132,41 @@ function lockedHintText(sp) {
  *   }
  * }} opts
  */
+const openStoryPages = new WeakMap();
+
+function drawStoryRows(ctx, rows, { x, y, w, h }) {
+  const headings = ['初见', '小习惯', '小秘密'];
+  rows.forEach((row, i) => {
+    const top = y + i * (h / rows.length);
+    ctx.fillStyle = THEME.ink;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = font(13, 700);
+    ctx.fillText(headings[i], x, top);
+    ctx.font = font(12, 500);
+    ctx.fillStyle = row.text ? THEME.inkSoft : THEME.inkMuted;
+    if (!row.text) {
+      ctx.fillText(`再钓 ${row.remaining} 条解锁`, x, top + 21);
+      return;
+    }
+    const lines = wrapText(ctx, row.text, w, 20, 12);
+    lines.forEach((line, j) => ctx.fillText(line, x, top + 21 + j * 17));
+  });
+}
+
 export function drawBookDetailModal(ctx, opts) {
   const { speciesId, goldenPreview, state, layout, totalTime, pressedId, paint = true, actions } = opts;
-  if (!speciesId) return { active: false, modalRect: null, hitTargets: [] };
+  if (!speciesId) {
+    openStoryPages.delete(state);
+    return { active: false, modalRect: null, hitTargets: [] };
+  }
 
   const sp = getSpeciesById(speciesId);
   if (!sp) return { active: false, modalRect: null, hitTargets: [] };
   const rec = state.encyclopedia?.[sp.id] || null;
   const unlocked = Boolean(rec);
+  const storyRows = getFishStoryRows(speciesId, rec?.count ?? 0);
+  const showStory = openStoryPages.get(state) === speciesId;
   const hasGolden = Boolean(rec && (rec.golden || 0) > 0);
   const showGolden = unlocked && hasGolden && Boolean(goldenPreview);
   const artTier = /** @type {any} */ (sp).artTier || sp.rarity || 'common';
@@ -150,7 +178,6 @@ export function drawBookDetailModal(ctx, opts) {
   const pad = 14;
   const innerW = cardW - pad * 2;
   const headerH = 34;
-  const previewH = 128;
 
   ctx.font = font(12, 500);
   const quoteLines = unlocked ? wrapText(ctx, quoteText(sp.quote), innerW, 2, 12) : wrapText(ctx, lockedHintText(sp), innerW, 2, 12);
@@ -162,23 +189,25 @@ export function drawBookDetailModal(ctx, opts) {
 
   const recordBlockH = unlocked ? 54 : 0;
   const starsBlockH = 18 + starRows.length * 18;
-  const cardH = Math.min(
-    layout.height - 28,
-    pad + headerH + 6 + previewH + 10 + 22 + 6 + 32 + 6 + quoteLines.length * 16 + (unlocked ? 8 + recordBlockH : 0) + 10 + starsBlockH + pad
-  );
+  const storyFooterH = storyRows.length ? 39 : 0;
+  const cardMaxH = layout.height - 28;
+  const fixedH = storyFooterH + pad * 2 + headerH + 6 + 10 + 22 + 6 + 32 + 6
+    + quoteLines.length * 16 + (unlocked ? 8 + recordBlockH : 0) + 10 + starsBlockH;
+  const previewH = Math.min(128, Math.max(42, cardMaxH - fixedH));
+  const cardH = Math.min(cardMaxH, showStory ? 405 : fixedH + previewH);
   const cardX = layout.contentX + (layout.contentW - cardW) * 0.5;
   const cardY = Math.max(14, (layout.height - cardH) * 0.5);
   const modalRect = { x: cardX, y: cardY, w: cardW, h: cardH };
 
   const closeSize = 28;
   const closeRect = { x: cardX + cardW - pad - closeSize, y: cardY + pad + 2, w: closeSize, h: closeSize };
-  const shareRect = unlocked
+  const shareRect = unlocked && !showStory
     ? { x: closeRect.x - 6 - 58, y: cardY + pad + 2, w: 58, h: closeSize }
     : null;
   const pvX = cardX + pad;
   const pvY = cardY + pad + headerH + 6;
   const goldenBtnRect =
-    unlocked && hasGolden
+    unlocked && hasGolden && !showStory
       ? { x: pvX + innerW - 92, y: pvY + previewH - 28, w: 86, h: 22 }
       : null;
 
@@ -200,6 +229,19 @@ export function drawBookDetailModal(ctx, opts) {
       rect: expandHitRect(goldenBtnRect, 36),
       visualRect: goldenBtnRect,
       onClick: actions.onToggleGolden,
+    });
+  }
+
+  const storyRect = { x: cardX + pad, y: cardY + cardH - 38, w: cardW - pad * 2, h: 28 };
+  if (storyRows.length) {
+    hitTargets.push({
+      id: 'modal:dexStories',
+      rect: storyRect,
+      visualRect: storyRect,
+      onClick: () => {
+        if (showStory) openStoryPages.delete(state);
+        else openStoryPages.set(state, speciesId);
+      },
     });
   }
 
@@ -226,6 +268,12 @@ export function drawBookDetailModal(ctx, opts) {
     drawRarityFrame(ctx, modalRect, 20, artTier, totalTime, { isModal: true });
   }
 
+  if (storyRows.length) {
+    drawButton(ctx, storyRect, showStory ? '返回图鉴详情' : '小故事', {
+      variant: 'green', radius: 10, fontSize: 12, pressed: pressedId === 'modal:dexStories',
+    });
+  }
+
   // 头部：标题 + 分享按钮 + 关闭按钮
   const headCy = cardY + pad + 16;
   const titleMaxW = Math.max(60, (shareRect ? shareRect.x : closeRect.x) - 8 - (cardX + pad));
@@ -233,7 +281,7 @@ export function drawBookDetailModal(ctx, opts) {
   ctx.fillStyle = THEME.ink;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(fitText(ctx, unlocked ? sp.name : '未解锁喵鱼', titleMaxW, 17), cardX + pad, headCy + THEME.textYOffset);
+  ctx.fillText(fitText(ctx, showStory ? '小故事' : unlocked ? sp.name : '未解锁喵鱼', titleMaxW, 17), cardX + pad, headCy + THEME.textYOffset);
 
   if (shareRect) {
     drawButton(
@@ -261,6 +309,11 @@ export function drawBookDetailModal(ctx, opts) {
     shadowOffset: 1.5,
     lineWidth: 1.6,
   });
+  if (showStory) {
+    drawStoryRows(ctx, storyRows, { x: pvX, y: pvY + 11, w: innerW, h: storyRect.y - pvY - 14 });
+    ctx.restore();
+    return { active: true, modalRect, hitTargets };
+  }
 
   // 1. 海域配色大图区
   const primaryBiome = Array.isArray(sp.biomes) && sp.biomes[0] ? sp.biomes[0] : 'dandelion_creek';

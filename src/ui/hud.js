@@ -4,7 +4,7 @@
  * 严格遵循 docs/UI_SPEC.md 第 4.2 & 5 节的胶囊避让与零 Emoji 约束。
  */
 import { THEME, font } from './theme.js';
-import { AUTO_FISHING } from '../core/catfishData.js';
+import { AUTO_FISHING, LEGENDARY_INCENSE } from '../core/catfishData.js';
 import { computeTopBannerLayout } from './layout.js';
 import {
   drawStickerRect,
@@ -15,6 +15,8 @@ import {
   measureTextWidth,
 } from './canvasUtils.js';
 import { drawUiIcon } from './icons.js';
+import { drawCheckInCalendarIcon } from './dailyCheckInModal.js';
+import { drawButton } from './widgets.js';
 
 /** @typedef {'fishing'|'aquarium'|'book'|'shop'} TabId */
 
@@ -87,6 +89,7 @@ function drawCurrencyPill(ctx, x, y, h, iconId, text, padX, paint) {
  *   layout: import('./layout.js').UiLayout,
  *   activeTab: TabId,
  *   audioEnabled: boolean,
+ *   legendaryAdAvailable?: boolean,
  *   toyMode?: boolean,
  *   topSlots?: ReturnType<typeof computeTopBannerLayout>,
  *   totalTime: number,
@@ -98,6 +101,7 @@ function drawCurrencyPill(ctx, x, y, h, iconId, text, padX, paint) {
  *     onSelectTab: (tab: TabId) => void,
  *     onOpenShopFromLoadout: () => void,
  *     onTapWeather?: (info: any) => void,
+ *     onAdOffer?: (kind: 'legendary_boost') => void,
  *     onTakeAquariumPhoto?: () => void,
  *     onToggleToyMode?: () => void,
  *     onOpenHelp?: (topic: 'currency' | 'affection' | 'collection_stars') => void,
@@ -275,6 +279,8 @@ export function drawHudAndBars(ctx, opts) {
   );
   // GEM-08：点击顶部贝壳币 / 咕噜币胶囊，弹出双货币说明
   const currencyRect = { x: layout.innerX, y: row1Y, w: shellW + 6 + purrW, h: row1H };
+  const calendarX = currencyRect.x + currencyRect.w + 7;
+  const calendarFits = calendarX + 32 <= collectWebLeft - 4;
   const currencyClamp = { x: 0, y: 0, w: Math.max(0, collectWebLeft - 2), h: layout.height };
   hitTargets.push({
     id: 'hud:helpCurrency',
@@ -282,6 +288,17 @@ export function drawHudAndBars(ctx, opts) {
     visualRect: currencyRect,
     onClick: () => actions.onOpenHelp?.('currency'),
   });
+
+  function addCalendar(rect) {
+    if (!actions.onOpenDailyCheckIn) return;
+    if (paint) {
+      const oy = drawStickerRect(ctx, { ...rect, r: rect.h / 2, fill: THEME.paperSoft,
+        stroke: THEME.ink, lineWidth: 2, shadowOffset: 1.5, pressed: pressedId === 'hud:dailyCheckIn' });
+      drawCheckInCalendarIcon(ctx, rect.x + rect.w / 2, oy + rect.h / 2, state.getDailyCheckInStatus().canClaim);
+    }
+    hitTargets.push({ id: 'hud:dailyCheckIn', rect, visualRect: rect, onClick: actions.onOpenDailyCheckIn });
+  }
+  if (calendarFits) addCalendar({ x: calendarX, y: row1Y, w: 32, h: row1H });
 
   // 垂钓页次级信息条（海域+鱼饵胶囊、天气+倒计时胶囊）
   if (activeTab === 'fishing') {
@@ -327,7 +344,7 @@ export function drawHudAndBars(ctx, opts) {
     const baitCount = state.getBaitCount(bait.id);
     const biomeName = state.getCurrentBiome().name;
     const baitStr = `${bait.name}${bait.consumable ? ` ×${baitCount}` : ''}`;
-    const maxLoadoutW = Math.min(layout.innerW * 0.58, Math.max(100, wRect.x - 6 - layout.innerX));
+    const maxLoadoutW = Math.min(layout.innerW * 0.58, Math.max(68, wRect.x - (calendarFits ? 6 : 37) - layout.innerX));
     const lPadX = 9;
     const lIconSize = 14;
     ctx.font = font(11, 600);
@@ -339,6 +356,7 @@ export function drawHudAndBars(ctx, opts) {
       Math.ceil(fixedPartsW + biomeW + measureTextWidth(ctx, baitFit, 11))
     );
     const lRect = { x: layout.innerX, y: subY, w: finalLoadoutW, h: subH };
+    if (!calendarFits) addCalendar({ x: wRect.x - 31, y: subY, w: 25, h: subH });
 
     if (paint) {
       const oy = drawStickerRect(ctx, {
@@ -385,14 +403,45 @@ export function drawHudAndBars(ctx, opts) {
       onClick: () => actions.onTapWeather?.(wInfo),
     });
 
-    // GEM-17：招财猫竿挂机标签 + 钓鱼页鱼篓按钮（有鱼时带数字角标，刚自动钓起时冒 "+1"）
+    // 挂机标签与钓鱼页鱼篓按钮（有鱼时显示角标，刚自动钓起时冒 "+1"）
     const basketCount = Array.isArray(state.fishBasket) ? state.fishBasket.length : 0;
     const showBasketBtn = (state.rodLevel || 1) >= AUTO_FISHING.rodLevel || basketCount > 0;
+    const utilityY = hasOfflineReturnBonus ? slots.offlineAdY + slots.offlineAdH + 8 : subY + subH + 8;
+    const adSeconds = state.getLegendaryAdSeconds();
+    const showLegendaryAd = opts.legendaryAdAvailable || adSeconds > 0;
+    const adW = adSeconds > 0 ? 64 : 53;
+    const basketSpace = showBasketBtn ? 76 : 0;
+    if (showLegendaryAd) {
+      const ready = opts.legendaryAdAvailable && state.canUseAdReward('legendary_boost').ok;
+      const rect = { x: layout.innerX + layout.innerW - basketSpace - adW, y: utilityY, w: adW, h: 30 };
+      drawButton(ctx, rect, [
+        { type: 'icon', id: 'legendary_video', size: 14 },
+        { type: 'text', text: adSeconds > 0 ? fmtCountdown(adSeconds) : '传说' },
+      ], {
+        variant: adSeconds > 0 ? 'green' : 'gold',
+        pressed: pressedId === 'hud:ad:legendary_boost',
+        disabled: !ready && adSeconds === 0,
+        radius: 15,
+        lineWidth: 1.8,
+        shadowOffset: 1.5,
+        fontSize: 10,
+        paint,
+      });
+      if (ready) {
+        hitTargets.push({
+          id: 'hud:ad:legendary_boost',
+          rect: expandHitRect(rect, 40, subClamp),
+          visualRect: rect,
+          onClick: () => actions.onAdOffer?.('legendary_boost'),
+        });
+      }
+    }
+
     if (showBasketBtn) {
       const bW = 68;
       const bH = 30;
       const bX = layout.innerX + layout.innerW - bW;
-      const bY = subY + subH + 8;
+      const bY = utilityY;
       const bRect = { x: bX, y: bY, w: bW, h: bH };
       if (paint) {
         const oy = drawStickerRect(ctx, {
@@ -449,13 +498,15 @@ export function drawHudAndBars(ctx, opts) {
       });
     }
 
+    const utilityTextW = layout.innerW - basketSpace - (showLegendaryAd ? adW + 8 : 0);
+    let incenseY = utilityY + 3;
     if (engine.autoFishingActive && paint) {
-      const autoLabel = `招财猫竿 · 挂机中 · 鱼篓 ${basketCount}/${AUTO_FISHING.basketCapacity}`;
-      const aH = 26;
-      const aY = subY + subH + (hasOfflineReturnBonus ? 38 : 8);
-      const maxAW = showBasketBtn ? Math.max(120, layout.innerW - 76) : layout.innerW;
+      const autoLabel = `${state.getCurrentRod().name} · 挂机中 · 鱼篓 ${basketCount}/${state.getBasketCapacity()}`;
       ctx.font = font(11, 700);
-      const aW = Math.min(maxAW, Math.ceil(measureTextWidth(ctx, autoLabel, 11) + 22));
+      const aW = Math.min(layout.innerW, Math.ceil(measureTextWidth(ctx, autoLabel, 11) + 22));
+      const aH = 26;
+      const aY = aW > utilityTextW ? utilityY + 36 : utilityY;
+      incenseY = aY + 36;
       const oy = drawStickerRect(ctx, {
         x: layout.innerX,
         y: aY,
@@ -472,6 +523,17 @@ export function drawHudAndBars(ctx, opts) {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(fitText(ctx, autoLabel, aW - 18, 11), layout.innerX + 10, oy + aH * 0.5 + THEME.textYOffset);
+    }
+
+    const incenseSeconds = state.getLegendaryIncenseSeconds();
+    if (incenseSeconds > 0 && paint) {
+      const label = `${LEGENDARY_INCENSE.name} ${fmtCountdown(incenseSeconds)}`;
+      ctx.font = font(11, 700);
+      const w = Math.ceil(measureTextWidth(ctx, label, 11) + 33);
+      const y = !engine.autoFishingActive && w > utilityTextW ? utilityY + 36 : incenseY;
+      drawButton(ctx, { x: layout.innerX, y, w, h: 24 },
+        [{ type: 'icon', id: 'legendary_incense', size: 14 }, { type: 'text', text: label }],
+        { variant: 'gold', radius: 12, fontSize: 11, lineWidth: 1.6, shadowOffset: 1.5 });
     }
 
     // 底部垂钓提示条
