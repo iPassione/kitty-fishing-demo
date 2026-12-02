@@ -4,7 +4,7 @@
  * 现已转发至统一的单 AudioContext 音频引擎（src/platform/audio/audioEngine.js），
  * 保留 CozyBgmPlayer 原有公开接口以兼容浏览器入口与测试。
  */
-import { sharedAudioEngine } from './audio/audioEngine.js';
+import { sharedAudioEngine } from './audio/audioEngine.js?v=489f6f6b';
 
 export class CozyBgmPlayer {
   /** @param {import('./audio/audioEngine.js').CozyAudioEngine} [engine] */

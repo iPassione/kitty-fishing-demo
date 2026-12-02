@@ -8,7 +8,7 @@
  * - 用日期（或周一日期）做随机种子：同一天怎么重进都是同一批，不能靠重启刷委托。
  * - 不满足 requires 的委托不会被抽到（海域没解锁、够不到珍稀、没有没发现的鱼等）。
  */
-import { nonNegative } from './saveNumbers.js';
+import { nonNegative } from './saveNumbers.js?v=489f6f6b';
 import {
   CATFISH_SPECIES,
   DAILY_QUEST_POOL,
@@ -16,7 +16,7 @@ import {
   STARTER_QUEST_IDS,
   WEEKLY_QUEST_POOL,
   getSpeciesForBiome,
-} from './catfishData.js';
+} from './catfishData.js?v=489f6f6b';
 
 /** 稀有度高低，用于“稀有以上”这类判断 */
 export const RARITY_RANK = Object.fromEntries(

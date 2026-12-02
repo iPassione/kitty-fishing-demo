@@ -2,8 +2,8 @@
 /**
  * 绘本风基础复合控件（按钮、徽章、图文混排行）
  */
-import { RARITY_META } from '../core/catfishData.js';
-import { THEME, RARITY_STARS, RARITY_FALLBACK_META, RARITY_VISUALS, font } from './theme.js';
+import { RARITY_META } from '../core/catfishData.js?v=489f6f6b';
+import { THEME, RARITY_STARS, RARITY_FALLBACK_META, RARITY_VISUALS, font } from './theme.js?v=489f6f6b';
 import {
   drawStickerRect,
   fitText,
@@ -11,8 +11,8 @@ import {
   measureTextWidth,
   resolveButtonColors,
   roundRectPath,
-} from './canvasUtils.js';
-import { drawUiIcon, drawVectorStar } from './icons.js';
+} from './canvasUtils.js?v=489f6f6b';
+import { drawUiIcon, drawVectorStar } from './icons.js?v=489f6f6b';
 
 /**
  * 在 (cx, cy) 水平居中绘制图文混排片段

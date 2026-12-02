@@ -19,8 +19,8 @@ import {
   sineTriWave,
   smoothEnv,
   softSaw,
-} from '../dsp.js';
-import { SFX_RECIPES } from './sfxRecipes.js';
+} from '../dsp.js?v=489f6f6b';
+import { SFX_RECIPES } from './sfxRecipes.js?v=489f6f6b';
 
 /**
  * 辅助：向目标缓冲区叠加带音高滑变的柔和声部

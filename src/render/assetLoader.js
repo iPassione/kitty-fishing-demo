@@ -9,6 +9,13 @@
 
 /** 图片加载成功时派发的全局事件名，供界面刷新缩略图等轻量重绘 */
 export const ASSET_LOADED_EVENT = 'kitty:asset-loaded';
+const WEB_ASSET_VERSION = '489f6f6b';
+
+function versionWebAsset(path) {
+  const location = globalThis.location;
+  if (!location || !/^https?:$/.test(location.protocol) || !path.startsWith('assets/')) return path;
+  return `${path}${path.includes('?') ? '&' : '?'}v=${WEB_ASSET_VERSION}`;
+}
 
 export const SCENE_ASSET_PATHS = {
   bg_dandelion_creek: 'assets/scenes/bg_dandelion_creek.jpg',
@@ -193,7 +200,7 @@ export function preloadImage(key, url) {
           }
         };
         img.onerror = tryNext;
-        img.src = path;
+        img.src = versionWebAsset(path);
       } catch {
         tryNext();
       }

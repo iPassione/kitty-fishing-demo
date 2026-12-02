@@ -47,17 +47,17 @@ import {
   getSpeciesForBiome,
   getAutoFishingProfile,
   getAutoFishingRarityWeight,
-} from './catfishData.js';
-import { rollFishPersonality, sanitizeFishPersonality } from './fishPersonalities.js';
-import { claimDailyCheckIn, getDailyCheckIn, recoverDailyCheckInClock, sanitizeDailyCheckIn } from './dailyCheckIn.js';
-import { ACHIEVEMENTS, ACHIEVEMENT_COUNTERS, achievementMetrics, awardAchievements, sanitizeAchievements } from './achievements.js';
-import { affectionLevel, randomFishName, sanitizeFishName } from './aquariumLife.js';
-import { getWeatherById } from './weatherSystem.js';
-import { nonNegative } from './saveNumbers.js';
+} from './catfishData.js?v=489f6f6b';
+import { rollFishPersonality, sanitizeFishPersonality } from './fishPersonalities.js?v=489f6f6b';
+import { claimDailyCheckIn, getDailyCheckIn, recoverDailyCheckInClock, sanitizeDailyCheckIn } from './dailyCheckIn.js?v=489f6f6b';
+import { ACHIEVEMENTS, ACHIEVEMENT_COUNTERS, achievementMetrics, awardAchievements, sanitizeAchievements } from './achievements.js?v=489f6f6b';
+import { affectionLevel, randomFishName, sanitizeFishName } from './aquariumLife.js?v=489f6f6b';
+import { getWeatherById } from './weatherSystem.js?v=489f6f6b';
+import { nonNegative } from './saveNumbers.js?v=489f6f6b';
 import {
   SEASONAL_EVENTS, createSeasonalQuestGroup, getActiveSeasonalEvent, getSeasonalWeather,
   sanitizeSeasonalQuests, seasonalEventEnded,
-} from './seasonalEvents.js';
+} from './seasonalEvents.js?v=489f6f6b';
 import {
   createStarterQuests,
   drawReplacementQuest,
@@ -67,7 +67,7 @@ import {
   questIncrement,
   sanitizeQuestList,
   weekKey,
-} from './quests.js';
+} from './quests.js?v=489f6f6b';
 
 const SAVE_KEY = 'kitty_fishing_save_v1';
 /**

@@ -1,7 +1,7 @@
-import { eventFade } from '../core/fishingEvents.js';
-import { getMiscImage } from '../render/assetLoader.js';
+import { eventFade } from '../core/fishingEvents.js?v=489f6f6b';
+import { getMiscImage } from '../render/assetLoader.js?v=489f6f6b';
 
-import { roundRectPath } from './canvasUtils.js';
+import { roundRectPath } from './canvasUtils.js?v=489f6f6b';
 
 function paper(ctx, rect) {
   ctx.fillStyle = '#fff3d9';

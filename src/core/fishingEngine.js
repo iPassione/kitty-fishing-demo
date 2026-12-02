@@ -12,11 +12,11 @@ import {
   getSpeciesForBiome,
   getWeatherWeightMult,
   getAutoFishingProfile,
-} from './catfishData.js';
-import { createFishingEvents } from './fishingEvents.js';
-import { seasonalSpeciesMultiplier } from './seasonalEvents.js';
-import { createFishMotion, stepFishMotion } from './fishBehavior.js';
-import { getReelParams } from './reelDifficulty.js';
+} from './catfishData.js?v=489f6f6b';
+import { createFishingEvents } from './fishingEvents.js?v=489f6f6b';
+import { seasonalSpeciesMultiplier } from './seasonalEvents.js?v=489f6f6b';
+import { createFishMotion, stepFishMotion } from './fishBehavior.js?v=489f6f6b';
+import { getReelParams } from './reelDifficulty.js?v=489f6f6b';
 
 const BASE_BITE_WINDOW = 1.9;
 const RARE_WEIGHT_SCALE = 2.2;

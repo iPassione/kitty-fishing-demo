@@ -15,7 +15,7 @@
  *   挣扎               = 档案里的挣扎按 control 削弱：缩区幅度与加速幅度都乘以 (1 - control)
  *   星级 1~5           = clamp(round(鱼游动难度), 1, 5)
  */
-import { RARITY_REEL_PROFILES } from './catfishData.js';
+import { RARITY_REEL_PROFILES } from './catfishData.js?v=489f6f6b';
 
 /**
  * @typedef {Object} ReelParams

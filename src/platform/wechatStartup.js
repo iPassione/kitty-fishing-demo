@@ -9,9 +9,9 @@ import {
   getUiImage,
   getWeatherSkyImage,
   hasPendingImageLoads,
-} from '../render/assetLoader.js';
-import { SAKURA_HAIRPIN_ID } from '../core/seasonalEvents.js';
-import { kittyRigImages, kittySkinRig, loadKittyRig } from '../render/kittyRig.js';
+} from '../render/assetLoader.js?v=489f6f6b';
+import { SAKURA_HAIRPIN_ID } from '../core/seasonalEvents.js?v=489f6f6b';
+import { kittyRigImages, kittySkinRig, loadKittyRig } from '../render/kittyRig.js?v=489f6f6b';
 
 const FISHING_ICONS = /** @type {const} */ ([
   'icon_shell', 'icon_purr', 'icon_map', 'icon_yarn',

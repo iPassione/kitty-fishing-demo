@@ -1,4 +1,4 @@
-import { FISHING_NOTES } from './catfishData.js';
+import { FISHING_NOTES } from './catfishData.js?v=489f6f6b';
 
 const EVENTS = {
   school: { duration: 90, message: '鱼群经过，等鱼的时间减半！' },

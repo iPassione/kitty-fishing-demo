@@ -1,12 +1,12 @@
 // @ts-check
-import { FISH_PERSONALITIES } from '../core/fishPersonalities.js';
+import { FISH_PERSONALITIES } from '../core/fishPersonalities.js?v=489f6f6b';
 /**
  * 生态缸底部信息栏（折叠态 44px + 向上展开态最大 185px 可滚动列表）
  * 对齐 docs/UI_SPEC.md 7.5 节。
  */
-import { AQUARIUM_AFFECTION, SHOWCASE, getSpeciesById } from '../core/catfishData.js';
-import { affectionLevel } from '../core/aquariumLife.js';
-import { THEME, font } from './theme.js';
+import { AQUARIUM_AFFECTION, SHOWCASE, getSpeciesById } from '../core/catfishData.js?v=489f6f6b';
+import { affectionLevel } from '../core/aquariumLife.js?v=489f6f6b';
+import { THEME, font } from './theme.js?v=489f6f6b';
 import {
   drawDashedLine,
   fmtNum,
@@ -18,9 +18,9 @@ import {
   measureTextWidth,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js';
-import { drawUiIcon } from './icons.js';
-import { drawBadge, drawButton, drawRarityBadge } from './widgets.js';
+} from './canvasUtils.js?v=489f6f6b';
+import { drawUiIcon } from './icons.js?v=489f6f6b';
+import { drawBadge, drawButton, drawRarityBadge } from './widgets.js?v=489f6f6b';
 
 const HEAD_H = 44;
 const ROW_H = 58;

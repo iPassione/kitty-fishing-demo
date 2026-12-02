@@ -1,4 +1,4 @@
-import { AQUARIUM_AFFECTION, AQUARIUM_FISH_NAMES, getSizeClass, getSpeciesById } from './catfishData.js';
+import { AQUARIUM_AFFECTION, AQUARIUM_FISH_NAMES, getSizeClass, getSpeciesById } from './catfishData.js?v=489f6f6b';
 
 const sleepsAt = (fish, hour) => fish.personality === 'lazy' ? hour >= 21 || hour < 7 : hour >= 22 || hour < 6;
 

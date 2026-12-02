@@ -6,11 +6,11 @@
  * - 广告播放中：一个不可点的“广告播放中…”提示
  * 返回的热区 id 以 hud: 开头，由 createApp 合并进 HUD 层，优先于画布点击处理。
  */
-import { AD_REWARDS } from '../core/catfishData.js';
-import { THEME, font } from './theme.js';
-import { computeTopBannerLayout, layoutRightActionButtons } from './layout.js';
-import { expandHitRect, fitText, fmtNum, measureTextWidth } from './canvasUtils.js';
-import { drawButton } from './widgets.js';
+import { AD_REWARDS } from '../core/catfishData.js?v=489f6f6b';
+import { THEME, font } from './theme.js?v=489f6f6b';
+import { computeTopBannerLayout, layoutRightActionButtons } from './layout.js?v=489f6f6b';
+import { expandHitRect, fitText, fmtNum, measureTextWidth } from './canvasUtils.js?v=489f6f6b';
+import { drawButton } from './widgets.js?v=489f6f6b';
 
 /**
  * 格式化离线翻倍广告按钮文案（GEM-22：大额收益使用与顶部货币一致的 w 缩写）

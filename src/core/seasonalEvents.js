@@ -1,6 +1,6 @@
-import { dayKey, makeQuest } from './quests.js';
-import { nonNegative } from './saveNumbers.js';
-import { getWeatherAt, getWeatherById } from './weatherSystem.js';
+import { dayKey, makeQuest } from './quests.js?v=489f6f6b';
+import { nonNegative } from './saveNumbers.js?v=489f6f6b';
+import { getWeatherAt, getWeatherById } from './weatherSystem.js?v=489f6f6b';
 
 export const SAKURA_HAIRPIN_ID = 'head_sakura_hairpin';
 

@@ -1,8 +1,8 @@
-import { getKittyRigImage, KITTY_RIG_JSON } from './assetLoader.js';
-import { DEFAULT_FACE_COLORS } from './kittyFace.js';
-import { getKittyAccessory } from '../core/catfishData.js';
-import { createOffscreenCanvas } from './catfishDraw.js';
-import { KITTY_IDLE } from '../core/fishingEngine.js';
+import { getKittyRigImage, KITTY_RIG_JSON } from './assetLoader.js?v=489f6f6b';
+import { DEFAULT_FACE_COLORS } from './kittyFace.js?v=489f6f6b';
+import { getKittyAccessory } from '../core/catfishData.js?v=489f6f6b';
+import { createOffscreenCanvas } from './catfishDraw.js?v=489f6f6b';
+import { KITTY_IDLE } from '../core/fishingEngine.js?v=489f6f6b';
 
 const TAIL_ACCESSORY_X = 139;
 const TAIL_ACCESSORY_Y = 286;
@@ -118,7 +118,7 @@ function readKittyRig() {
     }));
   }
   if (typeof window === 'undefined' || typeof fetch !== 'function') return Promise.resolve(null);
-  return fetch(KITTY_RIG_JSON).then((response) => response.ok ? response.text() : null);
+  return fetch(`${KITTY_RIG_JSON}?v=489f6f6b`).then((response) => response.ok ? response.text() : null);
 }
 
 let rigRequest;

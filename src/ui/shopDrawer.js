@@ -20,11 +20,11 @@ import {
   getSpeciesForBiome,
   getKittyAccessory,
   getAutoFishingProfile,
-} from '../core/catfishData.js';
-import { THEME, font } from './theme.js';
-import { seasonalDaysLeft } from '../core/seasonalEvents.js';
-import { getMiscImage } from '../render/assetLoader.js';
-import { drawTailAccessoryThumb } from '../render/kittyRig.js';
+} from '../core/catfishData.js?v=489f6f6b';
+import { THEME, font } from './theme.js?v=489f6f6b';
+import { seasonalDaysLeft } from '../core/seasonalEvents.js?v=489f6f6b';
+import { getMiscImage } from '../render/assetLoader.js?v=489f6f6b';
+import { drawTailAccessoryThumb } from '../render/kittyRig.js?v=489f6f6b';
 import {
   drawDashedLine,
   fmtNum,
@@ -37,9 +37,9 @@ import {
   measureTextWidth,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js';
-import { drawDecorThumb, drawUiIcon } from './icons.js';
-import { drawButton } from './widgets.js';
+} from './canvasUtils.js?v=489f6f6b';
+import { drawDecorThumb, drawUiIcon } from './icons.js?v=489f6f6b';
+import { drawButton } from './widgets.js?v=489f6f6b';
 
 const HEADER_H = 40;
 const TAB_BAR_H = 34;

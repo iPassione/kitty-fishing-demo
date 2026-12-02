@@ -1,7 +1,7 @@
 // @ts-check
-import { eventFade } from '../core/fishingEvents.js';
-import { CATFISH_SPECIES, ROD_UPGRADES, getSpeciesById, getSpeciesForBiome } from '../core/catfishData.js';
-import { createAquariumLife } from '../core/aquariumLife.js';
+import { eventFade } from '../core/fishingEvents.js?v=489f6f6b';
+import { CATFISH_SPECIES, ROD_UPGRADES, getSpeciesById, getSpeciesForBiome } from '../core/catfishData.js?v=489f6f6b';
+import { createAquariumLife } from '../core/aquariumLife.js?v=489f6f6b';
 import {
   getBobberImage,
   getCatfishImage,
@@ -13,7 +13,7 @@ import {
   getSceneImage,
   getSceneImageForBiome,
   getWeatherSkyImage,
-} from './assetLoader.js';
+} from './assetLoader.js?v=489f6f6b';
 import {
   KITTY_SEAT_Y,
   SIZE_CLASS_SCALES,
@@ -21,12 +21,12 @@ import {
   drawCatfish,
   drawRiggedKitty,
   resolveFishSizeClass,
-} from './catfishDraw.js';
-import { KittyAnimator, loadKittyRig } from './kittyRig.js';
-import { FISH_PET_LINES, KITTY_LINES } from '../core/dialogue.js';
-import { resolveFishFacePoints, sampleEyelidColor } from './fishFaceAnchors.js';
-import { CastCamera, getCastTrajectory, getFishingLinePoint, getLandingPerspective, getLineSag } from './castCamera.js';
-import { KITTY_IDLE } from '../core/fishingEngine.js';
+} from './catfishDraw.js?v=489f6f6b';
+import { KittyAnimator, loadKittyRig } from './kittyRig.js?v=489f6f6b';
+import { FISH_PET_LINES, KITTY_LINES } from '../core/dialogue.js?v=489f6f6b';
+import { resolveFishFacePoints, sampleEyelidColor } from './fishFaceAnchors.js?v=489f6f6b';
+import { CastCamera, getCastTrajectory, getFishingLinePoint, getLandingPerspective, getLineSag } from './castCamera.js?v=489f6f6b';
+import { KITTY_IDLE } from '../core/fishingEngine.js?v=489f6f6b';
 
 const AUTO_FISH_RELEASE = 0.28;
 

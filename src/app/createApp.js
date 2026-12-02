@@ -3,36 +3,36 @@
  * 跨端统一应用入口（对齐 docs/PLAN_V1_DOUYIN.md 1.2 节 & M4-01）
  * 网页端（src/main.js）与抖音小游戏端（minigame/game.js）共用同一套核心逻辑、场景渲染与纯 Canvas UI。
  */
-import { AQUARIUM_AFFECTION, AUTO_FISHING, RETURN_BONUS, getSpeciesById } from '../core/catfishData.js';
-import { createAquariumLife } from '../core/aquariumLife.js';
-import { GameState, todayKey } from '../core/gameState.js';
-import { drawAchievementModal, drawAchievementNotice } from '../ui/achievementModal.js';
-import { drawFishingEventCard } from '../ui/fishingEventCard.js';
-import { FishingEngine } from '../core/fishingEngine.js';
-import { createOffscreenCanvas } from '../render/catfishDraw.js';
-import { SceneRenderer, computeAquariumWaterBounds } from '../render/sceneRenderer.js';
-import { setImageFactory } from '../render/assetLoader.js';
-import { defaultPlatform, isSfxEnabled, setSfxEnabled } from '../platform/adapter.js';
-import { hasKeyboardInput, requestFishNameInput, shareAquariumPhoto } from '../platform/aquariumPlatform.js';
-import { stripEmoji, pointInRect } from '../ui/canvasUtils.js';
-import { computeLayout, computeTopBannerLayout } from '../ui/layout.js';
-import { ScrollView, TAP_MOVE_THRESHOLD } from '../ui/scrollView.js';
-import { drawHudAndBars } from '../ui/hud.js';
-import { drawDailyCheckInModal } from '../ui/dailyCheckInModal.js';
-import { drawAquariumBar, drawReleaseConfirmModal } from '../ui/aquariumBar.js';
-import { drawBookDrawer } from '../ui/bookDrawer.js';
-import { drawBookDetailModal, renderDexShareCard } from '../ui/bookDetailModal.js';
-import { SHOP_TABS, computeShopTabBadges, drawShopDrawer } from '../ui/shopDrawer.js';
-import { drawCatchModal } from '../ui/catchModal.js';
+import { AQUARIUM_AFFECTION, AUTO_FISHING, RETURN_BONUS, getSpeciesById } from '../core/catfishData.js?v=489f6f6b';
+import { createAquariumLife } from '../core/aquariumLife.js?v=489f6f6b';
+import { GameState, todayKey } from '../core/gameState.js?v=489f6f6b';
+import { drawAchievementModal, drawAchievementNotice } from '../ui/achievementModal.js?v=489f6f6b';
+import { drawFishingEventCard } from '../ui/fishingEventCard.js?v=489f6f6b';
+import { FishingEngine } from '../core/fishingEngine.js?v=489f6f6b';
+import { createOffscreenCanvas } from '../render/catfishDraw.js?v=489f6f6b';
+import { SceneRenderer, computeAquariumWaterBounds } from '../render/sceneRenderer.js?v=489f6f6b';
+import { setImageFactory } from '../render/assetLoader.js?v=489f6f6b';
+import { defaultPlatform, isSfxEnabled, setSfxEnabled } from '../platform/adapter.js?v=489f6f6b';
+import { hasKeyboardInput, requestFishNameInput, shareAquariumPhoto } from '../platform/aquariumPlatform.js?v=489f6f6b';
+import { stripEmoji, pointInRect } from '../ui/canvasUtils.js?v=489f6f6b';
+import { computeLayout, computeTopBannerLayout } from '../ui/layout.js?v=489f6f6b';
+import { ScrollView, TAP_MOVE_THRESHOLD } from '../ui/scrollView.js?v=489f6f6b';
+import { drawHudAndBars } from '../ui/hud.js?v=489f6f6b';
+import { drawDailyCheckInModal } from '../ui/dailyCheckInModal.js?v=489f6f6b';
+import { drawAquariumBar, drawReleaseConfirmModal } from '../ui/aquariumBar.js?v=489f6f6b';
+import { drawBookDrawer } from '../ui/bookDrawer.js?v=489f6f6b';
+import { drawBookDetailModal, renderDexShareCard } from '../ui/bookDetailModal.js?v=489f6f6b';
+import { SHOP_TABS, computeShopTabBadges, drawShopDrawer } from '../ui/shopDrawer.js?v=489f6f6b';
+import { drawCatchModal } from '../ui/catchModal.js?v=489f6f6b';
 import {
   drawReplaceConfirmModal,
   drawReplaceTankModal,
   getReplaceProtectionReasons,
-} from '../ui/replaceModal.js';
-import { drawGameplayHint, drawHelpModal, GAMEPLAY_HINTS } from '../ui/helpModal.js';
-import { drawBasketModal } from '../ui/basketModal.js';
-import { drawAdOffers } from '../ui/adOffers.js';
-import { UNAVAILABLE_ADS, createDevAdPort, normalizeAdPort, normalizePaymentPort } from '../platform/adPort.js';
+} from '../ui/replaceModal.js?v=489f6f6b';
+import { drawGameplayHint, drawHelpModal, GAMEPLAY_HINTS } from '../ui/helpModal.js?v=489f6f6b';
+import { drawBasketModal } from '../ui/basketModal.js?v=489f6f6b';
+import { drawAdOffers } from '../ui/adOffers.js?v=489f6f6b';
+import { UNAVAILABLE_ADS, createDevAdPort, normalizeAdPort, normalizePaymentPort } from '../platform/adPort.js?v=489f6f6b';
 
 /**
  * 最小测量兜底上下文（仅用于初始化/无 frame 时的 dry-run 热区计算）
@@ -264,7 +264,7 @@ export function createApp(options = {}) {
       sandbox.save = JSON.parse(JSON.stringify(save));
       persistSandbox();
     };
-    import('./debugPanel.js').then(({ mountDebugPanel }) => mountDebugPanel({
+    import('./debugPanel.js?v=489f6f6b').then(({ mountDebugPanel }) => mountDebugPanel({
       state, engine, aquariumLife,
       setTime(now) {
         sandbox.offset = now - browserNow();

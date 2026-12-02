@@ -3,15 +3,15 @@
  * 顶部 HUD（货币/静音/待领咕噜币）、次级垂钓信息条、垂钓提示条、底部 4 Tab 导航栏
  * 严格遵循 docs/UI_SPEC.md 第 4.2 & 5 节的胶囊避让与零 Emoji 约束。
  */
-import { THEME, font } from './theme.js';
-import { AUTO_FISHING, LEGENDARY_INCENSE } from '../core/catfishData.js';
+import { THEME, font } from './theme.js?v=489f6f6b';
+import { AUTO_FISHING, LEGENDARY_INCENSE } from '../core/catfishData.js?v=489f6f6b';
 import {
   computeTopBannerLayout,
   getFishingFeedbackRect,
   getFishingKittySafeRight,
   layoutRightActionButtons,
-} from './layout.js';
-import { getOfflineAdOfferSpec } from './adOffers.js';
+} from './layout.js?v=489f6f6b';
+import { getOfflineAdOfferSpec } from './adOffers.js?v=489f6f6b';
 import {
   drawStickerRect,
   expandHitRect,
@@ -20,10 +20,10 @@ import {
   fmtNum,
   measureTextWidth,
   roundRectPath,
-} from './canvasUtils.js';
-import { drawUiIcon } from './icons.js';
-import { drawCheckInCalendarIcon } from './dailyCheckInModal.js';
-import { drawButton } from './widgets.js';
+} from './canvasUtils.js?v=489f6f6b';
+import { drawUiIcon } from './icons.js?v=489f6f6b';
+import { drawCheckInCalendarIcon } from './dailyCheckInModal.js?v=489f6f6b';
+import { drawButton } from './widgets.js?v=489f6f6b';
 
 /** @typedef {'fishing'|'aquarium'|'book'|'shop'} TabId */
 

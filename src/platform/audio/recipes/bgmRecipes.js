@@ -16,7 +16,7 @@ import {
   removeDcBlock,
   sineTriWave,
   smoothEnv,
-} from '../dsp.js';
+} from '../dsp.js?v=489f6f6b';
 
 // C 大调 / A 自然小调绘本音阶表（Hz，A4 = 440）
 const NOTES = {

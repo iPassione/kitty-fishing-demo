@@ -5,9 +5,9 @@
  * - 列出缸里每条鱼的名字、稀有度、体长、每分钟产出、亲密度，以及金色 / 巨型标记
  * - 替换挚友（亲密度 5 级）、金色或巨型个体时二次确认；若够格且陈列柜有空位，提示也可移入陈列柜
  */
-import { AQUARIUM_AFFECTION, GOLDEN_PURR_MULTIPLIER, getSpeciesById } from '../core/catfishData.js';
-import { affectionLevel } from '../core/aquariumLife.js';
-import { THEME, font } from './theme.js';
+import { AQUARIUM_AFFECTION, GOLDEN_PURR_MULTIPLIER, getSpeciesById } from '../core/catfishData.js?v=489f6f6b';
+import { affectionLevel } from '../core/aquariumLife.js?v=489f6f6b';
+import { THEME, font } from './theme.js?v=489f6f6b';
 import {
   drawDashedLine,
   drawStickerRect,
@@ -17,9 +17,9 @@ import {
   measureTextWidth,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js';
-import { drawUiIcon } from './icons.js';
-import { drawBadge, drawButton, drawRarityBadge } from './widgets.js';
+} from './canvasUtils.js?v=489f6f6b';
+import { drawUiIcon } from './icons.js?v=489f6f6b';
+import { drawBadge, drawButton, drawRarityBadge } from './widgets.js?v=489f6f6b';
 
 const GOLDEN_BADGE_BG = '#ffe08a';
 const GOLDEN_BADGE_TEXT = '#7a4a00';

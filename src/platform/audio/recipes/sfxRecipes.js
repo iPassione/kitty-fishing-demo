@@ -15,7 +15,7 @@ import {
   sineTriWave,
   smoothEnv,
   softSaw,
-} from '../dsp.js';
+} from '../dsp.js?v=489f6f6b';
 
 /**
  * 辅助：向目标缓冲区叠加一个带音高滑变的柔和音符

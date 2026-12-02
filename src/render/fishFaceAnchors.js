@@ -7,7 +7,7 @@
  * - cheek: { x, y } 脸颊腮红中心（被撸时的腮红位置）
  * 全部 30 种鱼均逐张对照 assets/catfish/<id>.png 标定。
  */
-import { createOffscreenCanvas } from './catfishDraw.js';
+import { createOffscreenCanvas } from './catfishDraw.js?v=489f6f6b';
 
 /**
  * @typedef {{ x: number, y: number }} AnchorPoint

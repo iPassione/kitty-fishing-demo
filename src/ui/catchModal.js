@@ -3,18 +3,18 @@
  * 钓起结算弹窗（全屏暖棕色遮罩 + 居中绘本卡片 + 实时鱼类动态预览 + 放入生态缸/温柔放生双按钮）
  * 对齐 docs/UI_SPEC.md 7.2 节。
  */
-import { GOLDEN_PURR_MULTIPLIER, SIZE_TIERS, getBiomeById } from '../core/catfishData.js';
-import { drawCatfish } from '../render/catfishDraw.js';
-import { THEME, font } from './theme.js';
+import { GOLDEN_PURR_MULTIPLIER, SIZE_TIERS, getBiomeById } from '../core/catfishData.js?v=489f6f6b';
+import { drawCatfish } from '../render/catfishDraw.js?v=489f6f6b';
+import { THEME, font } from './theme.js?v=489f6f6b';
 import {
   drawDashedRect,
   drawStickerRect,
   fitText,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js';
-import { drawUiIcon } from './icons.js';
-import { drawBadge, drawButton, drawRarityBadge, drawRarityFrame } from './widgets.js';
+} from './canvasUtils.js?v=489f6f6b';
+import { drawUiIcon } from './icons.js?v=489f6f6b';
+import { drawBadge, drawButton, drawRarityBadge, drawRarityFrame } from './widgets.js?v=489f6f6b';
 
 // M3-07 金色个体徽章配色（暖金底 + 深棕字）
 const GOLDEN_BADGE_BG = '#ffe08a';

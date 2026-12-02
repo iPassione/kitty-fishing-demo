@@ -3,12 +3,12 @@
  * 猫猫鱼绘本图鉴抽屉（2 列网格卡片、虚拟裁剪、零 Emoji、支持贴图与手绘双轨缩略图）
  * 对齐 docs/UI_SPEC.md 7.3 节。
  */
-import { AQUARIUM_AFFECTION, CATFISH_SPECIES, COLLECTION_MARKS, RARITY_META, getBiomeById } from '../core/catfishData.js';
-import { affectionLevel } from '../core/aquariumLife.js';
-import { getWeatherById } from '../core/weatherSystem.js';
-import { drawCatfish } from '../render/catfishDraw.js';
-import { drawTrophy } from './achievementModal.js';
-import { THEME, font } from './theme.js';
+import { AQUARIUM_AFFECTION, CATFISH_SPECIES, COLLECTION_MARKS, RARITY_META, getBiomeById } from '../core/catfishData.js?v=489f6f6b';
+import { affectionLevel } from '../core/aquariumLife.js?v=489f6f6b';
+import { getWeatherById } from '../core/weatherSystem.js?v=489f6f6b';
+import { drawCatfish } from '../render/catfishDraw.js?v=489f6f6b';
+import { drawTrophy } from './achievementModal.js?v=489f6f6b';
+import { THEME, font } from './theme.js?v=489f6f6b';
 import {
   drawDashedLine,
   drawDashedRect,
@@ -19,9 +19,9 @@ import {
   measureTextWidth,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js';
-import { drawUiIcon } from './icons.js';
-import { drawButton, drawRarityBadge, drawRarityFrame, resolveRarityMeta } from './widgets.js';
+} from './canvasUtils.js?v=489f6f6b';
+import { drawUiIcon } from './icons.js?v=489f6f6b';
+import { drawButton, drawRarityBadge, drawRarityFrame, resolveRarityMeta } from './widgets.js?v=489f6f6b';
 
 const HEADER_H = 44;
 const CARD_H = 198;

@@ -1,5 +1,5 @@
 // @ts-check
-import { getFishStoryRows } from '../core/fishStories.js';
+import { getFishStoryRows } from '../core/fishStories.js?v=489f6f6b';
 /**
  * GEM-18：图鉴详情页弹窗与分享卡渲染
  * - 已解锁喵鱼：海域配色大图（轻柔游动摆尾）、分级稀有度边框、金色版切换、基本信息、我的记录（含首次钓到日期）、四颗收藏星及未点亮获取方式、右上角分享按钮
@@ -12,10 +12,10 @@ import {
   getBiomeById,
   getGoldenPity,
   getSpeciesById,
-} from '../core/catfishData.js';
-import { getWeatherById } from '../core/weatherSystem.js';
-import { drawCatfish, resolveFishSizeClass } from '../render/catfishDraw.js';
-import { THEME, font } from './theme.js';
+} from '../core/catfishData.js?v=489f6f6b';
+import { getWeatherById } from '../core/weatherSystem.js?v=489f6f6b';
+import { drawCatfish, resolveFishSizeClass } from '../render/catfishDraw.js?v=489f6f6b';
+import { THEME, font } from './theme.js?v=489f6f6b';
 import {
   drawDashedLine,
   drawDashedRect,
@@ -25,9 +25,9 @@ import {
   measureTextWidth,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js';
-import { drawUiIcon } from './icons.js';
-import { drawBadge, drawButton, drawRarityBadge, drawRarityFrame } from './widgets.js';
+} from './canvasUtils.js?v=489f6f6b';
+import { drawUiIcon } from './icons.js?v=489f6f6b';
+import { drawBadge, drawButton, drawRarityBadge, drawRarityFrame } from './widgets.js?v=489f6f6b';
 
 const BIOME_BG = {
   dandelion_creek: ['#e3f4ee', '#bfe2d6'],

@@ -5,13 +5,13 @@ import {
   getKittyRigImage,
   getKittySkinImage,
   getMiscImage,
-} from './assetLoader.js';
+} from './assetLoader.js?v=489f6f6b';
 import {
   drawCroppedKittyAccessory, drawKittyLayer, drawTailPlaceholder, kittyAccessoryRect, kittyRigImages, kittySkinRig,
   placeKittyRig, setKittyInteractionFrame,
-} from './kittyRig.js';
-import { SAKURA_HAIRPIN_ID } from '../core/seasonalEvents.js';
-import { drawKittyFace } from './kittyFace.js';
+} from './kittyRig.js?v=489f6f6b';
+import { SAKURA_HAIRPIN_ID } from '../core/seasonalEvents.js?v=489f6f6b';
+import { drawKittyFace } from './kittyFace.js?v=489f6f6b';
 
 /**
  * 风格 A（彩铅绘本风）角色与猫猫鱼绘制模块
