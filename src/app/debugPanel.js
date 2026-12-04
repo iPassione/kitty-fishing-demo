@@ -1,6 +1,6 @@
-import { AQUARIUM_AFFECTION, BASKET_UPGRADES, BIOMES, CATFISH_SPECIES, MAX_AQUARIUM_SLOTS, ROD_UPGRADES } from '../core/catfishData.js?v=489f6f6b';
-import { migrateSave } from '../core/gameState.js?v=489f6f6b';
-import { WEATHERS } from '../core/weatherSystem.js?v=489f6f6b';
+import { AQUARIUM_AFFECTION, BASKET_UPGRADES, BIOMES, CATFISH_SPECIES, MAX_AQUARIUM_SLOTS, ROD_UPGRADES } from '../core/catfishData.js?v=677b0b85';
+import { migrateSave } from '../core/gameState.js?v=677b0b85';
+import { WEATHERS } from '../core/weatherSystem.js?v=677b0b85';
 
 const EVENTS = [['school', '鱼群'], ['rainbow', '彩虹'], ['bottle', '漂流瓶'], ['meteor', '流星']];
 

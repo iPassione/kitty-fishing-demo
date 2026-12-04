@@ -1,10 +1,10 @@
-import { dayKey, makeQuest } from './quests.js?v=489f6f6b';
-import { nonNegative } from './saveNumbers.js?v=489f6f6b';
-import { getWeatherAt, getWeatherById } from './weatherSystem.js?v=489f6f6b';
+import { dayKey, makeQuest } from './quests.js?v=677b0b85';
+import { nonNegative } from './saveNumbers.js?v=677b0b85';
+import { getWeatherAt, getWeatherById } from './weatherSystem.js?v=677b0b85';
 
 export const SAKURA_HAIRPIN_ID = 'head_sakura_hairpin';
 
-/** @typedef {import('./catfishData.js').QuestDef & { accessory?: { slot: import('./catfishData.js').AccessorySlot, id: string } }} SeasonalQuestDef */
+/** @typedef {import('./catfishData.js?v=677b0b85').QuestDef & { accessory?: { slot: import('./catfishData.js?v=677b0b85').AccessorySlot, id: string } }} SeasonalQuestDef */
 /** @type {{ id: string, name: string, start: string, end: string, biomeBoost?: Record<string, number>,
  * featuredSpecies?: string[], weatherBias?: { id: string, chance: number }, decorTint?: string,
  * petals?: boolean, banner: string, quests?: SeasonalQuestDef[] }[]} */

@@ -4,10 +4,10 @@
  * 仅负责取 DOM Canvas、包装浏览器平台能力、转发指针/尺寸/前后台事件与驱动 rAF 循环。
  * 全部游戏逻辑与界面绘制已收敛至 src/app/createApp.js 与纯 Canvas UI。
  */
-import { createApp } from './app/createApp.js?v=489f6f6b';
-import { defaultPlatform, isSfxEnabled, playSfx, setSfxEnabled } from './platform/adapter.js?v=489f6f6b';
-import { CozyBgmPlayer } from './platform/bgmPlayer.js?v=489f6f6b';
-import { createDevAdPort } from './platform/adPort.js?v=489f6f6b';
+import { createApp } from './app/createApp.js?v=677b0b85';
+import { defaultPlatform, isSfxEnabled, playSfx, setSfxEnabled } from './platform/adapter.js?v=677b0b85';
+import { CozyBgmPlayer } from './platform/bgmPlayer.js?v=677b0b85';
+import { createDevAdPort } from './platform/adPort.js?v=677b0b85';
 
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('game-canvas'));
 const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));

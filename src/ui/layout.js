@@ -220,17 +220,28 @@ export function computeTopBannerLayout(layout, opts = {}) {
 }
 
 /**
- * 计算垂钓页临时飘字提示的独立矩形（GEM-22）：
- * 默认落在底部提示条正上方（layout.hintY - 38）；当下方存在遛鱼读数（reeling）、蓄力条（charging）、
- * 成就达成横幅（hasAchievementNotice）或脱钩救鱼按钮（aboveRescueButton）时，自动让位到所有活动控件上方 8px；
- * 若当前抛竿/等鱼阶段的实际浮漂落点及水花区（avoidBobberY ± 28）与该位置冲突，继续上移到水花上方 4px，
- * 同时保持低于小猫立绘与顶部快捷按钮，且不引起顶部快捷按钮瞬移。
+ * 计算垂钓页蓄力条与遛鱼张力槽的纵坐标（GEM-23）：
+ * 默认位于 height * 0.78；当底部安全区抬高 hintY（如 320×640 抖音安全区）时自动上移，
+ * 确保张力槽底部（cy + 24）始终在底部提示条（layout.hintY）上方留出至少 12px 间距，绝不互遮。
+ * @param {UiLayout} layout
+ * @returns {number}
+ */
+export function getFishingControlBarY(layout) {
+  return Math.min(Math.round(layout.height * 0.78), layout.hintY - 36);
+}
+
+/**
+ * 计算垂钓页临时飘字提示的独立矩形（GEM-22 / GEM-23）：
+ * 默认落在底部提示条正上方（layout.hintY - 38）；当下方存在遛鱼读数（reeling）、首次遛鱼猫爪示范（showReelGuide）、
+ * 蓄力条（charging）、成就达成横幅（hasAchievementNotice）或脱钩救鱼按钮（aboveRescueButton）时，
+ * 自动让位到所有活动控件上方 8px；若与抛竿/等鱼落点水花区冲突，继续上移到水花上方 4px。
  * @param {UiLayout} layout
  * @param {number} [preferredW]
  * @param {{
  *   phase?: string,
  *   aboveRescueButton?: boolean,
  *   hasAchievementNotice?: boolean,
+ *   showReelGuide?: boolean,
  *   avoidBobberY?: number | null,
  * }} [opts]
  * @returns {{ x: number, y: number, w: number, h: number }}
@@ -241,11 +252,13 @@ export function getFishingFeedbackRect(layout, preferredW = 230, opts = {}) {
   const x = layout.contentX + (layout.contentW - w) * 0.5;
   let ceilingY = layout.hintY - 6;
   const phase = opts && opts.phase;
+  const controlBarY = getFishingControlBarY(layout);
   if (phase === 'reeling') {
-    // 遛鱼控件画在 h * 0.78，上方进度条到 cy - 28（含描边约 cy - 30）
-    ceilingY = Math.min(ceilingY, Math.floor(layout.height * 0.78) - 30 - 8);
+    // 遛鱼控件画在 controlBarY，上方进度条到 cy - 30；首次遛鱼猫爪与置顶字牌到 cy - 102
+    const reelTop = opts && opts.showReelGuide ? controlBarY - 106 : controlBarY - 30 - 8;
+    ceilingY = Math.min(ceilingY, reelTop);
   } else if (phase === 'charging') {
-    ceilingY = Math.min(ceilingY, Math.floor(layout.height * 0.78) - 4 - 8);
+    ceilingY = Math.min(ceilingY, controlBarY - 4 - 8);
   }
   if (opts && opts.hasAchievementNotice) {
     // 垂钓页成就横幅固定在 tabBarY - 82，高 40

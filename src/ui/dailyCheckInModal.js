@@ -1,10 +1,10 @@
-import { CHECK_IN_REWARDS } from '../core/dailyCheckIn.js?v=489f6f6b';
-import { KITTY_SKINS } from '../core/catfishData.js?v=489f6f6b';
-import { drawFishingKitty } from '../render/catfishDraw.js?v=489f6f6b';
-import { getMiscImage, getUiImage } from '../render/assetLoader.js?v=489f6f6b';
-import { roundRectPath } from './canvasUtils.js?v=489f6f6b';
-import { THEME, font } from './theme.js?v=489f6f6b';
-import { drawButton } from './widgets.js?v=489f6f6b';
+import { CHECK_IN_REWARDS } from '../core/dailyCheckIn.js?v=677b0b85';
+import { KITTY_SKINS } from '../core/catfishData.js?v=677b0b85';
+import { drawFishingKitty } from '../render/catfishDraw.js?v=677b0b85';
+import { getMiscImage, getUiImage } from '../render/assetLoader.js?v=677b0b85';
+import { roundRectPath } from './canvasUtils.js?v=677b0b85';
+import { THEME, font } from './theme.js?v=677b0b85';
+import { drawButton } from './widgets.js?v=677b0b85';
 
 function box(ctx, x, y, w, h, radius, fill) {
   ctx.fillStyle = fill;

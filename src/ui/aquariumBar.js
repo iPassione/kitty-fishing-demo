@@ -1,12 +1,12 @@
 // @ts-check
-import { FISH_PERSONALITIES } from '../core/fishPersonalities.js?v=489f6f6b';
+import { FISH_PERSONALITIES } from '../core/fishPersonalities.js?v=677b0b85';
 /**
  * 生态缸底部信息栏（折叠态 44px + 向上展开态最大 185px 可滚动列表）
  * 对齐 docs/UI_SPEC.md 7.5 节。
  */
-import { AQUARIUM_AFFECTION, SHOWCASE, getSpeciesById } from '../core/catfishData.js?v=489f6f6b';
-import { affectionLevel } from '../core/aquariumLife.js?v=489f6f6b';
-import { THEME, font } from './theme.js?v=489f6f6b';
+import { AQUARIUM_AFFECTION, SHOWCASE, getSpeciesById } from '../core/catfishData.js?v=677b0b85';
+import { affectionLevel } from '../core/aquariumLife.js?v=677b0b85';
+import { THEME, font } from './theme.js?v=677b0b85';
 import {
   drawDashedLine,
   fmtNum,
@@ -18,9 +18,9 @@ import {
   measureTextWidth,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js?v=489f6f6b';
-import { drawUiIcon } from './icons.js?v=489f6f6b';
-import { drawBadge, drawButton, drawRarityBadge } from './widgets.js?v=489f6f6b';
+} from './canvasUtils.js?v=677b0b85';
+import { drawUiIcon } from './icons.js?v=677b0b85';
+import { drawBadge, drawButton, drawRarityBadge } from './widgets.js?v=677b0b85';
 
 const HEAD_H = 44;
 const ROW_H = 58;
@@ -42,10 +42,10 @@ function oneDecimal(v) {
  * 绘制生态缸底栏
  * @param {CanvasRenderingContext2D} ctx
  * @param {{
- *   state: import('../core/gameState.js').GameState,
- *   layout: import('./layout.js').UiLayout,
+ *   state: import('../core/gameState.js?v=677b0b85').GameState,
+ *   layout: import('./layout.js?v=677b0b85').UiLayout,
  *   expanded: boolean,
- *   scrollView: import('./scrollView.js').ScrollView,
+ *   scrollView: import('./scrollView.js?v=677b0b85').ScrollView,
  *   pressedId: string | null,
  *   paint?: boolean,
  *   adsAvailable?: boolean,
@@ -785,7 +785,7 @@ export function drawAquariumBar(ctx, opts) {
  * @param {CanvasRenderingContext2D} ctx
  * @param {{
  *   fish: any | null,
- *   layout: import('./layout.js').UiLayout,
+ *   layout: import('./layout.js?v=677b0b85').UiLayout,
  *   pressedId: string | null,
  *   paint?: boolean,
  *   actions: {

@@ -6,9 +6,9 @@
  * - 切天气时 BGM 240ms 平滑淡入淡出并自动释放旧节点，无硬切咔哒；
  * - 全面防护 resume/suspend 非 Promise 返回值与异常降级，绝不阻塞或崩溃游戏逻辑。
  */
-import { SFX_RECIPES } from './recipes/sfxRecipes.js?v=489f6f6b';
-import { ALL_SFX_RECIPES } from './recipes/sfxRecipesV2.js?v=489f6f6b';
-import { renderBgm, renderRain } from './recipes/bgmRecipes.js?v=489f6f6b';
+import { SFX_RECIPES } from './recipes/sfxRecipes.js?v=677b0b85';
+import { ALL_SFX_RECIPES } from './recipes/sfxRecipesV2.js?v=677b0b85';
+import { renderBgm, renderRain } from './recipes/bgmRecipes.js?v=677b0b85';
 
 export const AUDIO_PREF_STORAGE_KEY = 'kitty_fishing_audio_v1';
 

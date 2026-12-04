@@ -3,18 +3,18 @@
  * 钓起结算弹窗（全屏暖棕色遮罩 + 居中绘本卡片 + 实时鱼类动态预览 + 放入生态缸/温柔放生双按钮）
  * 对齐 docs/UI_SPEC.md 7.2 节。
  */
-import { GOLDEN_PURR_MULTIPLIER, SIZE_TIERS, getBiomeById } from '../core/catfishData.js?v=489f6f6b';
-import { drawCatfish } from '../render/catfishDraw.js?v=489f6f6b';
-import { THEME, font } from './theme.js?v=489f6f6b';
+import { GOLDEN_PURR_MULTIPLIER, SIZE_TIERS, getBiomeById } from '../core/catfishData.js?v=677b0b85';
+import { drawCatfish } from '../render/catfishDraw.js?v=677b0b85';
+import { THEME, font } from './theme.js?v=677b0b85';
 import {
   drawDashedRect,
   drawStickerRect,
   fitText,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js?v=489f6f6b';
-import { drawUiIcon } from './icons.js?v=489f6f6b';
-import { drawBadge, drawButton, drawRarityBadge, drawRarityFrame } from './widgets.js?v=489f6f6b';
+} from './canvasUtils.js?v=677b0b85';
+import { drawUiIcon } from './icons.js?v=677b0b85';
+import { drawBadge, drawButton, drawRarityBadge, drawRarityFrame } from './widgets.js?v=677b0b85';
 
 // M3-07 金色个体徽章配色（暖金底 + 深棕字）
 const GOLDEN_BADGE_BG = '#ffe08a';
@@ -162,7 +162,7 @@ function drawLegendaryBackdrop(ctx, width, height, centerX, centerY, elapsed, to
 /**
  * 弹窗数据行：体长、体型档位（特大时标出），生态缸产出（金色个体按翻倍后显示）。
  * @param {any} res engine.caughtResult
- * @param {import('../core/catfishData.js').CatfishSpecies} sp
+ * @param {import('../core/catfishData.js?v=677b0b85').CatfishSpecies} sp
  */
 export function catchStatsText(res, sp) {
   const tier = SIZE_TIERS.find((t) => t.id === res.sizeTier);
@@ -175,9 +175,9 @@ export function catchStatsText(res, sp) {
  * 绘制钓起结算弹窗
  * @param {CanvasRenderingContext2D} ctx
  * @param {{
- *   state: import('../core/gameState.js').GameState,
- *   engine: import('../core/fishingEngine.js').FishingEngine,
- *   layout: import('./layout.js').UiLayout,
+ *   state: import('../core/gameState.js?v=677b0b85').GameState,
+ *   engine: import('../core/fishingEngine.js?v=677b0b85').FishingEngine,
+ *   layout: import('./layout.js?v=677b0b85').UiLayout,
  *   totalTime: number,
  *   pressedId: string | null,
  *   paint?: boolean,
@@ -402,7 +402,7 @@ export function drawCatchModal(ctx, opts) {
     : `放进生态缸 (${state.aquarium.length}/${capacity})`;
   const foodValue = Math.max(0, Math.floor(Number(res.foodValue) || 0));
 
-  /** @type {import('./canvasUtils.js').InlinePart[]} */
+  /** @type {import('./canvasUtils.js?v=677b0b85').InlinePart[]} */
   // 窄屏按钮宽度不足时省略“温柔”二字，保证贝壳与鱼粮数字不溢出
   const releaseVerb = btnW < 130 ? '放生' : '温柔放生';
   const releaseContent = [

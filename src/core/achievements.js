@@ -1,5 +1,5 @@
-import { AQUARIUM_AFFECTION, CATFISH_SPECIES } from './catfishData.js?v=489f6f6b';
-import { nonNegative } from './saveNumbers.js?v=489f6f6b';
+import { AQUARIUM_AFFECTION, CATFISH_SPECIES } from './catfishData.js?v=677b0b85';
+import { nonNegative } from './saveNumbers.js?v=677b0b85';
 
 export const ACHIEVEMENT_GROUPS = [
   { id: 'fishing', name: '垂钓', color: '#7899ad' },

@@ -19,8 +19,8 @@ import {
   sineTriWave,
   smoothEnv,
   softSaw,
-} from '../dsp.js?v=489f6f6b';
-import { SFX_RECIPES } from './sfxRecipes.js?v=489f6f6b';
+} from '../dsp.js?v=677b0b85';
+import { SFX_RECIPES } from './sfxRecipes.js?v=677b0b85';
 
 /**
  * 辅助：向目标缓冲区叠加带音高滑变的柔和声部
@@ -606,10 +606,28 @@ export function renderRodUpgradeShimmer(sr = 22050) {
   return finalizeBuffer(out, sr, { targetPeak: 0.76, fadeInSec: 0.002, fadeOutSec: 0.024 });
 }
 
-/** 全部音效配方（原有 13 个核心音效 + GEM-03 18 个扩充音效 + GEM-16 不耐烦短叫 + GEM-21 鱼竿升级闪光 = 33 个） */
+/** 引导猫爪轻按音效（GEM-23）：极轻柔的肉垫轻触声 */
+export function renderPawPress(sr = 22050) {
+  const dur = 0.095;
+  const out = new Float32Array(Math.floor(sr * dur));
+  addVoice(
+    out,
+    sr,
+    0.0,
+    0.075,
+    (u) => 380 - 140 * Math.pow(u, 0.7),
+    (t) => smoothEnv(t, 0.004, 0.022) * 0.28,
+    (p) => Math.sin(p) * 0.92 + sineTriWave(p) * 0.08
+  );
+  removeDcBlock(out, sr, 45);
+  return finalizeBuffer(out, sr, { targetPeak: 0.28, fadeInSec: 0.003, fadeOutSec: 0.018 });
+}
+
+/** 全部音效配方（原有 13 个核心音效 + GEM-03 18 个扩充音效 + GEM-16 不耐烦短叫 + GEM-21 鱼竿升级闪光 + GEM-23 猫爪轻按 = 34 个） */
 export const ALL_SFX_RECIPES = {
   ...SFX_RECIPES,
   ...SFX_RECIPES_V2,
   kitty_annoyed: renderKittyAnnoyed,
   rod_upgrade_shimmer: renderRodUpgradeShimmer,
+  paw_press: renderPawPress,
 };

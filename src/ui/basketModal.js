@@ -2,8 +2,8 @@
 /**
  * GEM-17：招财猫自动钓鱼鱼篓界面（可滚动列表：稀有度/体长/金色/特大标记，单条放入生态缸或放生，底部全部放生）
  */
-import { AUTO_FISHING, getSizeTier, getSpeciesById } from '../core/catfishData.js?v=489f6f6b';
-import { THEME, font } from './theme.js?v=489f6f6b';
+import { AUTO_FISHING, getSizeTier, getSpeciesById } from '../core/catfishData.js?v=677b0b85';
+import { THEME, font } from './theme.js?v=677b0b85';
 import {
   drawDashedLine,
   drawStickerRect,
@@ -12,8 +12,8 @@ import {
   intersectRect,
   measureTextWidth,
   roundRectPath,
-} from './canvasUtils.js?v=489f6f6b';
-import { drawBadge, drawButton, drawRarityBadge } from './widgets.js?v=489f6f6b';
+} from './canvasUtils.js?v=677b0b85';
+import { drawBadge, drawButton, drawRarityBadge } from './widgets.js?v=677b0b85';
 
 const ROW_H = 58;
 const GOLDEN_BG = '#ffe08a';
@@ -26,9 +26,9 @@ const HUGE_TEXT = '#275dad';
  * @param {CanvasRenderingContext2D} ctx
  * @param {{
  *   active: boolean,
- *   state: import('../core/gameState.js').GameState,
- *   layout: import('./layout.js').UiLayout,
- *   scrollView: import('./scrollView.js').ScrollView,
+ *   state: import('../core/gameState.js?v=677b0b85').GameState,
+ *   layout: import('./layout.js?v=677b0b85').UiLayout,
+ *   scrollView: import('./scrollView.js?v=677b0b85').ScrollView,
  *   pressedId: string | null,
  *   paint?: boolean,
  *   actions: {

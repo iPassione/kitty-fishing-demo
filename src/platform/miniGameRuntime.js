@@ -6,8 +6,8 @@
  * 存档和音频暂停由 createApp 的 onHide / onShow 统一处理。
  */
 
-import { createApp } from '../app/createApp.js?v=489f6f6b';
-import { createDouyinLifecycle } from './douyinLifecycle.js?v=489f6f6b';
+import { createApp } from '../app/createApp.js?v=677b0b85';
+import { createDouyinLifecycle } from './douyinLifecycle.js?v=677b0b85';
 
 /** @param {any} value @returns {number | null} */
 function asNumber(value) {

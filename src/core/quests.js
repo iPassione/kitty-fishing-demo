@@ -8,7 +8,7 @@
  * - 用日期（或周一日期）做随机种子：同一天怎么重进都是同一批，不能靠重启刷委托。
  * - 不满足 requires 的委托不会被抽到（海域没解锁、够不到珍稀、没有没发现的鱼等）。
  */
-import { nonNegative } from './saveNumbers.js?v=489f6f6b';
+import { nonNegative } from './saveNumbers.js?v=677b0b85';
 import {
   CATFISH_SPECIES,
   DAILY_QUEST_POOL,
@@ -16,7 +16,7 @@ import {
   STARTER_QUEST_IDS,
   WEEKLY_QUEST_POOL,
   getSpeciesForBiome,
-} from './catfishData.js?v=489f6f6b';
+} from './catfishData.js?v=677b0b85';
 
 /** 稀有度高低，用于“稀有以上”这类判断 */
 export const RARITY_RANK = Object.fromEntries(
@@ -58,7 +58,7 @@ export const QUEST_KINDS = [
 const ENCOUNTER_EVENTS = new Set(['school', 'rainbow', 'bottle', 'meteor']);
 
 /**
- * @typedef {import('./catfishData.js').QuestDef} QuestDef
+ * @typedef {import('./catfishData.js?v=677b0b85').QuestDef} QuestDef
  * @typedef {{ id: string, title: string, kind: string, target: number, progress: number, rewardShells: number, rewardPurr: number, claimed: boolean }} Quest
  * @typedef {{ unlockedBiomes: string[], discoveredIds: Set<string>, rodCharm?: boolean,
  *   incense?: boolean, autoFishing?: boolean, personalities?: Set<string> }} QuestContext

@@ -12,11 +12,11 @@ import {
   getSpeciesForBiome,
   getWeatherWeightMult,
   getAutoFishingProfile,
-} from './catfishData.js?v=489f6f6b';
-import { createFishingEvents } from './fishingEvents.js?v=489f6f6b';
-import { seasonalSpeciesMultiplier } from './seasonalEvents.js?v=489f6f6b';
-import { createFishMotion, stepFishMotion } from './fishBehavior.js?v=489f6f6b';
-import { getReelParams } from './reelDifficulty.js?v=489f6f6b';
+} from './catfishData.js?v=677b0b85';
+import { createFishingEvents } from './fishingEvents.js?v=677b0b85';
+import { seasonalSpeciesMultiplier } from './seasonalEvents.js?v=677b0b85';
+import { createFishMotion, stepFishMotion } from './fishBehavior.js?v=677b0b85';
+import { getReelParams } from './reelDifficulty.js?v=677b0b85';
 
 const BASE_BITE_WINDOW = 1.9;
 const RARE_WEIGHT_SCALE = 2.2;
@@ -24,7 +24,7 @@ export const KITTY_IDLE = Object.freeze({ dozeSeconds: 30, wakeSeconds: 0.7 });
 const AUTO_CAST = Object.freeze({ power: 0.52, castSeconds: 1.45, biteSeconds: 1.15, liftSeconds: 2.6, retractSeconds: 0.28 });
 
 /**
- * @param {import('./catfishData.js').CatfishSpecies} species
+ * @param {import('./catfishData.js?v=677b0b85').CatfishSpecies} species
  * @param {number} rareBonus
  * @param {number} legendaryBonus
  * @param {number} weatherMult
@@ -197,7 +197,7 @@ const AUTO_CAST_PROFILE = getCastProfile(AUTO_CAST.power);
  */
 export class FishingEngine {
   /**
-   * @param {import('./gameState.js').GameState} gameState
+   * @param {import('./gameState.js?v=677b0b85').GameState} gameState
    * @param {{ playSfx?: (type: string) => void, vibrateShort?: () => void }} [platform]
    *   不传时使用默认平台端口；只提供其中一个方法也可以，缺的那个视为静默。
    */
@@ -259,7 +259,7 @@ export class FishingEngine {
     // 本竿出手时锁定的海域与鱼饵（M2-02），出手后切换海域或鱼饵不影响这一竿
     /** @type {string | null} */
     this.castBiomeId = null;
-    /** @type {import('./catfishData.js').Bait | null} */
+    /** @type {import('./catfishData.js?v=677b0b85').Bait | null} */
     this.castBait = null;
     /** 本竿出手时的天气（M2-04）；gameState 不提供天气时为 null，不影响抽鱼 */
     /** @type {string | null} */
@@ -278,7 +278,7 @@ export class FishingEngine {
     this.inZone = true;
     /**
      * 本次遛鱼的难度参数（M3-02，见 reelDifficulty.js）
-     * @type {import('./reelDifficulty.js').ReelParams | null}
+     * @type {import('./reelDifficulty.js?v=677b0b85').ReelParams | null}
      */
     this.reelParams = null;
     /** 不挣扎时的舒适区半宽；zoneHalfWidth 是挣扎缩小后的实时值，渲染层直接画它 */
@@ -315,10 +315,10 @@ export class FishingEngine {
     /** @type {Array<{ type: string, time: number, [key: string]: unknown }>} */
     this.feelEvents = [];
     /** 喵鱼舒适区的移动行为状态，见 fishBehavior.js；targetPos / targetGoal / targetTimer 由它同步 */
-    /** @type {import('./fishBehavior.js').FishMotion | null} */
+    /** @type {import('./fishBehavior.js?v=677b0b85').FishMotion | null} */
     this.fishMotion = null;
 
-    /** @type {import('./catfishData.js').CatfishSpecies | null} */
+    /** @type {import('./catfishData.js?v=677b0b85').CatfishSpecies | null} */
     this.activeSpecies = null;
     this.caughtResult = null;
     this.feedbackText = '';
@@ -535,7 +535,7 @@ export class FishingEngine {
    * 挣扎开始时震动一次；挣扎前 warnSeconds 秒内 struggleWarning 为 true，供界面做预警。
    * 不挣扎的鱼（普通、稀有）不改 zoneHalfWidth。
    * @param {number} dt
-   * @param {import('./reelDifficulty.js').ReelParams} params
+   * @param {import('./reelDifficulty.js?v=677b0b85').ReelParams} params
    */
   updateStruggle(dt, params) {
     const st = params.struggle;
@@ -885,7 +885,7 @@ export class FishingEngine {
   /**
    * 掷这条鱼的体长。CLAUDE-02 特大保底：这种鱼还没钓到过特大、这一条又是第 HUGE_PITY 条及以后时，
    * 只在特大档里掷（仍然随机，不是固定取最大值）。保留 1 位小数。
-   * @param {import('./catfishData.js').CatfishSpecies} sp
+   * @param {import('./catfishData.js?v=677b0b85').CatfishSpecies} sp
    */
   rollCatchCm(sp) {
     const span = sp.maxCm - sp.minCm;

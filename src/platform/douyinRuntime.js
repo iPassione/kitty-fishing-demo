@@ -6,4 +6,4 @@ export {
   createMiniGameRuntime as createDouyinRuntime,
   mapTouchPoint,
   readMiniGameSystemInfo as readDouyinSystemInfo,
-} from './miniGameRuntime.js?v=489f6f6b';
+} from './miniGameRuntime.js?v=677b0b85';

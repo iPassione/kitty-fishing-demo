@@ -3,36 +3,36 @@
  * 跨端统一应用入口（对齐 docs/PLAN_V1_DOUYIN.md 1.2 节 & M4-01）
  * 网页端（src/main.js）与抖音小游戏端（minigame/game.js）共用同一套核心逻辑、场景渲染与纯 Canvas UI。
  */
-import { AQUARIUM_AFFECTION, AUTO_FISHING, RETURN_BONUS, getSpeciesById } from '../core/catfishData.js?v=489f6f6b';
-import { createAquariumLife } from '../core/aquariumLife.js?v=489f6f6b';
-import { GameState, todayKey } from '../core/gameState.js?v=489f6f6b';
-import { drawAchievementModal, drawAchievementNotice } from '../ui/achievementModal.js?v=489f6f6b';
-import { drawFishingEventCard } from '../ui/fishingEventCard.js?v=489f6f6b';
-import { FishingEngine } from '../core/fishingEngine.js?v=489f6f6b';
-import { createOffscreenCanvas } from '../render/catfishDraw.js?v=489f6f6b';
-import { SceneRenderer, computeAquariumWaterBounds } from '../render/sceneRenderer.js?v=489f6f6b';
-import { setImageFactory } from '../render/assetLoader.js?v=489f6f6b';
-import { defaultPlatform, isSfxEnabled, setSfxEnabled } from '../platform/adapter.js?v=489f6f6b';
-import { hasKeyboardInput, requestFishNameInput, shareAquariumPhoto } from '../platform/aquariumPlatform.js?v=489f6f6b';
-import { stripEmoji, pointInRect } from '../ui/canvasUtils.js?v=489f6f6b';
-import { computeLayout, computeTopBannerLayout } from '../ui/layout.js?v=489f6f6b';
-import { ScrollView, TAP_MOVE_THRESHOLD } from '../ui/scrollView.js?v=489f6f6b';
-import { drawHudAndBars } from '../ui/hud.js?v=489f6f6b';
-import { drawDailyCheckInModal } from '../ui/dailyCheckInModal.js?v=489f6f6b';
-import { drawAquariumBar, drawReleaseConfirmModal } from '../ui/aquariumBar.js?v=489f6f6b';
-import { drawBookDrawer } from '../ui/bookDrawer.js?v=489f6f6b';
-import { drawBookDetailModal, renderDexShareCard } from '../ui/bookDetailModal.js?v=489f6f6b';
-import { SHOP_TABS, computeShopTabBadges, drawShopDrawer } from '../ui/shopDrawer.js?v=489f6f6b';
-import { drawCatchModal } from '../ui/catchModal.js?v=489f6f6b';
+import { AQUARIUM_AFFECTION, AUTO_FISHING, RETURN_BONUS, getSpeciesById } from '../core/catfishData.js?v=677b0b85';
+import { createAquariumLife } from '../core/aquariumLife.js?v=677b0b85';
+import { GameState, todayKey } from '../core/gameState.js?v=677b0b85';
+import { drawAchievementModal, drawAchievementNotice } from '../ui/achievementModal.js?v=677b0b85';
+import { drawFishingEventCard } from '../ui/fishingEventCard.js?v=677b0b85';
+import { FishingEngine } from '../core/fishingEngine.js?v=677b0b85';
+import { createOffscreenCanvas } from '../render/catfishDraw.js?v=677b0b85';
+import { SceneRenderer, computeAquariumWaterBounds } from '../render/sceneRenderer.js?v=677b0b85';
+import { setImageFactory } from '../render/assetLoader.js?v=677b0b85';
+import { defaultPlatform, isSfxEnabled, setSfxEnabled } from '../platform/adapter.js?v=677b0b85';
+import { hasKeyboardInput, requestFishNameInput, shareAquariumPhoto } from '../platform/aquariumPlatform.js?v=677b0b85';
+import { stripEmoji, pointInRect } from '../ui/canvasUtils.js?v=677b0b85';
+import { computeLayout, computeTopBannerLayout, getFishingControlBarY } from '../ui/layout.js?v=677b0b85';
+import { ScrollView, TAP_MOVE_THRESHOLD } from '../ui/scrollView.js?v=677b0b85';
+import { drawHudAndBars } from '../ui/hud.js?v=677b0b85';
+import { drawDailyCheckInModal } from '../ui/dailyCheckInModal.js?v=677b0b85';
+import { drawAquariumBar, drawReleaseConfirmModal } from '../ui/aquariumBar.js?v=677b0b85';
+import { drawBookDrawer } from '../ui/bookDrawer.js?v=677b0b85';
+import { drawBookDetailModal, renderDexShareCard } from '../ui/bookDetailModal.js?v=677b0b85';
+import { SHOP_TABS, computeShopTabBadges, drawShopDrawer } from '../ui/shopDrawer.js?v=677b0b85';
+import { drawCatchModal } from '../ui/catchModal.js?v=677b0b85';
 import {
   drawReplaceConfirmModal,
   drawReplaceTankModal,
   getReplaceProtectionReasons,
-} from '../ui/replaceModal.js?v=489f6f6b';
-import { drawGameplayHint, drawHelpModal, GAMEPLAY_HINTS } from '../ui/helpModal.js?v=489f6f6b';
-import { drawBasketModal } from '../ui/basketModal.js?v=489f6f6b';
-import { drawAdOffers } from '../ui/adOffers.js?v=489f6f6b';
-import { UNAVAILABLE_ADS, createDevAdPort, normalizeAdPort, normalizePaymentPort } from '../platform/adPort.js?v=489f6f6b';
+} from '../ui/replaceModal.js?v=677b0b85';
+import { drawGameplayHint, drawHelpModal, GAMEPLAY_HINTS } from '../ui/helpModal.js?v=677b0b85';
+import { drawBasketModal } from '../ui/basketModal.js?v=677b0b85';
+import { drawAdOffers } from '../ui/adOffers.js?v=677b0b85';
+import { UNAVAILABLE_ADS, createDevAdPort, normalizeAdPort, normalizePaymentPort } from '../platform/adPort.js?v=677b0b85';
 
 /**
  * 最小测量兜底上下文（仅用于初始化/无 frame 时的 dry-run 热区计算）
@@ -245,7 +245,8 @@ export function createApp(options = {}) {
 
   /* WEB_DEBUG_START */
   if (options.platform?.name === 'web' && globalThis.location?.search &&
-      new URLSearchParams(globalThis.location?.search).get('debug') === '1') {
+      new URLSearchParams(globalThis.location?.search).get('debug') === '1' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(globalThis.location?.hostname)) {
     const storeKey = 'kitty_fishing_debug_session_v1';
     const browserNow = resolved.corePlatform.now;
     let sandbox = { save: null, offset: 0 };
@@ -264,7 +265,7 @@ export function createApp(options = {}) {
       sandbox.save = JSON.parse(JSON.stringify(save));
       persistSandbox();
     };
-    import('./debugPanel.js?v=489f6f6b').then(({ mountDebugPanel }) => mountDebugPanel({
+    import('./debugPanel.js?v=677b0b85').then(({ mountDebugPanel }) => mountDebugPanel({
       state, engine, aquariumLife,
       setTime(now) {
         sandbox.offset = now - browserNow();
@@ -375,11 +376,17 @@ export function createApp(options = {}) {
   let aquariumExpanded = false;
   /** 放生挚友前的二次确认目标 uid（GEM-02） @type {string | null} */
   let pendingReleaseUid = null;
-  /** @type {import('../ui/helpModal.js').HelpTopic | null} */
+  /** @type {import('../ui/helpModal.js?v=677b0b85').HelpTopic | null} */
   let helpTopic = null;
   let helpPage = 0;
   let gameplayHint = '';
   let gameplayHintTimer = 0;
+  let reelGuideHeld = false;
+  let reelGuidePressDuration = 0;
+  let reelGuideHoldAccum = 0;
+  let reelGuideValidRelease = false;
+  let reelGuideInZoneAccum = 0;
+  let lastObservedPhase = engine.phase;
   /** GEM-08 一次性提示会话兜底（GPT-08 合并后优先走 state.hasSeenHint / state.markHintSeen） */
   const sessionSeenHints = new Set();
   const hasSeenHint = (id) =>
@@ -465,7 +472,6 @@ export function createApp(options = {}) {
   let bookDetailGolden = false;
   let basketModalOpen = false;
   const basketScroll = new ScrollView();
-  let autoCatchPopupTimer = 0;
   let isAppHidden = false;
 
   /** 切换工坊分区：各自保留滚动位置并播放缓入缓出过渡 @param {string} nextTabId */
@@ -563,6 +569,10 @@ export function createApp(options = {}) {
     const evs = aquariumLife.drainEvents();
     for (const ev of evs) {
       if (ev.type === 'petted') {
+        if (!hasSeenHint('aquarium_pet')) {
+          markHintSeen('aquarium_pet');
+          renderer.completeAquariumPetHint?.();
+        }
         state.trackAchievement('pets', { save: false });
         const added = state.addAffection(ev.uid, 'pet');
         if (!added) state.save();
@@ -636,10 +646,13 @@ export function createApp(options = {}) {
       }
       if (tab === 'aquarium') {
         state.syncAquariumQuest();
-        if (!hasSeenHint('aquarium_pet')) {
-          markHintSeen('aquarium_pet');
+        if (!hasSeenHint('aquarium_pet') && state.aquarium.length > 0) {
           renderer.startAquariumPetHint();
+        } else {
+          renderer.completeAquariumPetHint?.();
         }
+      } else {
+        renderer.completeAquariumPetHint?.();
       }
     },
     onSelectShopTab: (tabId) => {
@@ -767,7 +780,7 @@ export function createApp(options = {}) {
     onUpgradeRod: () => {
       if (state.upgradeRod()) {
         resolved.playSfx('catch');
-        if (state.rodLevel === AUTO_FISHING.rodLevel) showGameplayHint('auto_fishing_intro');
+        if (state.rodLevel === AUTO_FISHING.rodLevel) renderer.revealDockBasket();
       }
     },
     onUpgradeBasket: () => {
@@ -996,25 +1009,40 @@ export function createApp(options = {}) {
           !basketModalOpen &&
           engine.phase !== 'caught'
       ),
+      showCastGuide: Boolean(
+        activeTab === 'fishing' &&
+          engine.phase === 'idle' &&
+          !hasSeenHint('fishing_cast_guide') &&
+          !dailyCheckInOpen &&
+          !achievementOpen &&
+          !helpTopic &&
+          !bookDetailSpeciesId &&
+          !basketModalOpen
+      ),
+      showReelGuide: Boolean(
+        activeTab === 'fishing' &&
+          engine.phase === 'reeling' &&
+          !hasSeenHint('fishing_reel_guide') &&
+          !dailyCheckInOpen &&
+          !achievementOpen &&
+          !helpTopic &&
+          !bookDetailSpeciesId &&
+          !basketModalOpen
+      ),
       toyMode: aquariumLife.isToyMode(),
       topSlots,
       weatherInfo,
       totalTime,
-      autoCatchPopupTimer,
       pressedId: pendingFishingTab?.id ?? pressedId,
       paint,
       actions,
     });
-    if (paint && activeTab === 'fishing' && engine.autoFishingCast?.phase === 'lift') {
-      renderer.drawAutoCatchFlight(hudRes.basketMouth);
-    }
 
     const modalRes = drawCatchModal(drawCtx, {
       state,
       engine,
       layout,
       totalTime,
-      autoCatchPopupTimer,
       pressedId,
       paint,
       actions,
@@ -1121,7 +1149,6 @@ export function createApp(options = {}) {
       state,
       layout,
       totalTime,
-      autoCatchPopupTimer,
       pressedId,
       paint,
       actions: {
@@ -1268,6 +1295,9 @@ export function createApp(options = {}) {
 
     hitSnapshot = {
       fishingHit,
+      dockBasket: activeTab === 'fishing' && renderer.dockBasketHit
+        ? { id: 'fishing:dockBasket', rect: renderer.dockBasketHit, onClick: actions.onOpenBasket }
+        : null,
       modalActive:
         dailyCheckInOpen || achievementOpen ||
         modalRes.active ||
@@ -1342,6 +1372,7 @@ export function createApp(options = {}) {
     }
     renderer.width = layout.width;
     renderer.height = layout.height;
+    renderer.dockBasketHit = null;
     renderUiLayers(false);
   }
 
@@ -1485,6 +1516,15 @@ export function createApp(options = {}) {
         return;
       }
 
+      const dockBasket = hitSnapshot.dockBasket;
+      if (dockBasket && pointInRect(x, y, dockBasket.rect)) {
+        if (!interruptedAuto) engine.resetAutoFishing();
+        pointerOwner = 'ui';
+        activeHit = dockBasket;
+        pressedId = dockBasket.id;
+        return;
+      }
+
       if (interruptedAuto) {
         pointerOwner = 'none';
         return;
@@ -1506,6 +1546,10 @@ export function createApp(options = {}) {
       if (engine.phase === 'escaped') {
         engine.dismissResult();
       } else {
+        if (engine.phase === 'reeling') {
+          reelGuideHeld = true;
+          reelGuidePressDuration = 0;
+        }
         engine.onPointerDown();
       }
       return;
@@ -1615,6 +1659,14 @@ export function createApp(options = {}) {
       state.trackAchievement('kittyTouches');
       drainKittyEvents();
     } else if (pointerOwner === 'canvas' && activeTab === 'fishing') {
+      if (engine.phase === 'reeling' && reelGuideHeld) {
+        // 仅当本次按住持续 >= 0.22s（排除 40ms 轻点误触）才计为一次有效收放
+        if (reelGuidePressDuration >= 0.22) {
+          reelGuideValidRelease = true;
+        }
+        reelGuideHeld = false;
+        reelGuidePressDuration = 0;
+      }
       engine.onPointerUp();
     } else if (pointerOwner === 'canvas' && activeTab === 'aquarium') {
       aquariumLife.pointerUp(x, y);
@@ -1690,7 +1742,6 @@ export function createApp(options = {}) {
     engine.update(dt, bob.x, bob.y);
 
     // 只在前台且没有弹窗的钓鱼页推进瞌睡和挂机。
-    if (autoCatchPopupTimer > 0) autoCatchPopupTimer = Math.max(0, autoCatchPopupTimer - dt);
     if (typeof engine.updateAutoFishing === 'function') {
       const transition = engine.kittyIdle?.phase === 'wake' ? engine.kittyIdle : engine.autoFishingRetraction;
       const autoCaught = engine.updateAutoFishing(idleDt, {
@@ -1703,7 +1754,7 @@ export function createApp(options = {}) {
       lastFishingTransition = transition;
       if (autoCaught) {
         resolved.playSfx('catch');
-        autoCatchPopupTimer = 1.4;
+        renderer.markDockBasketCatch();
       }
     }
 
@@ -1786,6 +1837,63 @@ export function createApp(options = {}) {
       drainAquariumEvents();
     }
 
+    if (engine.phase === 'casting' && !hasSeenHint('fishing_cast_guide')) {
+      markHintSeen('fishing_cast_guide');
+    }
+    if (lastObservedPhase !== 'reeling' && engine.phase === 'reeling') {
+      reelGuideHeld = false;
+      reelGuidePressDuration = 0;
+      reelGuideHoldAccum = 0;
+      reelGuideValidRelease = false;
+      reelGuideInZoneAccum = 0;
+    }
+    if (engine.phase === 'reeling' && !hasSeenHint('fishing_reel_guide')) {
+      if (reelGuideHeld && engine.isHolding) {
+        reelGuidePressDuration += dt;
+        reelGuideHoldAccum += dt;
+      }
+      if (reelGuideHoldAccum > 0 && engine.inZone) {
+        reelGuideInZoneAccum += dt;
+      }
+      if (reelGuideHoldAccum >= 0.35 && reelGuideValidRelease && reelGuideInZoneAccum >= 0.35) {
+        markHintSeen('fishing_reel_guide');
+      }
+    }
+    if (lastObservedPhase === 'reeling' && engine.phase !== 'reeling') {
+      reelGuideHeld = false;
+      reelGuidePressDuration = 0;
+      // GEM-23：仅当玩家实际完成有效收放控制或成功钓起（caught）才标记遛鱼教学完成；
+      // 完全没操作或仅轻点一下导致脱钩，下一竿继续保留猫爪示范
+      if (engine.phase === 'caught' && !hasSeenHint('fishing_reel_guide')) {
+        markHintSeen('fishing_reel_guide');
+      }
+    }
+    lastObservedPhase = engine.phase;
+
+    if (activeTab === 'aquarium') {
+      if (state.aquarium.length > 0 && !hasSeenHint('aquarium_pet') && !renderer.petGuideActive) {
+        renderer.startAquariumPetHint();
+      } else if (state.aquarium.length === 0 && renderer.petGuideActive) {
+        renderer.completeAquariumPetHint?.();
+      }
+    }
+
+    const anyGuideModal = Boolean(
+      dailyCheckInOpen ||
+        achievementOpen ||
+        helpTopic ||
+        bookDetailSpeciesId ||
+        basketModalOpen ||
+        replaceMode ||
+        pendingReleaseUid ||
+        engine.phase === 'caught'
+    );
+    renderer.setFishingGuideState?.({
+      showCastGuide: activeTab === 'fishing' && !anyGuideModal && !hasSeenHint('fishing_cast_guide') && engine.phase === 'idle',
+      showReelGuide: activeTab === 'fishing' && !anyGuideModal && !hasSeenHint('fishing_reel_guide') && engine.phase === 'reeling',
+      controlBarY: getFishingControlBarY(layout),
+    });
+
     if (ctx) {
       if (typeof ctx.setTransform === 'function') {
         ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
@@ -1801,6 +1909,10 @@ export function createApp(options = {}) {
         } finally {
           engine.feedbackTimer = savedFeedbackTimer;
         }
+      }
+      const guideEvs = renderer.drainGuideEvents?.() || [];
+      for (let i = 0; i < guideEvs.length; i++) {
+        resolved.playSfx(guideEvs[i]);
       }
     }
 

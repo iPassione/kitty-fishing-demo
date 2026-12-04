@@ -6,8 +6,8 @@
  * - 越界橡皮筋回弹；
  * - 仅在内容溢出时绘制 3px 滚动条。
  */
-import { THEME } from './theme.js?v=489f6f6b';
-import { roundRectPath } from './canvasUtils.js?v=489f6f6b';
+import { THEME } from './theme.js?v=677b0b85';
+import { roundRectPath } from './canvasUtils.js?v=677b0b85';
 
 export const TAP_MOVE_THRESHOLD = 8;
 

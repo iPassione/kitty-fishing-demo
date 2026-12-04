@@ -81,7 +81,7 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 
 ## 管线自动清单（tools/asset_pipeline）
 
-> 共 109 个文件 / 3.78 MB ｜ 生成时间 2026-12-02 11:10 ｜ 手改会被下次运行覆盖
+> 共 109 个文件 / 3.78 MB ｜ 生成时间 2026-12-03 16:32 ｜ 手改会被下次运行覆盖
 
 | 文件 | 组 | 尺寸 | 体积 | 来源 |
 | --- | --- | --- | --- | --- |
@@ -165,6 +165,9 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 | `assets/misc/prop_drift_bottle.png` | misc | 96×96 | 12.6 KB | DS-13 |
 | `assets/misc/prop_drift_note.png` | misc | 320×240 | 78.5 KB | DS-13 |
 | `assets/misc/showcase_cabinet.png` | misc | 384×384 | 139.8 KB | DS-04 |
+| `assets/scenes/basket_empty.png` | scenes | 224×224 | 15.5 KB | DS-16 |
+| `assets/scenes/basket_full.png` | scenes | 224×224 | 17.7 KB | DS-16 |
+| `assets/scenes/basket_half.png` | scenes | 224×224 | 13.1 KB | DS-16 |
 | `assets/scenes/bg_misty_pool.jpg` | scenes | 941×1672 | 202.2 KB | IMG-03 |
 | `assets/scenes/bg_yunmeng_marsh.jpg` | scenes | 941×1672 | 189.1 KB | DS-14 |
 | `assets/ui/badge_aquarium.png` | ui | 96×96 | 4.4 KB | DS-13 |
@@ -174,6 +177,8 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 | `assets/ui/badge_kitty.png` | ui | 96×96 | 3.8 KB | DS-13 |
 | `assets/ui/badge_locked.png` | ui | 96×96 | 3.6 KB | DS-13 |
 | `assets/ui/food_pellet.png` | ui | 32×32 | 2.2 KB | DS-04 |
+| `assets/ui/guide_paw_open.png` | ui | 128×128 | 4.1 KB | DS-16 |
+| `assets/ui/guide_paw_press.png` | ui | 128×128 | 3.9 KB | DS-16 |
 | `assets/ui/icon_calendar.png` | ui | 64×64 | 1.6 KB | DS-13 |
 | `assets/ui/icon_camera.png` | ui | 64×64 | 7.5 KB | DS-04 |
 | `assets/ui/icon_legend_ad_boost.png` | ui | 64×64 | 1.8 KB | DS-14 |

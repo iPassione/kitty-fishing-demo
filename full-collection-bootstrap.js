@@ -1,12 +1,12 @@
-import { GameState } from './src/core/gameState.js?v=489f6f6b';
-import { defaultPlatform } from './src/platform/adapter.js?v=489f6f6b';
-import { ACHIEVEMENTS } from './src/core/achievements.js?v=489f6f6b';
-import { getFishStoryRows } from './src/core/fishStories.js?v=489f6f6b';
+import { GameState } from './src/core/gameState.js?v=677b0b85';
+import { defaultPlatform } from './src/platform/adapter.js?v=677b0b85';
+import { ACHIEVEMENTS } from './src/core/achievements.js?v=677b0b85';
+import { getFishStoryRows } from './src/core/fishStories.js?v=677b0b85';
 import {
   AQUARIUM_DECORS, BAITS, BASKET_UPGRADES, BIOMES, CATFISH_SPECIES,
   COLLECTION_MILESTONES, KITTY_ACCESSORIES, KITTY_SKINS, MAX_AQUARIUM_SLOTS,
   ROD_UPGRADES, SHOWCASE, getGiantCm,
-} from './src/core/catfishData.js?v=489f6f6b';
+} from './src/core/catfishData.js?v=677b0b85';
 
 const saveKey = 'kitty_fishing_save_v1';
 const seedKey = 'kitty_fishing_full_collection_seed_v1';

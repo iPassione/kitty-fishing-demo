@@ -9,13 +9,6 @@
 
 /** 图片加载成功时派发的全局事件名，供界面刷新缩略图等轻量重绘 */
 export const ASSET_LOADED_EVENT = 'kitty:asset-loaded';
-const WEB_ASSET_VERSION = '489f6f6b';
-
-function versionWebAsset(path) {
-  const location = globalThis.location;
-  if (!location || !/^https?:$/.test(location.protocol) || !path.startsWith('assets/')) return path;
-  return `${path}${path.includes('?') ? '&' : '?'}v=${WEB_ASSET_VERSION}`;
-}
 
 export const SCENE_ASSET_PATHS = {
   bg_dandelion_creek: 'assets/scenes/bg_dandelion_creek.jpg',
@@ -180,7 +173,10 @@ export function preloadImage(key, url) {
         tryNext();
         return;
       }
-      entry.url = path;
+      const versionedPath = path.startsWith('assets/') && !/[?&]v=/.test(path)
+        ? `${path}${path.includes('?') ? '&' : '?'}v=677b0b85`
+        : path;
+      entry.url = versionedPath;
       try {
         const img = createPlatformImage();
         if (!img) {
@@ -200,7 +196,7 @@ export function preloadImage(key, url) {
           }
         };
         img.onerror = tryNext;
-        img.src = versionWebAsset(path);
+        img.src = versionedPath;
       } catch {
         tryNext();
       }
@@ -303,6 +299,9 @@ export const UI_ASSET_PATHS = {
   charm_bell: 'assets/gear/rod_charm_bell_tassel.png',
   charm_fish: 'assets/gear/rod_charm_glass_fish.png',
   charm_pearl: 'assets/gear/rod_charm_moon_pearl.png',
+  // GEM-23 / DS-16：猫爪引导指示器（张开 / 按下）
+  guide_paw_open: 'assets/ui/guide_paw_open.png',
+  guide_paw_press: 'assets/ui/guide_paw_press.png',
 };
 
 /**
@@ -447,6 +446,14 @@ export const PIER_ASSET_PATH = 'assets/scenes/pier_wood.png';
  */
 export function getPierImage() {
   return getLazyImage('scene:pier_wood', PIER_ASSET_PATH);
+}
+
+/** 码头鱼篓共用同一张画布和对齐位置，由 DS-16 提供贴图。 */
+export function getDockBasketImages() {
+  const empty = getLazyImage('scene:basket_empty', 'assets/scenes/basket_empty.png');
+  const half = getLazyImage('scene:basket_half', 'assets/scenes/basket_half.png');
+  const full = getLazyImage('scene:basket_full', 'assets/scenes/basket_full.png');
+  return empty && half && full ? { empty, half, full } : null;
 }
 
 /**

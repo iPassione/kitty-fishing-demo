@@ -20,11 +20,11 @@ import {
   getSpeciesForBiome,
   getKittyAccessory,
   getAutoFishingProfile,
-} from '../core/catfishData.js?v=489f6f6b';
-import { THEME, font } from './theme.js?v=489f6f6b';
-import { seasonalDaysLeft } from '../core/seasonalEvents.js?v=489f6f6b';
-import { getMiscImage } from '../render/assetLoader.js?v=489f6f6b';
-import { drawTailAccessoryThumb } from '../render/kittyRig.js?v=489f6f6b';
+} from '../core/catfishData.js?v=677b0b85';
+import { THEME, font } from './theme.js?v=677b0b85';
+import { seasonalDaysLeft } from '../core/seasonalEvents.js?v=677b0b85';
+import { getMiscImage } from '../render/assetLoader.js?v=677b0b85';
+import { drawTailAccessoryThumb } from '../render/kittyRig.js?v=677b0b85';
 import {
   drawDashedLine,
   fmtNum,
@@ -37,9 +37,9 @@ import {
   measureTextWidth,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js?v=489f6f6b';
-import { drawDecorThumb, drawUiIcon } from './icons.js?v=489f6f6b';
-import { drawButton } from './widgets.js?v=489f6f6b';
+} from './canvasUtils.js?v=677b0b85';
+import { drawDecorThumb, drawUiIcon } from './icons.js?v=677b0b85';
+import { drawButton } from './widgets.js?v=677b0b85';
 
 const HEADER_H = 40;
 const TAB_BAR_H = 34;
@@ -64,7 +64,7 @@ export const SHOP_TABS = [
 /**
  * 纯函数：计算工坊 5 个分区标签的小红点状态
  * 规则：有能领的委托、有买得起的升级/道具、或有新解锁的海域
- * @param {import('../core/gameState.js').GameState} state
+ * @param {import('../core/gameState.js?v=677b0b85').GameState} state
  * @param {{ adsAvailable?: boolean, hasNewBiome?: boolean }} [opts]
  * @returns {{ gear: boolean, biomes: boolean, aquarium: boolean, wardrobe: boolean, quests: boolean, any: boolean }}
  */
@@ -214,7 +214,7 @@ export function buildRodComparison(rod, next) {
 /**
  * 测量按钮内容宽度并限制在可用范围内
  * @param {CanvasRenderingContext2D} ctx
- * @param {string | import('./canvasUtils.js').InlinePart[]} content
+ * @param {string | import('./canvasUtils.js?v=677b0b85').InlinePart[]} content
  * @param {number} minW
  * @param {number} maxW
  * @param {number} [fontSize]
@@ -234,9 +234,9 @@ function measureButtonWidth(ctx, content, minW, maxW, fontSize = 12) {
  * 绘制并收集工坊抽屉点击热区
  * @param {CanvasRenderingContext2D} ctx
  * @param {{
- *   state: import('../core/gameState.js').GameState,
- *   layout: import('./layout.js').UiLayout,
- *   scrollView: import('./scrollView.js').ScrollView,
+ *   state: import('../core/gameState.js?v=677b0b85').GameState,
+ *   layout: import('./layout.js?v=677b0b85').UiLayout,
+ *   scrollView: import('./scrollView.js?v=677b0b85').ScrollView,
  *   pressedId: string | null,
  *   paint?: boolean,
  *   actions: {
@@ -649,7 +649,7 @@ export function drawShopDrawer(ctx, opts) {
     }
 
     const canUpgrade = Boolean(next && upgradeStatus.ok);
-    /** @type {import('./canvasUtils.js').InlinePart[]} */
+    /** @type {import('./canvasUtils.js?v=677b0b85').InlinePart[]} */
     const rodContent = next
       ? needTankCap
         ? [{ type: 'text', text: `需先将生态缸扩至 ${MAX_AQUARIUM_SLOTS} 格` }]
@@ -1232,7 +1232,7 @@ export function drawShopDrawer(ctx, opts) {
   // 11. 每日 / 每周喵星委托（委托分区；M3-04：委托从委托池抽取，每周委托周一刷新）
   }
   if (activeShopTab === 'quests') {
-  /** @param {import('../core/quests.js').Quest} q @param {boolean} [daily] */
+  /** @param {import('../core/quests.js?v=677b0b85').Quest} q @param {boolean} [daily] */
   const questRow = (q, daily = false) => {
     const done = q.progress >= q.target;
     const btn = q.claimed

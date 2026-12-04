@@ -3,11 +3,11 @@
  * 轻量说明弹窗：玩法、亲密度、双货币和图鉴收藏星。
  * 所有亲密度数值直接从 core/catfishData.js 的 AQUARIUM_AFFECTION 读取，不写死。
  */
-import { AQUARIUM_AFFECTION } from '../core/catfishData.js?v=489f6f6b';
-import { THEME, font } from './theme.js?v=489f6f6b';
-import { drawDashedLine, drawStickerRect, expandHitRect, wrapText } from './canvasUtils.js?v=489f6f6b';
-import { drawUiIcon } from './icons.js?v=489f6f6b';
-import { drawButton } from './widgets.js?v=489f6f6b';
+import { AQUARIUM_AFFECTION } from '../core/catfishData.js?v=677b0b85';
+import { THEME, font } from './theme.js?v=677b0b85';
+import { drawDashedLine, drawStickerRect, expandHitRect, wrapText } from './canvasUtils.js?v=677b0b85';
+import { drawUiIcon } from './icons.js?v=677b0b85';
+import { drawButton } from './widgets.js?v=677b0b85';
 
 /** @typedef {'affection'|'currency'|'collection_stars'|'gameplay'} HelpTopic */
 
@@ -148,7 +148,7 @@ export function buildHelpContent(topic, page = 0) {
  *   topic: HelpTopic | null,
  *   page?: number,
  *   onPage?: (page: number) => void,
- *   layout: import('./layout.js').UiLayout,
+ *   layout: import('./layout.js?v=677b0b85').UiLayout,
  *   pressedId: string | null,
  *   paint?: boolean,
  *   onClose: () => void,

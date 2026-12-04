@@ -1,7 +1,7 @@
 // @ts-check
-import { createDouyinLifecycle } from './douyinLifecycle.js?v=489f6f6b';
-import { createMiniGamePlatformPort, createMiniGameRuntime } from './miniGameRuntime.js?v=489f6f6b';
-import { hasKeyboardInput, requestFishNameInput, shareAquariumPhoto } from './aquariumPlatform.js?v=489f6f6b';
+import { createDouyinLifecycle } from './douyinLifecycle.js?v=677b0b85';
+import { createMiniGamePlatformPort, createMiniGameRuntime } from './miniGameRuntime.js?v=677b0b85';
+import { hasKeyboardInput, requestFishNameInput, shareAquariumPhoto } from './aquariumPlatform.js?v=677b0b85';
 
 /** @param {any} api @param {string} adUnitId */
 function createWechatAds(api, adUnitId) {

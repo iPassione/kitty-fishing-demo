@@ -32,7 +32,7 @@ export const RARITY_META = {
  * @property {string[]} [biomes] - 出没海域 id（见 BIOMES）；省略时视为全部海域都会出现
  * @property {SizeClass} [sizeClass] - 鱼种的绝对体型，缺省时按 maxCm 推导
  * @property {ArtTier} [artTier] - 美术档位，缺省时使用鱼种稀有度
- * @property {Partial<import('./fishBehavior.js').FishBehavior>} [behavior] - 遛鱼移动行为；省略时为平稳游动 'glide'。
+ * @property {Partial<import('./fishBehavior.js?v=677b0b85').FishBehavior>} [behavior] - 遛鱼移动行为；省略时为平稳游动 'glide'。
  *   只需写 type 和想覆盖的参数，其余取 fishBehavior.js 的 BEHAVIOR_DEFAULTS。
  * @property {string} quote - 绘本趣味语录
  * @property {'goldfish'|'clown'|'carp'|'koi'|'puffer'|'eel'|'jelly'|'lantern'} shape

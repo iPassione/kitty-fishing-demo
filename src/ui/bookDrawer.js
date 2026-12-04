@@ -3,12 +3,12 @@
  * 猫猫鱼绘本图鉴抽屉（2 列网格卡片、虚拟裁剪、零 Emoji、支持贴图与手绘双轨缩略图）
  * 对齐 docs/UI_SPEC.md 7.3 节。
  */
-import { AQUARIUM_AFFECTION, CATFISH_SPECIES, COLLECTION_MARKS, RARITY_META, getBiomeById } from '../core/catfishData.js?v=489f6f6b';
-import { affectionLevel } from '../core/aquariumLife.js?v=489f6f6b';
-import { getWeatherById } from '../core/weatherSystem.js?v=489f6f6b';
-import { drawCatfish } from '../render/catfishDraw.js?v=489f6f6b';
-import { drawTrophy } from './achievementModal.js?v=489f6f6b';
-import { THEME, font } from './theme.js?v=489f6f6b';
+import { AQUARIUM_AFFECTION, CATFISH_SPECIES, COLLECTION_MARKS, RARITY_META, getBiomeById } from '../core/catfishData.js?v=677b0b85';
+import { affectionLevel } from '../core/aquariumLife.js?v=677b0b85';
+import { getWeatherById } from '../core/weatherSystem.js?v=677b0b85';
+import { drawCatfish } from '../render/catfishDraw.js?v=677b0b85';
+import { drawTrophy } from './achievementModal.js?v=677b0b85';
+import { THEME, font } from './theme.js?v=677b0b85';
 import {
   drawDashedLine,
   drawDashedRect,
@@ -19,9 +19,9 @@ import {
   measureTextWidth,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js?v=489f6f6b';
-import { drawUiIcon } from './icons.js?v=489f6f6b';
-import { drawButton, drawRarityBadge, drawRarityFrame, resolveRarityMeta } from './widgets.js?v=489f6f6b';
+} from './canvasUtils.js?v=677b0b85';
+import { drawUiIcon } from './icons.js?v=677b0b85';
+import { drawButton, drawRarityBadge, drawRarityFrame, resolveRarityMeta } from './widgets.js?v=677b0b85';
 
 const HEADER_H = 44;
 const CARD_H = 198;
@@ -37,7 +37,7 @@ const MARK_ICONS = {
   golden: 'mark_golden',
 };
 
-/** @param {import('../core/catfishData.js').CatfishSpecies} sp */
+/** @param {import('../core/catfishData.js?v=677b0b85').CatfishSpecies} sp */
 function speciesBiomeWeatherText(sp) {
   const biomes = Array.isArray(sp.biomes)
     ? sp.biomes.map((id) => getBiomeById(id)?.name || id).join('、')
@@ -79,9 +79,9 @@ function bookCardText(ctx, sp, width, discovered) {
  * 绘制图鉴抽屉
  * @param {CanvasRenderingContext2D} ctx
  * @param {{
- *   state: import('../core/gameState.js').GameState,
- *   layout: import('./layout.js').UiLayout,
- *   scrollView: import('./scrollView.js').ScrollView,
+ *   state: import('../core/gameState.js?v=677b0b85').GameState,
+ *   layout: import('./layout.js?v=677b0b85').UiLayout,
+ *   scrollView: import('./scrollView.js?v=677b0b85').ScrollView,
  *   totalTime: number,
  *   pressedId?: string | null,
  *   paint?: boolean,

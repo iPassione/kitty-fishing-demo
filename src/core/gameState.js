@@ -47,17 +47,17 @@ import {
   getSpeciesForBiome,
   getAutoFishingProfile,
   getAutoFishingRarityWeight,
-} from './catfishData.js?v=489f6f6b';
-import { rollFishPersonality, sanitizeFishPersonality } from './fishPersonalities.js?v=489f6f6b';
-import { claimDailyCheckIn, getDailyCheckIn, recoverDailyCheckInClock, sanitizeDailyCheckIn } from './dailyCheckIn.js?v=489f6f6b';
-import { ACHIEVEMENTS, ACHIEVEMENT_COUNTERS, achievementMetrics, awardAchievements, sanitizeAchievements } from './achievements.js?v=489f6f6b';
-import { affectionLevel, randomFishName, sanitizeFishName } from './aquariumLife.js?v=489f6f6b';
-import { getWeatherById } from './weatherSystem.js?v=489f6f6b';
-import { nonNegative } from './saveNumbers.js?v=489f6f6b';
+} from './catfishData.js?v=677b0b85';
+import { rollFishPersonality, sanitizeFishPersonality } from './fishPersonalities.js?v=677b0b85';
+import { claimDailyCheckIn, getDailyCheckIn, recoverDailyCheckInClock, sanitizeDailyCheckIn } from './dailyCheckIn.js?v=677b0b85';
+import { ACHIEVEMENTS, ACHIEVEMENT_COUNTERS, achievementMetrics, awardAchievements, sanitizeAchievements } from './achievements.js?v=677b0b85';
+import { affectionLevel, randomFishName, sanitizeFishName } from './aquariumLife.js?v=677b0b85';
+import { getWeatherById } from './weatherSystem.js?v=677b0b85';
+import { nonNegative } from './saveNumbers.js?v=677b0b85';
 import {
   SEASONAL_EVENTS, createSeasonalQuestGroup, getActiveSeasonalEvent, getSeasonalWeather,
   sanitizeSeasonalQuests, seasonalEventEnded,
-} from './seasonalEvents.js?v=489f6f6b';
+} from './seasonalEvents.js?v=677b0b85';
 import {
   createStarterQuests,
   drawReplacementQuest,
@@ -67,7 +67,7 @@ import {
   questIncrement,
   sanitizeQuestList,
   weekKey,
-} from './quests.js?v=489f6f6b';
+} from './quests.js?v=677b0b85';
 
 const SAVE_KEY = 'kitty_fishing_save_v1';
 /**
@@ -271,7 +271,7 @@ export function migrateSave(data, nowMs = Date.now()) {
   return out;
 }
 
-/** @typedef {import('./catfishData.js').AccessorySlot} AccessorySlot */
+/** @typedef {import('./catfishData.js?v=677b0b85').AccessorySlot} AccessorySlot */
 /** @typedef {{ equipped: string | null, unlocked: string[] }} AccessoryState */
 
 /** @param {unknown} id */
@@ -433,7 +433,7 @@ function sanitizeFishList(list, uidPrefix, version, nowMs) {
   return list
     .filter((f) => f && typeof f === 'object' && typeof f.speciesId === 'string' && findSpecies(f.speciesId))
     .map((f, i) => {
-      const sp = /** @type {import('./catfishData.js').CatfishSpecies} */ (findSpecies(f.speciesId));
+      const sp = /** @type {import('./catfishData.js?v=677b0b85').CatfishSpecies} */ (findSpecies(f.speciesId));
       const cm = nonNegative(f.cm, sp.minCm);
       const { golden, name, affection, petAt, affectionDate, affectionToday, ...rest } = f;
       const uid = typeof f.uid === 'string' && f.uid ? f.uid : `${uidPrefix}_${i}_${sp.id}`;
@@ -597,7 +597,7 @@ export class GameState {
     this.offlineDoubled = false;
     // M3-04 每周委托（周一刷新）；内容在构造末尾、海域等字段初始化之后再抽
     this.weeklyKey = weekKey(this.now());
-    /** @type {import('./quests.js').Quest[]} */
+    /** @type {import('./quests.js?v=677b0b85').Quest[]} */
     this.weeklyQuests = [];
     this.dailyQuests = createDailyQuests();
     this.lastActiveAt = this.now();
@@ -725,7 +725,7 @@ export class GameState {
     return changed;
   }
 
-  /** 抽委托用的上下文：已解锁海域、已发现鱼种 @returns {import('./quests.js').QuestContext} */
+  /** 抽委托用的上下文：已解锁海域、已发现鱼种 @returns {import('./quests.js?v=677b0b85').QuestContext} */
   questContext() {
     return {
       unlockedBiomes: this.unlockedBiomes,
@@ -744,7 +744,7 @@ export class GameState {
 
   /**
    * 按游戏事件推进每日与每周委托的进度
-   * @param {import('./quests.js').QuestEvent} ev
+   * @param {import('./quests.js?v=677b0b85').QuestEvent} ev
    */
   applyQuestEvent(ev) {
     const seasonalDefs = this.getSeasonalEvent()?.quests;
@@ -1387,7 +1387,7 @@ export class GameState {
     return Boolean(getAutoFishingProfile(this.rodLevel)) && this.fishBasket.length < this.getBasketCapacity();
   }
 
-  /** @param {import('./catfishData.js').CatfishSpecies} species */
+  /** @param {import('./catfishData.js?v=677b0b85').CatfishSpecies} species */
   getAutoFishingSpeciesWeight(species, now = this.now()) {
     if (species.rarity === 'legendary' && getAutoFishingProfile(this.rodLevel) &&
         this.getLegendaryIncenseSeconds(now) > 0 && this.encyclopedia[species.id]?.count > 0) {
@@ -1441,7 +1441,7 @@ export class GameState {
     return { count: fishList.length, shells, food };
   }
 
-  /** @private @param {import('./catfishData.js').CatfishSpecies} sp @param {number} cm */
+  /** @private @param {import('./catfishData.js?v=677b0b85').CatfishSpecies} sp @param {number} cm */
   _catchReleaseValue(sp, cm) {
     const shellValue = Math.round(
       sp.baseShells * (0.9 + 0.3 * ((cm - sp.minCm) / Math.max(1, sp.maxCm - sp.minCm))) * (1 + this.getShellBonus())
@@ -1618,7 +1618,7 @@ export class GameState {
   // ---------- M2-02 鱼饵 ----------
 
   getSelectedBait() {
-    return getBaitById(this.selectedBaitId) || /** @type {import('./catfishData.js').Bait} */ (getBaitById(DEFAULT_BAIT_ID));
+    return getBaitById(this.selectedBaitId) || /** @type {import('./catfishData.js?v=677b0b85').Bait} */ (getBaitById(DEFAULT_BAIT_ID));
   }
 
   /** @param {string} baitId 基础饵返回 Infinity */

@@ -1,8 +1,8 @@
-import { getKittyRigImage, KITTY_RIG_JSON } from './assetLoader.js?v=489f6f6b';
-import { DEFAULT_FACE_COLORS } from './kittyFace.js?v=489f6f6b';
-import { getKittyAccessory } from '../core/catfishData.js?v=489f6f6b';
-import { createOffscreenCanvas } from './catfishDraw.js?v=489f6f6b';
-import { KITTY_IDLE } from '../core/fishingEngine.js?v=489f6f6b';
+import { getKittyRigImage, KITTY_RIG_JSON } from './assetLoader.js?v=677b0b85';
+import { DEFAULT_FACE_COLORS } from './kittyFace.js?v=677b0b85';
+import { getKittyAccessory } from '../core/catfishData.js?v=677b0b85';
+import { createOffscreenCanvas } from './catfishDraw.js?v=677b0b85';
+import { KITTY_IDLE } from '../core/fishingEngine.js?v=677b0b85';
 
 const TAIL_ACCESSORY_X = 139;
 const TAIL_ACCESSORY_Y = 286;
@@ -23,6 +23,8 @@ const ATTACHMENTS = { back: 'body', tail_accessory: 'tail', face: 'head', face_a
 const ACCESSORY_LAYERS = { face: 'face_accessory', back: 'back' };
 const PARTS = Object.keys(KITTY_RIG_DEFAULTS.pivots);
 const HEAD_LIMIT = 8 * Math.PI / 180;
+// 四种皮肤共用的安全范围。向身体内侧的截口比向外摆更早露出来。
+export const KITTY_TAIL_SWING = Object.freeze({ outward: -0.58, inward: 0.20 });
 const SLOW_TOUCH_SPEED = 270;
 const FAST_TOUCH_SPEED = 340;
 const STROKE_SECONDS = 0.19;
@@ -32,7 +34,7 @@ const HIT_REGIONS = { head: [269, 165, 140, 116], body: [254, 375, 115, 120], ta
 // 把绘制时确定的命中区域写回产出该姿态的小猫，免去接线方重复计算布局。
 const INTERACTION_FRAMES = new WeakMap();
 const JOINT_LIMITS = {
-  body: [-0.4, 0.4], head: [-HEAD_LIMIT, HEAD_LIMIT], tail: [-0.9, 0.9],
+  body: [-0.4, 0.4], head: [-HEAD_LIMIT, HEAD_LIMIT], tail: [KITTY_TAIL_SWING.outward, KITTY_TAIL_SWING.inward],
   arm_front: [-1, 1], lift: [-8, 18], shift: [-7, 7], squash: [-0.16, 0.14],
   headLift: [-2.5, 2], nuzzle: [-2.6, 2.6],
 };
@@ -118,7 +120,7 @@ function readKittyRig() {
     }));
   }
   if (typeof window === 'undefined' || typeof fetch !== 'function') return Promise.resolve(null);
-  return fetch(`${KITTY_RIG_JSON}?v=489f6f6b`).then((response) => response.ok ? response.text() : null);
+  return fetch(KITTY_RIG_JSON).then((response) => response.ok ? response.text() : null);
 }
 
 let rigRequest;
@@ -527,7 +529,13 @@ export class KittyAnimator {
       joint.speed += (targets[id] - joint.value) * (fast ? 420 : 180) * step;
       joint.speed *= Math.exp(-(fast ? 15 : 13) * step);
       joint.value += joint.speed * step;
-      pose[id] = clamp(joint.value, ...JOINT_LIMITS[id]);
+      if (id === 'tail') {
+        const limit = joint.value < 0 ? -KITTY_TAIL_SWING.outward : KITTY_TAIL_SWING.inward;
+        // 压缩接近端点的位移，保留弹簧阻尼和接近中位时的灵敏度。
+        pose.tail = limit * Math.tanh(joint.value / limit);
+      } else {
+        pose[id] = clamp(joint.value, ...JOINT_LIMITS[id]);
+      }
     }
     Object.assign(pose, { phase, time: t, look, gesture, earStretch, sleepBubble, bubblePop,
       enjoyment: this.enjoyment, purring: this.purring,

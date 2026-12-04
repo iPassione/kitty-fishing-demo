@@ -1,5 +1,5 @@
 // @ts-check
-import { getFishStoryRows } from '../core/fishStories.js?v=489f6f6b';
+import { getFishStoryRows } from '../core/fishStories.js?v=677b0b85';
 /**
  * GEM-18：图鉴详情页弹窗与分享卡渲染
  * - 已解锁喵鱼：海域配色大图（轻柔游动摆尾）、分级稀有度边框、金色版切换、基本信息、我的记录（含首次钓到日期）、四颗收藏星及未点亮获取方式、右上角分享按钮
@@ -12,10 +12,10 @@ import {
   getBiomeById,
   getGoldenPity,
   getSpeciesById,
-} from '../core/catfishData.js?v=489f6f6b';
-import { getWeatherById } from '../core/weatherSystem.js?v=489f6f6b';
-import { drawCatfish, resolveFishSizeClass } from '../render/catfishDraw.js?v=489f6f6b';
-import { THEME, font } from './theme.js?v=489f6f6b';
+} from '../core/catfishData.js?v=677b0b85';
+import { getWeatherById } from '../core/weatherSystem.js?v=677b0b85';
+import { drawCatfish, resolveFishSizeClass } from '../render/catfishDraw.js?v=677b0b85';
+import { THEME, font } from './theme.js?v=677b0b85';
 import {
   drawDashedLine,
   drawDashedRect,
@@ -25,9 +25,9 @@ import {
   measureTextWidth,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js?v=489f6f6b';
-import { drawUiIcon } from './icons.js?v=489f6f6b';
-import { drawBadge, drawButton, drawRarityBadge, drawRarityFrame } from './widgets.js?v=489f6f6b';
+} from './canvasUtils.js?v=677b0b85';
+import { drawUiIcon } from './icons.js?v=677b0b85';
+import { drawBadge, drawButton, drawRarityBadge, drawRarityFrame } from './widgets.js?v=677b0b85';
 
 const BIOME_BG = {
   dandelion_creek: ['#e3f4ee', '#bfe2d6'],
@@ -71,8 +71,8 @@ export function formatFirstCaughtDate(ts) {
 
 /**
  * 构建四颗收藏星的状态与未点亮获取说明
- * @param {import('../core/gameState.js').GameState} state
- * @param {import('../core/catfishData.js').CatfishSpecies} sp
+ * @param {import('../core/gameState.js?v=677b0b85').GameState} state
+ * @param {import('../core/catfishData.js?v=677b0b85').CatfishSpecies} sp
  */
 export function buildDexStarRows(state, sp) {
   const rec = state.encyclopedia?.[sp.id] || null;
@@ -103,7 +103,7 @@ export function buildDexStarRows(state, sp) {
   });
 }
 
-/** @param {import('../core/catfishData.js').CatfishSpecies} sp */
+/** @param {import('../core/catfishData.js?v=677b0b85').CatfishSpecies} sp */
 function lockedHintText(sp) {
   const biomes = Array.isArray(sp.biomes) && sp.biomes.length > 0
     ? sp.biomes.map((id) => getBiomeById(id)?.name || id).join('、')
@@ -120,8 +120,8 @@ function lockedHintText(sp) {
  * @param {{
  *   speciesId: string | null,
  *   goldenPreview: boolean,
- *   state: import('../core/gameState.js').GameState,
- *   layout: import('./layout.js').UiLayout,
+ *   state: import('../core/gameState.js?v=677b0b85').GameState,
+ *   layout: import('./layout.js?v=677b0b85').UiLayout,
  *   totalTime: number,
  *   pressedId: string | null,
  *   paint?: boolean,
@@ -457,7 +457,7 @@ export function drawBookDetailModal(ctx, opts) {
  * @param {{
  *   speciesId: string,
  *   golden: boolean,
- *   state: import('../core/gameState.js').GameState,
+ *   state: import('../core/gameState.js?v=677b0b85').GameState,
  *   width?: number,
  *   height?: number,
  *   totalTime?: number,

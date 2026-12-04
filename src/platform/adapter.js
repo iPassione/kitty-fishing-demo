@@ -4,7 +4,7 @@
  * 后续上架双端时，只需在此文件补充激励视频广告与云存档逻辑。
  */
 
-import { sharedAudioEngine } from './audio/audioEngine.js?v=489f6f6b';
+import { sharedAudioEngine } from './audio/audioEngine.js?v=677b0b85';
 
 const g = /** @type {any} */ (globalThis);
 
