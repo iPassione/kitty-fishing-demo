@@ -2,8 +2,8 @@
 /**
  * 绘本风基础复合控件（按钮、徽章、图文混排行）
  */
-import { RARITY_META } from '../core/catfishData.js?v=677b0b85';
-import { THEME, RARITY_STARS, RARITY_FALLBACK_META, RARITY_VISUALS, font } from './theme.js?v=677b0b85';
+import { RARITY_META } from '../core/catfishData.js?v=e72585b2';
+import { THEME, RARITY_STARS, RARITY_FALLBACK_META, RARITY_VISUALS, font } from './theme.js?v=e72585b2';
 import {
   drawStickerRect,
   fitText,
@@ -11,13 +11,13 @@ import {
   measureTextWidth,
   resolveButtonColors,
   roundRectPath,
-} from './canvasUtils.js?v=677b0b85';
-import { drawUiIcon, drawVectorStar } from './icons.js?v=677b0b85';
+} from './canvasUtils.js?v=e72585b2';
+import { drawUiIcon, drawVectorStar } from './icons.js?v=e72585b2';
 
 /**
  * 在 (cx, cy) 水平居中绘制图文混排片段
  * @param {CanvasRenderingContext2D} ctx
- * @param {import('./canvasUtils.js?v=677b0b85').InlinePart[]} parts
+ * @param {import('./canvasUtils.js?v=e72585b2').InlinePart[]} parts
  * @param {number} cx
  * @param {number} cy
  * @param {number} fontSize
@@ -50,7 +50,7 @@ export function drawInlinePartsCentered(ctx, parts, cx, cy, fontSize, defaultCol
  * 绘制绘本贴纸按钮（支持纯文本或图文混排）
  * @param {CanvasRenderingContext2D} ctx
  * @param {{ x: number, y: number, w: number, h: number }} rect
- * @param {string | import('./canvasUtils.js?v=677b0b85').InlinePart[]} content
+ * @param {string | import('./canvasUtils.js?v=e72585b2').InlinePart[]} content
  * @param {{
  *   variant?: 'green'|'orange'|'gold'|'neutral',
  *   pressed?: boolean,

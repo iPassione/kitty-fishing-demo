@@ -9,9 +9,9 @@ import {
   getUiImage,
   getWeatherSkyImage,
   hasPendingImageLoads,
-} from '../render/assetLoader.js?v=677b0b85';
-import { SAKURA_HAIRPIN_ID } from '../core/seasonalEvents.js?v=677b0b85';
-import { kittyRigImages, kittySkinRig, loadKittyRig } from '../render/kittyRig.js?v=677b0b85';
+} from '../render/assetLoader.js?v=e72585b2';
+import { SAKURA_HAIRPIN_ID } from '../core/seasonalEvents.js?v=e72585b2';
+import { kittyRigImages, kittySkinRig, loadKittyRig } from '../render/kittyRig.js?v=e72585b2';
 
 const FISHING_ICONS = /** @type {const} */ ([
   'icon_shell', 'icon_purr', 'icon_map', 'icon_yarn',
@@ -43,7 +43,7 @@ function drawLoadingScreen(ctx, w, h, elapsed) {
   ctx.restore();
 }
 
-/** @param {ReturnType<typeof import('../app/createApp.js?v=677b0b85').createApp>} app */
+/** @param {ReturnType<typeof import('../app/createApp.js?v=e72585b2').createApp>} app */
 export function createWechatStartup(app) {
   const state = app.getState();
   const renderer = app.getRenderer();

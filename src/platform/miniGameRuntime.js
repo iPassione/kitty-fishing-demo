@@ -6,8 +6,8 @@
  * 存档和音频暂停由 createApp 的 onHide / onShow 统一处理。
  */
 
-import { createApp } from '../app/createApp.js?v=677b0b85';
-import { createDouyinLifecycle } from './douyinLifecycle.js?v=677b0b85';
+import { createApp } from '../app/createApp.js?v=e72585b2';
+import { createDouyinLifecycle } from './douyinLifecycle.js?v=e72585b2';
 
 /** @param {any} value @returns {number | null} */
 function asNumber(value) {
@@ -382,6 +382,7 @@ function resolveFrameDriver(canvas, options) {
  *   createStartup?: (app: any) => (ctx: any, viewport: { width: number, height: number }, nowMs: number) => boolean,
  *   raf?: { request: (cb: (now?: number) => void) => any, cancel?: (id: any) => void },
  *   adUnitId?: string,
+ *   developerBuild?: boolean,
  *   share?: { title?: string, imageUrl?: string, query?: string },
  *   onError?: (err: any) => void,
  * }} [options]
@@ -419,7 +420,13 @@ export function createMiniGameRuntime(api, options) {
   }
 
   const sysInfo = readMiniGameSystemInfo(api);
-  const platform = opts.platform || createMiniGamePlatformPort(api, { audio: opts.audio, name: host });
+  const basePlatform = opts.platform || createMiniGamePlatformPort(api, { audio: opts.audio, name: host });
+  const developerBuild = isWechat && opts.developerBuild === true;
+  const platform = developerBuild ? {
+    ...basePlatform,
+    loadStorage: (key) => basePlatform.loadStorage?.(`kitty_fishing_developer_v1:${key}`) ?? null,
+    saveStorage: (key, value) => basePlatform.saveStorage?.(`kitty_fishing_developer_v1:${key}`, value),
+  } : basePlatform;
   const appFactory = typeof opts.createApp === 'function' ? opts.createApp : createApp;
 
   const app = appFactory({
@@ -433,6 +440,7 @@ export function createMiniGameRuntime(api, options) {
     menuButton: sysInfo.menuButton,
     ...(opts.keyboard ? { keyboard: opts.keyboard } : {}),
     ...(opts.sharePhoto ? { share: opts.sharePhoto } : {}),
+    ...(developerBuild ? { developerBuild: true } : {}),
   });
   let startupFrame = opts.createStartup?.(app) ?? null;
 

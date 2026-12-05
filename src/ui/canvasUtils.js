@@ -2,7 +2,7 @@
 /**
  * Canvas 2D 基础绘图、排版与命中测试工具（零 DOM、零 Emoji、零原生 roundRect 依赖）
  */
-import { THEME, font } from './theme.js?v=677b0b85';
+import { THEME, font } from './theme.js?v=e72585b2';
 
 /**
  * 纯 arcTo 圆角矩形路径（兼容缺少 ctx.roundRect 的小游戏内核）

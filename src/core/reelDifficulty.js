@@ -15,7 +15,7 @@
  *   挣扎               = 档案里的挣扎按 control 削弱：缩区幅度与加速幅度都乘以 (1 - control)
  *   星级 1~5           = clamp(round(鱼游动难度), 1, 5)
  */
-import { RARITY_REEL_PROFILES } from './catfishData.js?v=677b0b85';
+import { RARITY_REEL_PROFILES } from './catfishData.js?v=e72585b2';
 
 /**
  * @typedef {Object} ReelParams
@@ -24,7 +24,7 @@ import { RARITY_REEL_PROFILES } from './catfishData.js?v=677b0b85';
  * @property {number} gainRate 在舒适区内每秒涨的进度（未含节奏奖励）
  * @property {number} lossRate 离开舒适区（缓冲期之后）每秒掉的进度
  * @property {number} motionDifficulty 传给鱼移动行为的难度
- * @property {import('./catfishData.js?v=677b0b85').StruggleProfile | null} struggle 已按逗猫竿削弱后的挣扎参数
+ * @property {import('./catfishData.js?v=e72585b2').StruggleProfile | null} struggle 已按逗猫竿削弱后的挣扎参数
  * @property {number} stars 1~5 星
  */
 
@@ -35,7 +35,7 @@ import { RARITY_REEL_PROFILES } from './catfishData.js?v=677b0b85';
  */
 export function getReelParams(species, rod) {
   const profile =
-    /** @type {Record<string, import('./catfishData.js?v=677b0b85').ReelProfile>} */ (RARITY_REEL_PROFILES)[species.rarity] ||
+    /** @type {Record<string, import('./catfishData.js?v=e72585b2').ReelProfile>} */ (RARITY_REEL_PROFILES)[species.rarity] ||
     RARITY_REEL_PROFILES.rare;
   const rodControl = clamp(Number(rod?.control) || 0, -0.5, 0.9);
   const control = rodControl > 0 ? rodControl * (1 - profile.controlResist) : rodControl;

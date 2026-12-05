@@ -6,17 +6,20 @@
  * - 房间混响 + 温暖回声 + 低通柔化高频 + 隔直 + 尾音折返，确保无缝循环零爆音
  */
 import {
-  applyCozyReverb,
-  applyWarmEcho,
+  applyCozyReverbSteps,
+  applyWarmEchoSteps,
   Biquad,
+  completePcm,
   createRng,
+  finalizeBufferSteps,
   finalizeBuffer,
-  foldLoopTail,
+  foldLoopTailSteps,
   padEnv,
+  removeDcBlockSteps,
   removeDcBlock,
   sineTriWave,
   smoothEnv,
-} from '../dsp.js?v=677b0b85';
+} from '../dsp.js?v=e72585b2';
 
 // C 大调 / A 自然小调绘本音阶表（Hz，A4 = 440）
 const NOTES = {
@@ -30,7 +33,7 @@ const NOTES = {
 /** @typedef {keyof typeof NOTES} NoteName */
 
 /** 温暖木琴/马林巴：圆润木质基音 + 柔和倍频 + 极轻棒槌触感 */
-function addMarimba(out, sr, startSec, freq, peak, decaySec, brightness = 0.72) {
+function* addMarimba(out, sr, startSec, freq, peak, decaySec, brightness = 0.72) {
   const nyq = sr * 0.43;
   const dur = decaySec * 4.5;
   const i0 = Math.max(0, Math.floor(startSec * sr));
@@ -40,6 +43,7 @@ function addMarimba(out, sr, startSec, freq, peak, decaySec, brightness = 0.72) 
   const hasH4 = freq * 3.98 < nyq;
   for (let i = i0; i < i1; i++) {
     const k = i - i0;
+    if (k && k % 1024 === 0) yield;
     const t = k / sr;
     const p = k * w;
     const env = smoothEnv(t, 0.005, decaySec);
@@ -51,7 +55,7 @@ function addMarimba(out, sr, startSec, freq, peak, decaySec, brightness = 0.72) 
 }
 
 /** 温暖电钢琴 / 毛毡 Rhodes：轻微双音微调合唱感 + 柔亮音叉起音 */
-function addElectricPiano(out, sr, startSec, freq, peak, holdSec, releaseSec, brightness = 0.65) {
+function* addElectricPiano(out, sr, startSec, freq, peak, holdSec, releaseSec, brightness = 0.65) {
   const nyq = sr * 0.43;
   const dur = 0.02 + holdSec + releaseSec * 4.2;
   const i0 = Math.max(0, Math.floor(startSec * sr));
@@ -62,6 +66,7 @@ function addElectricPiano(out, sr, startSec, freq, peak, holdSec, releaseSec, br
   const hasTine = freq * 4 < nyq;
   for (let i = i0; i < i1; i++) {
     const k = i - i0;
+    if (k && k % 1024 === 0) yield;
     const t = k / sr;
     const p1 = k * w1;
     const p2 = k * w2;
@@ -74,7 +79,7 @@ function addElectricPiano(out, sr, startSec, freq, peak, holdSec, releaseSec, br
 }
 
 /** 轻柔尼龙/卡林巴拨弦：高次谐波按频率阶梯快速衰减 */
-function addPluckedHarp(out, sr, startSec, freq, peak, decaySec, brightness = 0.7) {
+function* addPluckedHarp(out, sr, startSec, freq, peak, decaySec, brightness = 0.7) {
   const nyq = sr * 0.43;
   const dur = decaySec * 4.4;
   const i0 = Math.max(0, Math.floor(startSec * sr));
@@ -84,6 +89,7 @@ function addPluckedHarp(out, sr, startSec, freq, peak, decaySec, brightness = 0.
   const hasH3 = freq * 3 < nyq;
   for (let i = i0; i < i1; i++) {
     const k = i - i0;
+    if (k && k % 1024 === 0) yield;
     const t = k / sr;
     const p = k * w;
     const env = smoothEnv(t, 0.005, decaySec);
@@ -95,7 +101,7 @@ function addPluckedHarp(out, sr, startSec, freq, peak, decaySec, brightness = 0.
 }
 
 /** 柔和星夜钢片琴 / 铃音 */
-function addSoftBell(out, sr, startSec, freq, peak, decaySec) {
+function* addSoftBell(out, sr, startSec, freq, peak, decaySec) {
   const nyq = sr * 0.43;
   const dur = decaySec * 4.5;
   const i0 = Math.max(0, Math.floor(startSec * sr));
@@ -105,6 +111,7 @@ function addSoftBell(out, sr, startSec, freq, peak, decaySec) {
   const hasH3 = freq * 3 < nyq;
   for (let i = i0; i < i1; i++) {
     const k = i - i0;
+    if (k && k % 1024 === 0) yield;
     const t = k / sr;
     const p = k * w;
     const env = smoothEnv(t, 0.006, decaySec);
@@ -116,13 +123,14 @@ function addSoftBell(out, sr, startSec, freq, peak, decaySec) {
 }
 
 /** 温暖毛毡低音：与 sin 同相位的柔和三角泛音，小手机扬声器也能听清 */
-function addFeltBass(out, sr, startSec, freq, peak, decaySec) {
+function* addFeltBass(out, sr, startSec, freq, peak, decaySec) {
   const dur = decaySec * 3.8;
   const i0 = Math.max(0, Math.floor(startSec * sr));
   const i1 = Math.min(out.length, i0 + Math.floor(dur * sr));
   const w = (2 * Math.PI * freq) / sr;
   for (let i = i0; i < i1; i++) {
     const k = i - i0;
+    if (k && k % 1024 === 0) yield;
     const t = k / sr;
     const p = k * w;
     const env = smoothEnv(t, 0.024, decaySec);
@@ -132,10 +140,10 @@ function addFeltBass(out, sr, startSec, freq, peak, decaySec) {
 }
 
 /** 滚奏和弦垫底 */
-function addChordRoll(out, sr, startSec, notes, peak, holdSec, releaseSec, brightness, rollSec = 0.022) {
+function* addChordRoll(out, sr, startSec, notes, peak, holdSec, releaseSec, brightness, rollSec = 0.022) {
   for (let n = 0; n < notes.length; n++) {
     const key = notes[n];
-    addElectricPiano(out, sr, startSec + n * rollSec, NOTES[key], peak, holdSec, releaseSec, brightness);
+    yield* addElectricPiano(out, sr, startSec + n * rollSec, NOTES[key], peak, holdSec, releaseSec, brightness);
   }
 }
 
@@ -363,23 +371,23 @@ const WEATHER_SCORES = {
 };
 
 /** 按天气渲染主旋律单音 */
-function addLeadNote(out, sr, startSec, freq, accent, score) {
+function* addLeadNote(out, sr, startSec, freq, accent, score) {
   const b = score.brightness;
   switch (score.leadStyle) {
     case 'marimba':
-      addMarimba(out, sr, startSec, freq, 0.21 * accent, 0.44, b);
+      yield* addMarimba(out, sr, startSec, freq, 0.21 * accent, 0.44, b);
       break;
     case 'ep_kalimba':
-      addElectricPiano(out, sr, startSec, freq, 0.13 * accent, 0.1, 0.48, b);
-      addPluckedHarp(out, sr, startSec, freq, 0.08 * accent, 0.42, b * 0.85);
+      yield* addElectricPiano(out, sr, startSec, freq, 0.13 * accent, 0.1, 0.48, b);
+      yield* addPluckedHarp(out, sr, startSec, freq, 0.08 * accent, 0.42, b * 0.85);
       break;
     case 'sunset_blend':
-      addElectricPiano(out, sr, startSec, freq, 0.11 * accent, 0.14, 0.52, b);
-      addMarimba(out, sr, startSec, freq, 0.13 * accent, 0.46, b);
+      yield* addElectricPiano(out, sr, startSec, freq, 0.11 * accent, 0.14, 0.52, b);
+      yield* addMarimba(out, sr, startSec, freq, 0.13 * accent, 0.46, b);
       break;
     case 'celesta_harp':
-      addSoftBell(out, sr, startSec, freq, 0.15 * accent, 0.52);
-      addPluckedHarp(out, sr, startSec + 0.006, freq, 0.09 * accent, 0.46, b);
+      yield* addSoftBell(out, sr, startSec, freq, 0.15 * accent, 0.52);
+      yield* addPluckedHarp(out, sr, startSec + 0.006, freq, 0.09 * accent, 0.46, b);
       break;
   }
 }
@@ -391,6 +399,12 @@ function addLeadNote(out, sr, startSec, freq, accent, score) {
  * @returns {Float32Array}
  */
 export function renderBgm(sr = 22050, options = {}) {
+  return completePcm(renderBgmSteps(sr, options));
+}
+
+/** @param {number} sr @param {{ weather?: 'sunny'|'rainy'|'sunset'|'starry' }} options
+ * @returns {Generator<void, Float32Array, void>} */
+export function* renderBgmSteps(sr, options) {
   const weather = options.weather || 'sunny';
   const score = WEATHER_SCORES[weather] || WEATHER_SCORES.sunny;
   const totalSteps = score.melody.length;
@@ -404,13 +418,13 @@ export function renderBgm(sr = 22050, options = {}) {
 
     const bassKey = score.bass[s];
     if (bassKey) {
-      addFeltBass(full, sr, t, NOTES[bassKey], 0.17, 0.7);
+      yield* addFeltBass(full, sr, t, NOTES[bassKey], 0.17, 0.7);
     }
 
     const chord = score.chords[s];
     if (chord) {
       const isTailBar = s >= totalSteps - 8;
-      addChordRoll(
+      yield* addChordRoll(
         full,
         sr,
         t,
@@ -426,32 +440,34 @@ export function renderBgm(sr = 22050, options = {}) {
     const arpKey = score.arp[s];
     if (arpKey) {
       const arpPeak = score.leadStyle === 'sunset_blend' ? 0.078 : 0.062;
-      addPluckedHarp(full, sr, t, NOTES[arpKey], arpPeak, 0.36, score.brightness * 0.9);
+      yield* addPluckedHarp(full, sr, t, NOTES[arpKey], arpPeak, 0.36, score.brightness * 0.9);
     }
 
     const melKey = score.melody[s];
     if (melKey) {
       const accent = s % 4 === 0 ? 1.0 : 0.86;
-      addLeadNote(full, sr, t, NOTES[melKey], accent, score);
+      yield* addLeadNote(full, sr, t, NOTES[melKey], accent, score);
       // 星夜长音点缀极轻高八度星铃
       if (weather === 'starry' && s % 8 === 0 && NOTES[melKey] * 2 < sr * 0.42) {
-        addSoftBell(full, sr, t + 0.024, NOTES[melKey] * 2, 0.042, 0.42);
+        yield* addSoftBell(full, sr, t + 0.024, NOTES[melKey] * 2, 0.042, 0.42);
       }
     }
+    yield;
   }
 
   // 绘本房间混响 + 温暖回声 + 低通柔化 + 隔直
-  applyCozyReverb(full, sr, score.reverb);
-  applyWarmEcho(full, sr, score.stepSec * score.echo.delayMult, score.echo.wet, score.echo.fb);
+  yield* applyCozyReverbSteps(full, sr, score.reverb);
+  yield* applyWarmEchoSteps(full, sr, score.stepSec * score.echo.delayMult, score.echo.wet, score.echo.fb);
 
   const lpf = new Biquad('lowpass', sr, score.lpfHz, 0.68);
   for (let i = 0; i < full.length; i++) {
     full[i] = lpf.process(full[i]);
+    if (i % 4096 === 4095) yield;
   }
-  removeDcBlock(full, sr, 28);
+  yield* removeDcBlockSteps(full, sr, 28);
 
-  const looped = foldLoopTail(full, loopLen);
-  return finalizeBuffer(looped, sr, { targetPeak: 0.5, fadeInSec: 0.003, fadeOutSec: 0.003 });
+  const looped = yield* foldLoopTailSteps(full, loopLen);
+  return yield* finalizeBufferSteps(looped, sr, { targetPeak: 0.5, fadeInSec: 0.003, fadeOutSec: 0.003 });
 }
 
 /**

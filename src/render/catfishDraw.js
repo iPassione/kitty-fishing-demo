@@ -5,13 +5,13 @@ import {
   getKittyRigImage,
   getKittySkinImage,
   getMiscImage,
-} from './assetLoader.js?v=677b0b85';
+} from './assetLoader.js?v=e72585b2';
 import {
   drawCroppedKittyAccessory, drawKittyLayer, drawTailPlaceholder, kittyAccessoryRect, kittyRigImages, kittySkinRig,
   placeKittyRig, setKittyInteractionFrame,
-} from './kittyRig.js?v=677b0b85';
-import { SAKURA_HAIRPIN_ID } from '../core/seasonalEvents.js?v=677b0b85';
-import { drawKittyFace } from './kittyFace.js?v=677b0b85';
+} from './kittyRig.js?v=e72585b2';
+import { SAKURA_HAIRPIN_ID } from '../core/seasonalEvents.js?v=e72585b2';
+import { drawKittyFace } from './kittyFace.js?v=e72585b2';
 
 /**
  * 风格 A（彩铅绘本风）角色与猫猫鱼绘制模块
@@ -355,7 +355,7 @@ export function drawGoldenSparkles(ctx, x, y, scale, time) {
 /**
  * 绘制一只可爱的猫猫鱼（支持 8 种形态，贴图就绪时优先绘贴图；支持金色个体表现）
  * @param {CanvasRenderingContext2D} ctx
- * @param {import('../core/catfishData.js?v=677b0b85').CatfishSpecies} sp
+ * @param {import('../core/catfishData.js?v=e72585b2').CatfishSpecies} sp
  * @param {number} x
  * @param {number} y
  * @param {number} scale

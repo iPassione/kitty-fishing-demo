@@ -3,36 +3,46 @@
  * 跨端统一应用入口（对齐 docs/PLAN_V1_DOUYIN.md 1.2 节 & M4-01）
  * 网页端（src/main.js）与抖音小游戏端（minigame/game.js）共用同一套核心逻辑、场景渲染与纯 Canvas UI。
  */
-import { AQUARIUM_AFFECTION, AUTO_FISHING, RETURN_BONUS, getSpeciesById } from '../core/catfishData.js?v=677b0b85';
-import { createAquariumLife } from '../core/aquariumLife.js?v=677b0b85';
-import { GameState, todayKey } from '../core/gameState.js?v=677b0b85';
-import { drawAchievementModal, drawAchievementNotice } from '../ui/achievementModal.js?v=677b0b85';
-import { drawFishingEventCard } from '../ui/fishingEventCard.js?v=677b0b85';
-import { FishingEngine } from '../core/fishingEngine.js?v=677b0b85';
-import { createOffscreenCanvas } from '../render/catfishDraw.js?v=677b0b85';
-import { SceneRenderer, computeAquariumWaterBounds } from '../render/sceneRenderer.js?v=677b0b85';
-import { setImageFactory } from '../render/assetLoader.js?v=677b0b85';
-import { defaultPlatform, isSfxEnabled, setSfxEnabled } from '../platform/adapter.js?v=677b0b85';
-import { hasKeyboardInput, requestFishNameInput, shareAquariumPhoto } from '../platform/aquariumPlatform.js?v=677b0b85';
-import { stripEmoji, pointInRect } from '../ui/canvasUtils.js?v=677b0b85';
-import { computeLayout, computeTopBannerLayout, getFishingControlBarY } from '../ui/layout.js?v=677b0b85';
-import { ScrollView, TAP_MOVE_THRESHOLD } from '../ui/scrollView.js?v=677b0b85';
-import { drawHudAndBars } from '../ui/hud.js?v=677b0b85';
-import { drawDailyCheckInModal } from '../ui/dailyCheckInModal.js?v=677b0b85';
-import { drawAquariumBar, drawReleaseConfirmModal } from '../ui/aquariumBar.js?v=677b0b85';
-import { drawBookDrawer } from '../ui/bookDrawer.js?v=677b0b85';
-import { drawBookDetailModal, renderDexShareCard } from '../ui/bookDetailModal.js?v=677b0b85';
-import { SHOP_TABS, computeShopTabBadges, drawShopDrawer } from '../ui/shopDrawer.js?v=677b0b85';
-import { drawCatchModal } from '../ui/catchModal.js?v=677b0b85';
+import {
+  AQUARIUM_AFFECTION,
+  AUTO_FISHING,
+  BIOMES,
+  CATFISH_SPECIES,
+  COLLECTION_MILESTONES,
+  RARITY_META,
+  RETURN_BONUS,
+  getSpeciesById,
+} from '../core/catfishData.js?v=e72585b2';
+import { createAquariumLife } from '../core/aquariumLife.js?v=e72585b2';
+import { GameState, todayKey } from '../core/gameState.js?v=e72585b2';
+import { drawAchievementModal, drawAchievementNotice } from '../ui/achievementModal.js?v=e72585b2';
+import { drawFishingEventCard } from '../ui/fishingEventCard.js?v=e72585b2';
+import { FishingEngine } from '../core/fishingEngine.js?v=e72585b2';
+import { createOffscreenCanvas } from '../render/catfishDraw.js?v=e72585b2';
+import { SceneRenderer, computeAquariumWaterBounds } from '../render/sceneRenderer.js?v=e72585b2';
+import { setImageFactory } from '../render/assetLoader.js?v=e72585b2';
+import { defaultPlatform, isSfxEnabled, resumeWebAudioOnGesture, setSfxEnabled } from '../platform/adapter.js?v=e72585b2';
+import { hasKeyboardInput, requestFishNameInput, shareAquariumPhoto } from '../platform/aquariumPlatform.js?v=e72585b2';
+import { stripEmoji, pointInRect } from '../ui/canvasUtils.js?v=e72585b2';
+import { computeLayout, computeTopBannerLayout, getFishingControlBarY } from '../ui/layout.js?v=e72585b2';
+import { ScrollView, TAP_MOVE_THRESHOLD } from '../ui/scrollView.js?v=e72585b2';
+import { drawHudAndBars, shortenFeedbackText } from '../ui/hud.js?v=e72585b2';
+import { drawDailyCheckInModal } from '../ui/dailyCheckInModal.js?v=e72585b2';
+import { drawAquariumBar, drawReleaseConfirmModal } from '../ui/aquariumBar.js?v=e72585b2';
+import { drawBookDrawer } from '../ui/bookDrawer.js?v=e72585b2';
+import { drawBookDetailModal, renderDexShareCard } from '../ui/bookDetailModal.js?v=e72585b2';
+import { SHOP_TABS, computeShopTabBadges, drawShopDrawer } from '../ui/shopDrawer.js?v=e72585b2';
+import { drawCatchModal } from '../ui/catchModal.js?v=e72585b2';
 import {
   drawReplaceConfirmModal,
   drawReplaceTankModal,
   getReplaceProtectionReasons,
-} from '../ui/replaceModal.js?v=677b0b85';
-import { drawGameplayHint, drawHelpModal, GAMEPLAY_HINTS } from '../ui/helpModal.js?v=677b0b85';
-import { drawBasketModal } from '../ui/basketModal.js?v=677b0b85';
-import { drawAdOffers } from '../ui/adOffers.js?v=677b0b85';
-import { UNAVAILABLE_ADS, createDevAdPort, normalizeAdPort, normalizePaymentPort } from '../platform/adPort.js?v=677b0b85';
+} from '../ui/replaceModal.js?v=e72585b2';
+import { drawGameplayHint, drawHelpModal, GAMEPLAY_HINTS } from '../ui/helpModal.js?v=e72585b2';
+import { drawBasketModal } from '../ui/basketModal.js?v=e72585b2';
+import { drawAquariumDeployModal } from '../ui/aquariumDeployModal.js?v=e72585b2';
+import { drawAdOffers } from '../ui/adOffers.js?v=e72585b2';
+import { UNAVAILABLE_ADS, createDevAdPort, normalizeAdPort, normalizePaymentPort } from '../platform/adPort.js?v=e72585b2';
 
 /**
  * 最小测量兜底上下文（仅用于初始化/无 frame 时的 dry-run 热区计算）
@@ -234,6 +244,7 @@ function normalizeSafeAreaInput(src, fallback) {
  *   menuButton?: any,
  *   audio?: any,
  *   lifecycle?: any,
+ *   developerBuild?: boolean,
  * }} [options]
  */
 export function createApp(options = {}) {
@@ -242,37 +253,53 @@ export function createApp(options = {}) {
   const resolved = resolvePlatform(options.platform, options.audio);
   const lifecycle = options.lifecycle || null;
   let inLifecycleHook = false;
+  const developerBuild = options.developerBuild === true && options.platform?.name === 'wechat';
+  let developerToolsEnabled = developerBuild;
 
   /* WEB_DEBUG_START */
-  if (options.platform?.name === 'web' && globalThis.location?.search &&
-      new URLSearchParams(globalThis.location?.search).get('debug') === '1' &&
-      ['localhost', '127.0.0.1', '[::1]'].includes(globalThis.location?.hostname)) {
+  const browserLocation = globalThis.location;
+  if (options.platform?.name === 'web' && browserLocation?.search &&
+      new URLSearchParams(browserLocation.search).get('debug') === '1') {
+    developerToolsEnabled = ['localhost', '127.0.0.1', '[::1]'].includes(browserLocation.hostname);
     const storeKey = 'kitty_fishing_debug_session_v1';
     const browserNow = resolved.corePlatform.now;
-    let sandbox = { save: null, offset: 0 };
+    let sandbox = { save: null, offset: 0, mythicAssist: false };
     try {
       const saved = JSON.parse(globalThis.sessionStorage.getItem(storeKey) || 'null');
-      if (saved && Number.isFinite(saved.offset)) sandbox = saved;
+      if (saved && Number.isFinite(saved.offset)) sandbox = { ...sandbox, ...saved, mythicAssist: Boolean(saved.mythicAssist) };
     } catch {
       // 禁用存储时仍可在当前页面使用调试面板。
     }
     function persistSandbox() {
       try { globalThis.sessionStorage.setItem(storeKey, JSON.stringify(sandbox)); } catch { /* 当前页仍保留内存存档。 */ }
     }
+    let skipSandboxSave = false;
     resolved.corePlatform.now = () => browserNow() + sandbox.offset;
     resolved.corePlatform.loadStorage = () => sandbox.save;
     resolved.corePlatform.saveStorage = (_, save) => {
+      if (skipSandboxSave) return;
       sandbox.save = JSON.parse(JSON.stringify(save));
       persistSandbox();
     };
-    import('./debugPanel.js?v=677b0b85').then(({ mountDebugPanel }) => mountDebugPanel({
+    import('./debugPanel.js?v=e72585b2').then(({ mountDebugPanel }) => {
+      engine.setDebugMythicAssist(sandbox.mythicAssist);
+      mountDebugPanel({
       state, engine, aquariumLife,
+      getMythicAssist: () => sandbox.mythicAssist,
+      setMythicAssist(enabled) {
+        sandbox.mythicAssist = Boolean(enabled);
+        engine.setDebugMythicAssist(sandbox.mythicAssist);
+        persistSandbox();
+        return sandbox.mythicAssist;
+      },
       setTime(now) {
         sandbox.offset = now - browserNow();
         state.refreshDailyQuests(now);
         state.save();
       },
       replaceSave(save) {
+        // 阻止刷新前的 pagehide/onHide 自动保存把刚导入或清空的存档覆盖掉
+        skipSandboxSave = true;
         sandbox.save = save;
         sandbox.offset = 0;
         globalThis.sessionStorage.setItem(storeKey, JSON.stringify(sandbox));
@@ -310,6 +337,7 @@ export function createApp(options = {}) {
         dailyCheckInOpen = false;
         achievementOpen = false;
         basketModalOpen = false;
+        developerFishPickerOpen = false;
         bookDetailSpeciesId = null;
         helpTopic = null;
         aquariumExpanded = false;
@@ -339,7 +367,8 @@ export function createApp(options = {}) {
         if (view === 'help') actions.onOpenHelp(value);
         renderUiLayers(false);
       },
-    }));
+      });
+    });
   }
   /* WEB_DEBUG_END */
 
@@ -347,7 +376,27 @@ export function createApp(options = {}) {
     setImageFactory(() => options.platform.createImage());
   }
 
+  const hadDeveloperSave = developerBuild && Boolean(resolved.corePlatform.loadStorage?.('kitty_fishing_save_v1'));
   const state = new GameState(resolved.corePlatform);
+  if (developerBuild && !hadDeveloperSave) {
+    const now = state.now();
+    state.encyclopedia = Object.fromEntries(CATFISH_SPECIES.map((species) => [species.id, {
+      count: 30,
+      maxCm: species.maxCm,
+      huge: true,
+      giant: true,
+      golden: 1,
+      firstCaughtAt: now,
+    }]));
+    state.unlockedBiomes = BIOMES.map((biome) => biome.id);
+    state.currentBiomeId = BIOMES[0].id;
+    state.aquarium = [];
+    state.aquariumCapacity = 8;
+    state.showcase = [];
+    state.showcaseSlots = 0;
+    state.collectionMilestones = COLLECTION_MILESTONES.length;
+    resolved.corePlatform.saveStorage?.('kitty_fishing_save_v1', state.getSaveSnapshot());
+  }
   const engine = new FishingEngine(state, resolved.corePlatform);
   const aquariumLife = createAquariumLife({
     now: resolved.corePlatform.now,
@@ -376,11 +425,12 @@ export function createApp(options = {}) {
   let aquariumExpanded = false;
   /** 放生挚友前的二次确认目标 uid（GEM-02） @type {string | null} */
   let pendingReleaseUid = null;
-  /** @type {import('../ui/helpModal.js?v=677b0b85').HelpTopic | null} */
+  /** @type {import('../ui/helpModal.js?v=e72585b2').HelpTopic | null} */
   let helpTopic = null;
   let helpPage = 0;
   let gameplayHint = '';
   let gameplayHintTimer = 0;
+  let catchModalLegendaryNote = '';
   let reelGuideHeld = false;
   let reelGuidePressDuration = 0;
   let reelGuideHoldAccum = 0;
@@ -408,7 +458,7 @@ export function createApp(options = {}) {
     if (bonus > 0 && bonus !== lastNotifiedOfflineReturn) {
       lastNotifiedOfflineReturn = bonus;
       const pct = Math.round((RETURN_BONUS?.offlineBonus ?? 0.35) * 100);
-      engine.showFeedback(`欢迎回来！离线收益多给 ${pct}%`);
+      engine.showFeedback(`欢迎回来！离线 +${pct}%`);
     } else if (bonus === 0) {
       lastNotifiedOfflineReturn = 0;
     }
@@ -420,7 +470,9 @@ export function createApp(options = {}) {
   let lastFishingTransition = null;
   let pendingFishingTab = null;
   let lastWeatherId = '';
-  let audioUnlocked = false;
+  let audioStartPending = false;
+  let audioStartScheduled = false;
+  let audioStarted = false;
   /** 激励视频播放中：期间忽略画面点击，避免玩家点掉脱钩画面等让奖励失效 */
   let adPending = false;
 
@@ -456,6 +508,8 @@ export function createApp(options = {}) {
   }
 
   const bookScroll = new ScrollView();
+  const bookTabScroll = new ScrollView();
+  let bookPageId = 'all';
   /** @type {Record<string, ScrollView>} */
   const shopScrolls = Object.fromEntries(SHOP_TABS.map((t) => [t.id, new ScrollView()]));
   let shopTab = 'gear';
@@ -472,6 +526,8 @@ export function createApp(options = {}) {
   let bookDetailGolden = false;
   let basketModalOpen = false;
   const basketScroll = new ScrollView();
+  let developerFishPickerOpen = false;
+  const developerFishScroll = new ScrollView();
   let isAppHidden = false;
 
   /** 切换工坊分区：各自保留滚动位置并播放缓入缓出过渡 @param {string} nextTabId */
@@ -601,6 +657,12 @@ export function createApp(options = {}) {
   }
 
   const actions = {
+    onSelectBookPage: (id) => {
+      if (id === bookPageId) return;
+      bookPageId = id;
+      bookScroll.offset = 0;
+      bookScroll.velocity = 0;
+    },
     /** 激励视频入口（M3-05）：kind 见 AD_REWARDS */
     onAdOffer: (/** @type {any} */ kind, /** @type {any} */ arg) => {
       if (kind === 'rescue_fish') {
@@ -616,7 +678,8 @@ export function createApp(options = {}) {
       const next = !resolved.isAudioEnabled();
       resolved.setAudioEnabled(next);
       if (next) {
-        resolved.audioPort?.unlock?.();
+        if (options.platform?.name === 'web') resumeWebAudioOnGesture();
+        audioStartPending = !audioStarted;
         resolved.playSfx('coin');
       }
     },
@@ -634,6 +697,7 @@ export function createApp(options = {}) {
       }
     },
     onSelectTab: (tab) => {
+      if (tab !== 'aquarium') developerFishPickerOpen = false;
       if (tab !== 'fishing') {
         engine.isHolding = false;
         renderer.kitty?.cancelInteraction?.();
@@ -646,17 +710,25 @@ export function createApp(options = {}) {
       }
       if (tab === 'aquarium') {
         state.syncAquariumQuest();
-        if (!hasSeenHint('aquarium_pet') && state.aquarium.length > 0) {
+        const inToyMode = aquariumLife.isToyMode();
+        if (!inToyMode && !hasSeenHint('aquarium_pet') && state.aquarium.length > 0) {
           renderer.startAquariumPetHint();
         } else {
           renderer.completeAquariumPetHint?.();
         }
+        renderer.setAquariumToyGuide?.(inToyMode && !hasSeenHint('aquarium_toy_guide'));
       } else {
         renderer.completeAquariumPetHint?.();
+        renderer.setAquariumToyGuide?.(false);
       }
     },
     onSelectShopTab: (tabId) => {
       selectShopTab(tabId);
+    },
+    onOpenSeasonalQuests: () => {
+      selectShopTab('quests');
+      shopScrolls.quests.offset = 0;
+      shopScrolls.quests.velocity = 0;
     },
     onOpenShopTab: (tabId) => {
       engine.isHolding = false;
@@ -676,11 +748,30 @@ export function createApp(options = {}) {
       basketModalOpen = true;
       basketScroll.offset = 0;
     },
+    onCycleDebugRarity: () => {
+      if (!developerToolsEnabled) return;
+      const available = new Set(state.getCurrentSpeciesPool().map((species) => species.rarity));
+      const rarities = /** @type {Array<keyof typeof RARITY_META>} */ (Object.keys(RARITY_META));
+      const choices = [null, ...rarities.filter((rarity) => available.has(rarity))];
+      const currentIndex = choices.indexOf(engine.debugRarityFilter);
+      engine.setDebugRarityFilter(choices[(currentIndex + 1) % choices.length]);
+    },
+    onOpenDebugFishPicker: () => {
+      if (!developerToolsEnabled) return;
+      developerFishPickerOpen = true;
+      developerFishScroll.offset = 0;
+      developerFishScroll.velocity = 0;
+    },
     onToggleToyMode: () => {
       const next = !aquariumLife.isToyMode();
       aquariumLife.setToyMode(next);
       resolved.playSfx('equip');
-      engine.showFeedback(next ? '逗猫棒已拿出：长按并拖动挥动羽毛逗鱼~' : '已收起逗猫棒');
+      renderer.setAquariumToyGuide?.(next && !hasSeenHint('aquarium_toy_guide'));
+      if (next) {
+        renderer.completeAquariumPetHint?.();
+      } else if (activeTab === 'aquarium' && state.aquarium.length > 0 && !hasSeenHint('aquarium_pet')) {
+        renderer.startAquariumPetHint();
+      }
     },
     onOpenShopFromLoadout: (tabId = 'biomes') => {
       engine.isHolding = false;
@@ -787,12 +878,14 @@ export function createApp(options = {}) {
       if (state.upgradeBasket()) resolved.playSfx('catch');
     },
     onSwitchBiome: (id) => {
-      if (state.switchBiome(id)) resolved.playSfx('splash');
+      if (state.switchBiome(id)) {
+        engine.setDebugRarityFilter(null);
+        resolved.playSfx('splash');
+      }
     },
     onUnlockBiome: (id) => {
       if (state.unlockBiomeWithShells(id)) {
         resolved.playSfx('catch');
-        if (id === 'yunmeng_marsh') showGameplayHint('yunmeng_marsh_intro');
       }
     },
     onBuyBait: (id) => {
@@ -801,7 +894,6 @@ export function createApp(options = {}) {
     onBuyLegendaryIncense: () => {
       if (state.buyLegendaryIncense()) {
         resolved.playSfx('coin');
-        showGameplayHint('legendary_incense_intro');
       }
     },
     onRodCharmAction: (id) => {
@@ -949,6 +1041,7 @@ export function createApp(options = {}) {
         scrollView: aquariumScroll,
         pressedId,
         paint,
+        debugToolsEnabled: developerToolsEnabled,
         actions,
         adsAvailable: !adPending && resolved.ads.isAvailable('any'),
         keyboardAvailable: Boolean(keyboardPort.available?.()),
@@ -962,6 +1055,9 @@ export function createApp(options = {}) {
         state,
         layout: drawerLayout,
         scrollView: bookScroll,
+        tabScroll: bookTabScroll,
+        selectedPageId: bookPageId,
+        getSilhouette: (species) => renderer.getSilhouetteCanvas(species, '#8c7a68'),
         totalTime,
         pressedId,
         paint,
@@ -990,7 +1086,7 @@ export function createApp(options = {}) {
         state.fishFood += reward.food;
         state.save();
       }
-    }) : null;
+    }, state.currentBiomeId) : null;
 
     const hudRes = drawHudAndBars(drawCtx, {
       state,
@@ -1001,6 +1097,8 @@ export function createApp(options = {}) {
       adsAvailable: resolved.ads.isAvailable('any'),
       adPending,
       legendaryAdAvailable: !adPending && resolved.ads.isAvailable('legendary_boost'),
+      debugToolsEnabled: developerToolsEnabled,
+      debugRarityFilter: engine.debugRarityFilter,
       hasAchievementNotice: Boolean(
         activeTab === 'fishing' &&
           achievementNotice &&
@@ -1043,6 +1141,7 @@ export function createApp(options = {}) {
       engine,
       layout,
       totalTime,
+      firstLegendaryNote: catchModalLegendaryNote,
       pressedId,
       paint,
       actions,
@@ -1234,6 +1333,33 @@ export function createApp(options = {}) {
       },
     });
 
+    const developerFishModalRes = drawAquariumDeployModal(drawCtx, {
+      active: developerToolsEnabled && activeTab === 'aquarium' && developerFishPickerOpen &&
+        !(dailyCheckInOpen || achievementOpen || modalRes.active || releaseModalRes.active || helpModalRes.active ||
+          bookDetailRes.active || basketModalRes.active || replaceConfirmRes.active || replaceModalRes.active),
+      state,
+      layout,
+      scrollView: developerFishScroll,
+      totalTime,
+      pressedId,
+      paint,
+      actions: {
+        onClose: () => { developerFishPickerOpen = false; },
+        onDeploy: (speciesId) => {
+          if (!developerToolsEnabled) return;
+          const species = getSpeciesById(speciesId);
+          if (!species) return;
+          const cm = Math.round(((species.minCm + species.maxCm) * 0.5) * 10) / 10;
+          if (state.addToAquarium(species.id, cm)) {
+            resolved.playSfx('meow');
+            engine.showFeedback(`已投放「${species.name}」`);
+          } else {
+            engine.showFeedback('生态缸已满，先腾出位置再投放');
+          }
+        },
+      },
+    });
+
     const adRes = drawAdOffers(drawCtx, {
       state,
       engine,
@@ -1267,10 +1393,10 @@ export function createApp(options = {}) {
     }) : [];
     const canShowNotice = (activeTab === 'fishing' || (activeTab === 'aquarium' && !aquariumExpanded)) &&
       !(dailyCheckInOpen || achievementOpen || modalRes.active || releaseModalRes.active || helpModalRes.active ||
-      bookDetailRes.active || basketModalRes.active);
+      bookDetailRes.active || basketModalRes.active || developerFishModalRes.active);
     const noticeHit = canShowNotice ? drawAchievementNotice(drawCtx, layout, achievementNotice, paint,
       () => openAchievements(achievementNotice?.group), activeTab === 'fishing') : null;
-    if (paint && gameplayHintTimer > 0 && !dailyCheckInOpen && !helpModalRes.active) {
+    if (paint && gameplayHintTimer > 0 && !dailyCheckInOpen && !helpModalRes.active && !developerFishModalRes.active) {
       drawGameplayHint(drawCtx, layout, gameplayHint, gameplayHintTimer);
     }
 
@@ -1289,9 +1415,11 @@ export function createApp(options = {}) {
               ? helpModalRes.hitTargets
               : bookDetailRes.active
                 ? bookDetailRes.hitTargets
-                : basketModalRes.active
-                  ? basketModalRes.hitTargets
-                  : [];
+                : developerFishModalRes.active
+                  ? developerFishModalRes.hitTargets
+                  : basketModalRes.active
+                    ? basketModalRes.hitTargets
+                    : [];
 
     hitSnapshot = {
       fishingHit,
@@ -1306,15 +1434,18 @@ export function createApp(options = {}) {
         releaseModalRes.active ||
         helpModalRes.active ||
         bookDetailRes.active ||
-        basketModalRes.active,
+        basketModalRes.active ||
+        developerFishModalRes.active,
       modalViewportRect: dailyCheckInOpen || achievementOpen || replaceConfirmRes.active
         ? null
         : replaceModalRes.active
           ? replaceModalRes.viewportRect || null
+          : developerFishModalRes.active
+            ? developerFishModalRes.viewportRect || null
           : basketModalRes.active
             ? basketModalRes.viewportRect || null
             : null,
-      modalScrollKind: replaceModalRes.active ? 'replace' : basketModalRes.active ? 'basket' : null,
+      modalScrollKind: replaceModalRes.active ? 'replace' : developerFishModalRes.active ? 'deploy' : basketModalRes.active ? 'basket' : null,
       modal: activeModalHits,
       hud: hudHits,
       tabs: tabHits,
@@ -1322,6 +1453,7 @@ export function createApp(options = {}) {
       drawerRect: activeTab === 'book' ? bookDrawer?.drawerRect : activeTab === 'shop' ? shopDrawer?.drawerRect : null,
       returnTagRect: hudRes.returnTagRect || null,
       bookViewportRect: bookDrawer?.viewportRect || null,
+      bookTabRect: bookDrawer?.tabRect || null,
       book: bookDrawer?.hitTargets || [],
       shopViewportRect: shopDrawer?.viewportRect || null,
       shopTab: activeTab === 'shop' ? shopTab : null,
@@ -1382,10 +1514,8 @@ export function createApp(options = {}) {
   /** @param {number} x @param {number} y */
   function pointerDown(x, y) {
     if (pendingFishingTab) return;
-    if (!audioUnlocked) {
-      audioUnlocked = true;
-      resolved.audioPort?.unlock?.();
-    }
+    if (!audioStarted) audioStartPending = true;
+    if (options.platform?.name === 'web' && resolved.isAudioEnabled()) resumeWebAudioOnGesture();
     const interruptedAuto = engine.interruptAutoFishing();
     // 点小猫时需要先保留睡姿，等画布命中确认后再惊醒。
     if (!interruptedAuto && engine.kittyIdle?.phase !== 'doze') engine.resetAutoFishing();
@@ -1394,7 +1524,7 @@ export function createApp(options = {}) {
       Boolean(pendingReleaseUid) ||
       Boolean(helpTopic) ||
       Boolean(bookDetailSpeciesId) ||
-      basketModalOpen || achievementOpen || dailyCheckInOpen;
+      basketModalOpen || developerFishPickerOpen || achievementOpen || dailyCheckInOpen;
     if (!hitSnapshot || hitSnapshot.modalActive !== modalShouldBeActive) {
       renderUiLayers(false);
     }
@@ -1411,7 +1541,11 @@ export function createApp(options = {}) {
       engine.resetAutoFishing();
       if (hitSnapshot.modalViewportRect && pointInRect(x, y, hitSnapshot.modalViewportRect)) {
         pointerOwner = 'scroll';
-        activeScroll = hitSnapshot.modalScrollKind === 'basket' ? basketScroll : replaceScroll;
+        activeScroll = hitSnapshot.modalScrollKind === 'basket'
+          ? basketScroll
+          : hitSnapshot.modalScrollKind === 'deploy'
+            ? developerFishScroll
+            : replaceScroll;
         activeScroll.beginDrag(y, resolved.corePlatform.now());
         const hit = hitSnapshot.modal.find((t) => pointInRect(x, y, t.rect));
         if (hit) {
@@ -1423,6 +1557,13 @@ export function createApp(options = {}) {
       pointerOwner = 'modal';
       const hit = hitSnapshot.modal.find((t) => pointInRect(x, y, t.rect));
       if (hit) pressedId = hit.id;
+      return;
+    }
+
+    // 峡湾咬钩时，浮漂和感叹号先于活动卡和其他浮层处理点击。
+    if (activeTab === 'fishing' && engine.phase === 'biting' && pointInRect(x, y, renderer.fjordBiteHit)) {
+      pointerOwner = 'canvas';
+      engine.onPointerDown();
       return;
     }
 
@@ -1458,14 +1599,24 @@ export function createApp(options = {}) {
             pressedId = bookHelpHit.id;
             return;
           }
+          if (pointInRect(x, y, hitSnapshot.bookTabRect)) {
+            pointerOwner = 'scroll';
+            activeScroll = bookTabScroll;
+            bookTabScroll.beginDrag(x, resolved.corePlatform.now());
+            pendingScrollButton = hitSnapshot.book.find(t =>
+              t.id.startsWith('book:biome:') && pointInRect(x, y, t.rect));
+            pressedId = pendingScrollButton?.id ?? null;
+            return;
+          }
         }
-        // 工坊顶部分区标签优先于滚动区域
+        // 工坊活动横幅和分区标签位于滚动区上方。
         if (activeTab === 'shop' && Array.isArray(hitSnapshot.shop)) {
-          const shopTabHit = hitSnapshot.shop.find((t) => t.id.startsWith('shop:tab:') && pointInRect(x, y, t.rect));
-          if (shopTabHit) {
+          const fixedHit = hitSnapshot.shop.find((t) =>
+            (t.id === 'shop:seasonal' || t.id.startsWith('shop:tab:')) && pointInRect(x, y, t.rect));
+          if (fixedHit) {
             pointerOwner = 'ui';
-            activeHit = shopTabHit;
-            pressedId = shopTabHit.id;
+            activeHit = fixedHit;
+            pressedId = fixedHit.id;
             return;
           }
         }
@@ -1606,7 +1757,7 @@ export function createApp(options = {}) {
     }
 
     if (pointerOwner === 'scroll' && activeScroll) {
-      activeScroll.moveDrag(y, resolved.corePlatform.now());
+      activeScroll.moveDrag(activeScroll === bookTabScroll ? x : y, resolved.corePlatform.now());
       if (activeScroll.dragDist > TAP_MOVE_THRESHOLD) {
         pressedId = null;
         pendingScrollButton = null;
@@ -1632,6 +1783,7 @@ export function createApp(options = {}) {
   /** @param {number} x @param {number} y */
   function pointerUp(x, y) {
     if (!pointerActive && pointerOwner !== 'canvas') return;
+    if (options.platform?.name === 'web' && resolved.isAudioEnabled()) resumeWebAudioOnGesture();
 
     if (pointerOwner === 'modal') {
       if (pressedId) {
@@ -1688,7 +1840,11 @@ export function createApp(options = {}) {
     if (pendingFishingTab) return;
     if (hitSnapshot?.modalActive) {
       if (hitSnapshot.modalViewportRect) {
-        const modalSv = hitSnapshot.modalScrollKind === 'basket' ? basketScroll : replaceScroll;
+        const modalSv = hitSnapshot.modalScrollKind === 'basket'
+          ? basketScroll
+          : hitSnapshot.modalScrollKind === 'deploy'
+            ? developerFishScroll
+            : replaceScroll;
         modalSv.wheel(deltaY);
         renderUiLayers(false);
       }
@@ -1697,7 +1853,8 @@ export function createApp(options = {}) {
     if (activeTab === 'fishing') {
       if (!engine.interruptAutoFishing()) engine.resetAutoFishing();
     } else if (activeTab === 'book') {
-      bookScroll.wheel(deltaY);
+      if (pointInRect(x, y, hitSnapshot?.bookTabRect)) bookTabScroll.wheel(deltaY);
+      else bookScroll.wheel(deltaY);
       renderUiLayers(false);
     } else if (activeTab === 'shop') {
       shopScrolls[shopTab].wheel(deltaY);
@@ -1778,10 +1935,19 @@ export function createApp(options = {}) {
       } else if (ev.type === 'catch') {
         const sp = engine.caughtResult?.species || (ev.speciesId ? getSpeciesById(ev.speciesId) : null);
         const rarity = sp?.rarity;
-        if (rarity === 'mythic') resolved.playSfx('catch_mythic');
-        else if (rarity === 'legendary') {
+        if (rarity === 'mythic') {
+          resolved.playSfx('catch_mythic');
+          catchModalLegendaryNote = '';
+        } else if (rarity === 'legendary') {
           resolved.playSfx('catch_legendary');
-          showGameplayHint('first_legendary_catch');
+          if (!hasSeenHint('first_legendary_catch')) {
+            markHintSeen('first_legendary_catch');
+            catchModalLegendaryNote = '传说喵鱼只会咬住有人在等它的鱼线';
+          } else {
+            catchModalLegendaryNote = '';
+          }
+        } else {
+          catchModalLegendaryNote = '';
         }
         if (ev.golden || engine.caughtResult?.golden) resolved.playSfx('golden_shimmer');
       } else if (ev.type === 'fishing_event') {
@@ -1792,18 +1958,12 @@ export function createApp(options = {}) {
       }
     }
 
-    if (engine.feedbackText) {
-      engine.feedbackText = stripEmoji(engine.feedbackText);
+    if (engine.phase !== 'caught' && catchModalLegendaryNote) {
+      catchModalLegendaryNote = '';
     }
 
-    // GEM-08：首次获得鱼粮时弹出一次性区分提示（“撒鱼粮” vs “喂大”）
-    if (state.fishFood > 0 && !hasSeenHint('fish_food_diff')) {
-      markHintSeen('fish_food_diff');
-      if (activeTab === 'aquarium') {
-        renderer.startAquariumFoodHint();
-      } else {
-        engine.showFeedback('提示：「撒鱼粮」让整缸产出 +35%，「喂大」只让单条鱼长大');
-      }
+    if (engine.feedbackText) {
+      engine.feedbackText = shortenFeedbackText(stripEmoji(engine.feedbackText));
     }
 
     if (weatherId !== lastWeatherId) {
@@ -1816,10 +1976,12 @@ export function createApp(options = {}) {
     }
 
     bookScroll.step(dt);
+    bookTabScroll.step(dt);
     shopScrolls[shopTab].step(dt);
     aquariumScroll.step(dt);
     replaceScroll.step(dt);
     basketScroll.step(dt);
+    developerFishScroll.step(dt);
     if (shopTabTransition < 1) {
       shopTabTransition = Math.min(1, shopTabTransition + (dt > 0 ? dt / 0.18 : 1));
     }
@@ -1871,9 +2033,20 @@ export function createApp(options = {}) {
     lastObservedPhase = engine.phase;
 
     if (activeTab === 'aquarium') {
-      if (state.aquarium.length > 0 && !hasSeenHint('aquarium_pet') && !renderer.petGuideActive) {
+      const inToyMode = aquariumLife.isToyMode();
+      if (inToyMode && !hasSeenHint('aquarium_toy_guide')) {
+        if (aquariumLife.getToyView()) {
+          markHintSeen('aquarium_toy_guide');
+          renderer.setAquariumToyGuide?.(false);
+        } else {
+          renderer.setAquariumToyGuide?.(true);
+        }
+      } else {
+        renderer.setAquariumToyGuide?.(false);
+      }
+      if (!inToyMode && state.aquarium.length > 0 && !hasSeenHint('aquarium_pet') && !renderer.petGuideActive) {
         renderer.startAquariumPetHint();
-      } else if (state.aquarium.length === 0 && renderer.petGuideActive) {
+      } else if ((inToyMode || state.aquarium.length === 0) && renderer.petGuideActive) {
         renderer.completeAquariumPetHint?.();
       }
     }
@@ -1905,7 +2078,9 @@ export function createApp(options = {}) {
         const savedFeedbackTimer = engine.feedbackTimer;
         engine.feedbackTimer = 0;
         try {
-          renderer.renderFishing(engine, state, dt, activeTab === 'fishing' && !isAppHidden, weatherId);
+          const fishingVisible = activeTab === 'fishing' && !isAppHidden;
+          renderer.renderFishing(engine, state, dt, fishingVisible, weatherId,
+            fishingVisible && !anyGuideModal && !adPending && !pendingFishingTab);
         } finally {
           engine.feedbackTimer = savedFeedbackTimer;
         }
@@ -1914,17 +2089,6 @@ export function createApp(options = {}) {
       for (let i = 0; i < guideEvs.length; i++) {
         resolved.playSfx(guideEvs[i]);
       }
-    }
-
-    // GEM-16：第一次进钓鱼页时提示一次“摸摸小猫的头，它会打呼噜”（不覆盖已有反馈）
-    if (
-      activeTab === 'fishing' &&
-      engine.phase === 'idle' &&
-      !hasSeenHint('kitty_pet') &&
-      !(engine.feedbackTimer > 0 && engine.feedbackText)
-    ) {
-      markHintSeen('kitty_pet');
-      engine.showFeedback('摸摸小猫的头，它会打呼噜');
     }
 
     const canQueueNotice = activeTab === 'fishing' || (activeTab === 'aquarium' && !aquariumExpanded);
@@ -1942,6 +2106,17 @@ export function createApp(options = {}) {
     drainKittyEvents();
 
     renderUiLayers(Boolean(ctx), weatherInfo);
+    if (audioStartPending && !audioStartScheduled && !isAppHidden && !adPending && resolved.isAudioEnabled()) {
+      audioStartScheduled = true;
+      // rAF 中画完反馈后交还控制权，让首触画面先显示。
+      setTimeout(() => {
+        audioStartScheduled = false;
+        if (isAppHidden || adPending || !resolved.isAudioEnabled()) return;
+        audioStartPending = false;
+        audioStarted = true;
+        resolved.audioPort?.unlock?.();
+      }, 0);
+    }
     if (pendingFishingTab && !engine.autoFishingRetraction && !isAppHidden) {
       // 先画完浮漂收回的那一帧，再兑现已松手的 Tab 点击。
       const tab = pendingFishingTab;
@@ -1979,6 +2154,7 @@ export function createApp(options = {}) {
     drainKittyEvents();
     pressedId = null;
     activeHit = null;
+    activeScroll?.endDrag();
     activeScroll = null;
     pendingScrollButton = null;
     engine.isHolding = false;

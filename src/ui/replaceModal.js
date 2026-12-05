@@ -5,9 +5,9 @@
  * - 列出缸里每条鱼的名字、稀有度、体长、每分钟产出、亲密度，以及金色 / 巨型标记
  * - 替换挚友（亲密度 5 级）、金色或巨型个体时二次确认；若够格且陈列柜有空位，提示也可移入陈列柜
  */
-import { AQUARIUM_AFFECTION, GOLDEN_PURR_MULTIPLIER, getSpeciesById } from '../core/catfishData.js?v=677b0b85';
-import { affectionLevel } from '../core/aquariumLife.js?v=677b0b85';
-import { THEME, font } from './theme.js?v=677b0b85';
+import { AQUARIUM_AFFECTION, GOLDEN_PURR_MULTIPLIER, getSpeciesById } from '../core/catfishData.js?v=e72585b2';
+import { affectionLevel } from '../core/aquariumLife.js?v=e72585b2';
+import { THEME, font } from './theme.js?v=e72585b2';
 import {
   drawDashedLine,
   drawStickerRect,
@@ -17,9 +17,9 @@ import {
   measureTextWidth,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js?v=677b0b85';
-import { drawUiIcon } from './icons.js?v=677b0b85';
-import { drawBadge, drawButton, drawRarityBadge } from './widgets.js?v=677b0b85';
+} from './canvasUtils.js?v=e72585b2';
+import { drawUiIcon } from './icons.js?v=e72585b2';
+import { drawBadge, drawButton, drawRarityBadge } from './widgets.js?v=e72585b2';
 
 const GOLDEN_BADGE_BG = '#ffe08a';
 const GOLDEN_BADGE_TEXT = '#7a4a00';
@@ -35,7 +35,7 @@ function oneDecimal(v) {
 
 /**
  * 判断一条缸内鱼是否触发替换保护（挚友 / 金色 / 巨型），返回中文标签列表
- * @param {import('../core/gameState.js?v=677b0b85').GameState} state
+ * @param {import('../core/gameState.js?v=e72585b2').GameState} state
  * @param {any} fish
  * @returns {string[]}
  */
@@ -56,10 +56,10 @@ export function getReplaceProtectionReasons(state, fish) {
  * @param {CanvasRenderingContext2D} ctx
  * @param {{
  *   active: boolean,
- *   state: import('../core/gameState.js?v=677b0b85').GameState,
+ *   state: import('../core/gameState.js?v=e72585b2').GameState,
  *   caughtResult: any,
- *   layout: import('./layout.js?v=677b0b85').UiLayout,
- *   scrollView: import('./scrollView.js?v=677b0b85').ScrollView,
+ *   layout: import('./layout.js?v=e72585b2').UiLayout,
+ *   scrollView: import('./scrollView.js?v=e72585b2').ScrollView,
  *   pressedId: string | null,
  *   paint?: boolean,
  *   actions: {
@@ -289,7 +289,7 @@ export function drawReplaceTankModal(ctx, opts) {
  *   fish: any | null,
  *   reasons: string[],
  *   canShowcase: boolean,
- *   layout: import('./layout.js?v=677b0b85').UiLayout,
+ *   layout: import('./layout.js?v=e72585b2').UiLayout,
  *   pressedId: string | null,
  *   paint?: boolean,
  *   actions: {

@@ -1,5 +1,5 @@
-import { AQUARIUM_AFFECTION, CATFISH_SPECIES } from './catfishData.js?v=677b0b85';
-import { nonNegative } from './saveNumbers.js?v=677b0b85';
+import { AQUARIUM_AFFECTION, CATFISH_SPECIES } from './catfishData.js?v=e72585b2';
+import { nonNegative } from './saveNumbers.js?v=e72585b2';
 
 export const ACHIEVEMENT_GROUPS = [
   { id: 'fishing', name: '垂钓', color: '#7899ad' },
@@ -28,13 +28,14 @@ const DEFINITIONS = {
     ['stars', 60, '半本星星', '获得 % 颗收藏星'],
     ['golden', 15, '星星会游泳', '钓到 % 种金色喵鱼'],
     ['giant', 10, '大得刚刚好', '养成 % 种巨型喵鱼'],
-    // CLAUDE-05：图鉴变成 40 种后，“一本画满”“全册鎏金”名不副实。目标数不改（改了成就 id 会变，老存档里已领的成就会对不上），
-    // 只改名；“全册鎏金”这个名字留给新增的 40 种金色。
+    // 老成就的目标参与生成 ID，保留已有门槛与领取状态。“全册鎏金”给当前满图鉴目标。
     ['discovered', 30, '画满三十页', '发现 % 种喵鱼', '喵鱼收藏家'],
     ['golden', 30, '三十道金光', '钓到 % 种金色喵鱼'],
     ['stars', 120, '星光装订员', '获得 % 颗收藏星', '星光馆长'],
     ['discovered', 40, '从溪边画到云端', '发现 % 种喵鱼'],
-    ['golden', 40, '全册鎏金', '钓到 % 种金色喵鱼'],
+    ['golden', 40, '四十缕金光', '钓到 % 种金色喵鱼'],
+    ['discovered', 51, '把极光画进书里', '发现 % 种喵鱼'],
+    ['golden', 51, '全册鎏金', '钓到 % 种金色喵鱼'],
   ],
   tank: [
     ['pets', 10, '摸摸小脑袋', '在生态缸撸鱼 % 次'],
@@ -91,9 +92,11 @@ const REWARDS = {
   collection_discovered_30: { purr: 51000 },
   collection_golden_30: { shells: 680 },
   collection_stars_120: { purr: 102000 },
-  // CLAUDE-05：按收藏组的阶梯（发现 10 种 8,500 咕噜币，每多 10 种加一档）给；金色 40 种是收藏组的最后一个，比金色 30 种多一档。
+  // CLAUDE-05：按收藏组的阶梯（发现 10 种 8,500 咕噜币，每多 10 种加一档）给；金色 40 种比金色 30 种多一档。
   collection_discovered_40: { purr: 68000 },
   collection_golden_40: { shells: 900 },
+  collection_discovered_51: { purr: 85000 },
+  collection_golden_51: { shells: 1100 },
   tank_pets_10: { food: 1 },
   tank_names_1: { purr: 5500 },
   tank_tankSize_4: { shells: 200 },

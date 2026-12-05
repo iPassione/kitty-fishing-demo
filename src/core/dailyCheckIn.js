@@ -1,5 +1,5 @@
-import { dayKey } from './quests.js?v=677b0b85';
-import { nonNegative } from './saveNumbers.js?v=677b0b85';
+import { dayKey } from './quests.js?v=e72585b2';
+import { nonNegative } from './saveNumbers.js?v=e72585b2';
 
 export const CHECK_IN_REWARDS = [
   { food: 1 },

@@ -3,18 +3,25 @@
  * 钓起结算弹窗（全屏暖棕色遮罩 + 居中绘本卡片 + 实时鱼类动态预览 + 放入生态缸/温柔放生双按钮）
  * 对齐 docs/UI_SPEC.md 7.2 节。
  */
-import { GOLDEN_PURR_MULTIPLIER, SIZE_TIERS, getBiomeById } from '../core/catfishData.js?v=677b0b85';
-import { drawCatfish } from '../render/catfishDraw.js?v=677b0b85';
-import { THEME, font } from './theme.js?v=677b0b85';
+import { GOLDEN_PURR_MULTIPLIER, SIZE_TIERS, getBiomeById } from '../core/catfishData.js?v=e72585b2';
+import { getCatfishImage, getJormungandrHeadImage, preloadJormungandrParts } from '../render/assetLoader.js?v=e72585b2';
+import { drawCatfish } from '../render/catfishDraw.js?v=e72585b2';
+import {
+  JORMUNGANDR_CUTSCENE_DURATION,
+  JORMUNGANDR_ID,
+  computeJormungandrCutsceneState,
+  drawJormungandrCatchCutscene,
+} from '../render/jormungandr.js?v=e72585b2';
+import { THEME, font } from './theme.js?v=e72585b2';
 import {
   drawDashedRect,
   drawStickerRect,
   fitText,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js?v=677b0b85';
-import { drawUiIcon } from './icons.js?v=677b0b85';
-import { drawBadge, drawButton, drawRarityBadge, drawRarityFrame } from './widgets.js?v=677b0b85';
+} from './canvasUtils.js?v=e72585b2';
+import { drawUiIcon } from './icons.js?v=e72585b2';
+import { drawBadge, drawButton, drawRarityBadge, drawRarityFrame } from './widgets.js?v=e72585b2';
 
 // M3-07 金色个体徽章配色（暖金底 + 深棕字）
 const GOLDEN_BADGE_BG = '#ffe08a';
@@ -162,7 +169,7 @@ function drawLegendaryBackdrop(ctx, width, height, centerX, centerY, elapsed, to
 /**
  * 弹窗数据行：体长、体型档位（特大时标出），生态缸产出（金色个体按翻倍后显示）。
  * @param {any} res engine.caughtResult
- * @param {import('../core/catfishData.js?v=677b0b85').CatfishSpecies} sp
+ * @param {import('../core/catfishData.js?v=e72585b2').CatfishSpecies} sp
  */
 export function catchStatsText(res, sp) {
   const tier = SIZE_TIERS.find((t) => t.id === res.sizeTier);
@@ -175,9 +182,9 @@ export function catchStatsText(res, sp) {
  * 绘制钓起结算弹窗
  * @param {CanvasRenderingContext2D} ctx
  * @param {{
- *   state: import('../core/gameState.js?v=677b0b85').GameState,
- *   engine: import('../core/fishingEngine.js?v=677b0b85').FishingEngine,
- *   layout: import('./layout.js?v=677b0b85').UiLayout,
+ *   state: import('../core/gameState.js?v=e72585b2').GameState,
+ *   engine: import('../core/fishingEngine.js?v=e72585b2').FishingEngine,
+ *   layout: import('./layout.js?v=e72585b2').UiLayout,
  *   totalTime: number,
  *   pressedId: string | null,
  *   paint?: boolean,
@@ -196,6 +203,47 @@ export function drawCatchModal(ctx, opts) {
   }
 
   const sp = res.species;
+  const isJormungandr = sp?.id === JORMUNGANDR_ID;
+  if (isJormungandr) {
+    // 演出第 0 帧即预热盘蛇、猫头与全部蛇身部件贴图，避免切结算卡瞬间闪占位鱼
+    getCatfishImage(JORMUNGANDR_ID);
+    getJormungandrHeadImage();
+    preloadJormungandrParts();
+  }
+  if (!revealStartMap.has(res)) {
+    revealStartMap.set(res, totalTime);
+  }
+  const startTime = revealStartMap.get(res) ?? totalTime;
+  const elapsed = Number.isFinite(opts.cutsceneElapsed)
+    ? Math.max(0, Number(opts.cutsceneElapsed))
+    : Math.max(0, totalTime - startTime);
+  const jormState = isJormungandr ? computeJormungandrCutsceneState(elapsed) : null;
+
+  // GEM-26：世界蛇钓起时先播 2.6 秒全屏绕屏 + 咬尾 + 托尔抬爪彩蛋演出，结束后切结算卡
+  if (jormState && jormState.inCutscene) {
+    if (paint) {
+      drawJormungandrCatchCutscene(ctx, {
+        width: layout.width,
+        height: layout.height,
+        elapsed,
+        totalTime,
+        golden: Boolean(res.golden),
+      });
+    }
+    const fullRect = { x: 0, y: 0, w: layout.width, h: layout.height };
+    const skipHits = elapsed >= 0.45
+      ? [{
+          id: 'modal:jormCutsceneSkip',
+          rect: fullRect,
+          visualRect: fullRect,
+          onClick: () => {
+            revealStartMap.set(res, totalTime - JORMUNGANDR_CUTSCENE_DURATION);
+          },
+        }]
+      : [];
+    return { active: true, modalRect: fullRect, hitTargets: skipHits, cutscene: true };
+  }
+
   const cardW = Math.min(layout.contentW - 36, 340);
   const pad = 16;
   const innerW = cardW - pad * 2;
@@ -213,6 +261,8 @@ export function drawCatchModal(ctx, opts) {
     biomeLines = wrapText(ctx, `解锁新海域：${names}（去工坊切换）`, innerW - 34, 2, 11);
   }
   const biomeBannerH = hasNewBiome ? 14 + biomeLines.length * 15 : 0;
+  const legendaryNote = typeof opts.firstLegendaryNote === 'string' && opts.firstLegendaryNote ? opts.firstLegendaryNote : '';
+  const legendaryNoteH = legendaryNote ? 20 : 0;
 
   // 自上而下精准测量卡片总高度
   const cardH =
@@ -226,6 +276,7 @@ export function drawCatchModal(ctx, opts) {
     18 + // 数据行
     8 +
     quoteLines.length * 18 +
+    legendaryNoteH +
     (hasNewBiome ? 10 + biomeBannerH : 0) +
     14 +
     42 + // 按钮行
@@ -237,16 +288,19 @@ export function drawCatchModal(ctx, opts) {
 
   if (paint) {
     const artTier = /** @type {any} */ (sp).artTier || sp.rarity || 'common';
-    if (!revealStartMap.has(res)) {
-      revealStartMap.set(res, totalTime);
-    }
-    const startTime = revealStartMap.get(res) ?? totalTime;
-    const elapsed = Math.max(0, totalTime - startTime);
     const cardCx = cardX + cardW * 0.5;
     const cardCy = cardY + cardH * 0.5;
 
     ctx.save();
-    if (artTier === 'mythic') {
+    if (isJormungandr) {
+      drawJormungandrCatchCutscene(ctx, {
+        width: layout.width,
+        height: layout.height,
+        elapsed,
+        totalTime,
+        golden: Boolean(res.golden),
+      });
+    } else if (artTier === 'mythic') {
       drawMythicCutsceneBackdrop(ctx, layout.width, layout.height, cardCx, cardCy, elapsed, totalTime);
     } else if (artTier === 'legendary') {
       drawLegendaryBackdrop(ctx, layout.width, layout.height, cardCx, cardCy, elapsed, totalTime);
@@ -254,6 +308,13 @@ export function drawCatchModal(ctx, opts) {
       // 暖棕色全屏遮罩
       ctx.fillStyle = THEME.scrim;
       ctx.fillRect(0, 0, layout.width, layout.height);
+    }
+
+    if (jormState && (jormState.cardAlpha < 0.999 || jormState.cardScale < 0.999)) {
+      ctx.globalAlpha *= jormState.cardAlpha;
+      ctx.translate(cardCx, cardCy);
+      ctx.scale(jormState.cardScale, jormState.cardScale);
+      ctx.translate(-cardCx, -cardCy);
     }
 
     drawStickerRect(ctx, {
@@ -364,6 +425,15 @@ export function drawCatchModal(ctx, opts) {
     }
     cy += quoteLines.length * 18;
 
+    // GEM-24 #8：首次钓起传说时的世界观小字（不作为弹出提示）
+    if (legendaryNote) {
+      cy += 4;
+      ctx.font = font(11, 500);
+      ctx.fillStyle = THEME.inkMuted;
+      ctx.fillText(fitText(ctx, legendaryNote, innerW, 11), cardX + cardW * 0.5, cy + 6 + THEME.textYOffset);
+      cy += 16;
+    }
+
     // 6. 新海域解锁提示条
     if (hasNewBiome) {
       cy += 6;
@@ -402,7 +472,7 @@ export function drawCatchModal(ctx, opts) {
     : `放进生态缸 (${state.aquarium.length}/${capacity})`;
   const foodValue = Math.max(0, Math.floor(Number(res.foodValue) || 0));
 
-  /** @type {import('./canvasUtils.js?v=677b0b85').InlinePart[]} */
+  /** @type {import('./canvasUtils.js?v=e72585b2').InlinePart[]} */
   // 窄屏按钮宽度不足时省略“温柔”二字，保证贝壳与鱼粮数字不溢出
   const releaseVerb = btnW < 130 ? '放生' : '温柔放生';
   const releaseContent = [

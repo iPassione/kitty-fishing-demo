@@ -1,4 +1,4 @@
-import { AQUARIUM_AFFECTION, AQUARIUM_FISH_NAMES, getSizeClass, getSpeciesById } from './catfishData.js?v=677b0b85';
+import { AQUARIUM_AFFECTION, AQUARIUM_FISH_NAMES, getSizeClass, getSpeciesById } from './catfishData.js?v=e72585b2';
 
 const sleepsAt = (fish, hour) => fish.personality === 'lazy' ? hour >= 21 || hour < 7 : hour >= 22 || hour < 6;
 
@@ -18,6 +18,42 @@ const TOY_RANGE = 145;
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(n) ? n : lo));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** GEM-26：生态缸占边绕缸的世界蛇 id 与内缩活动范围计算（纯数据，无 DOM/Canvas 依赖） */
+export const JORMUNGANDR_ID = 'jormungandr';
+
+/**
+ * 计算生态缸存在世界蛇时的蛇身占边厚度、其他鱼缩小后的活动水域及猫头角落坐标。
+ * @param {{ x?: number, y?: number, width?: number, height?: number }} bounds
+ */
+export function getJormungandrTankLayout(bounds) {
+  const x = Number.isFinite(bounds?.x) ? bounds.x : 0;
+  const y = Number.isFinite(bounds?.y) ? bounds.y : 0;
+  const width = Math.max(1, Number(bounds?.width) || 1);
+  const height = Math.max(1, Number(bounds?.height) || 1);
+  const minDim = Math.min(width, height);
+  // 生态缸蛇身粗细约为猫头的 1/3（430 宽约 20~24px），内缩留出完整蛇身与背鳍空间，避免其他鱼游进蛇身
+  const inset = Math.min(clamp(minDim * 0.105, 28, 42), minDim * 0.25);
+  const innerBounds = {
+    x: x + inset,
+    y: y + inset,
+    width: Math.max(1, width - inset * 2),
+    height: Math.max(1, height - inset * 2),
+  };
+  const headMarginX = Math.min(18, width * 0.05);
+  const headMarginY = Math.min(16, height * 0.045);
+  const head = {
+    x: x + width - inset - headMarginX,
+    y: y + height - inset - headMarginY,
+    facing: -1,
+    hitRadius: clamp(minDim * 0.1, 26, 38),
+  };
+  return { inset, innerBounds, head };
+}
+
+function isBorderSerpent(fish) {
+  return fish?.speciesId === JORMUNGANDR_ID;
+}
 
 export function affectionLevel(affection) {
   return AQUARIUM_AFFECTION.thresholds.filter((threshold) => threshold <= (Number(affection) || 0)).length || 1;
@@ -61,6 +97,11 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
   let activity = null;
   let sleepingPair = null;
   let toyMode = false;
+  let jormLayout = null;
+
+  function activeBounds() {
+    return jormLayout ? jormLayout.innerBounds : tank;
+  }
 
   function emit(type, swimmer, extra = {}) {
     if (events.length >= 128) events.shift();
@@ -68,15 +109,17 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
   }
 
   function within(point, inset = 0) {
-    const px = Math.min(inset, tank.width / 2);
-    const py = Math.min(inset, tank.height / 2);
-    return { x: clamp(point.x, tank.x + px, tank.x + tank.width - px),
-      y: clamp(point.y, tank.y + py, tank.y + tank.height - py) };
+    const b = activeBounds();
+    const px = Math.min(inset, b.width / 2);
+    const py = Math.min(inset, b.height / 2);
+    return { x: clamp(point.x, b.x + px, b.x + b.width - px),
+      y: clamp(point.y, b.y + py, b.y + b.height - py) };
   }
 
   function randomPoint(radius) {
-    return within({ x: tank.x + (0.12 + rng() * 0.76) * tank.width,
-      y: tank.y + (0.14 + rng() * 0.69) * tank.height }, radius);
+    const b = activeBounds();
+    return within({ x: b.x + (0.12 + rng() * 0.76) * b.width,
+      y: b.y + (0.14 + rng() * 0.69) * b.height }, radius);
   }
 
   function sync(list, bounds) {
@@ -90,8 +133,13 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
     if (!Number.isFinite(tank.width)) tank.width = 1;
     if (!Number.isFinite(tank.height)) tank.height = 1;
     const resized = ['x', 'y', 'width', 'height'].some((key) => previous[key] !== tank[key]);
+    const hadJorm = Boolean(jormLayout);
+    const hasJorm = list.some((fish) => fish.speciesId === JORMUNGANDR_ID);
+    jormLayout = hasJorm ? getJormungandrTankLayout(tank) : null;
+    const borderChanged = hadJorm !== hasJorm;
     const ids = new Set(list.map((fish) => fish.uid));
     for (const uid of swimmers.keys()) if (!ids.has(uid)) swimmers.delete(uid);
+    let borderSerpentIndex = 0;
     for (const fish of list) {
       const species = getSpeciesById(fish.speciesId);
       const { maxCm } = species;
@@ -99,26 +147,45 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
       const radius = TANK_SPRITE_RADIUS * TANK_SIZE_SCALE[getSizeClass(species)] * growth;
       // 触摸、鱼粮和玩具继续使用原来的交互距离，避免放大立绘改变判定手感。
       const hitRadius = clamp(12 + (maxCm - 15) * 0.1, 12, 31);
+      const isBorder = fish.speciesId === JORMUNGANDR_ID;
       let swimmer = swimmers.get(fish.uid);
       if (!swimmer) {
-        const at = randomPoint(radius);
+        const at = isBorder && jormLayout
+          ? { x: jormLayout.head.x, y: jormLayout.head.y }
+          : randomPoint(radius);
         swimmer = {
-          uid: fish.uid, ...at, radius, vx: 0, vy: 0, angle: rng() * TAU, turn: 0, facing: 1,
-          state: 'wander', mood: 'calm', nextWander: time, goal: at, restUntil: 0, awakeUntil: 0,
+          uid: fish.uid, ...at, radius, vx: 0, vy: 0, angle: rng() * TAU, turn: 0, facing: isBorder ? -1 : 1,
+          state: isBorder ? 'rest' : 'wander', mood: 'calm', nextWander: time, goal: at, restUntil: 0, awakeUntil: 0,
           actionUntil: 0, action: null, returnTo: null, returnUntil: 0, partner: null, pairUntil: 0,
           hideUntil: 0, event: null, eventUntil: 0, orbit: rng() * TAU, blinkAt: time + 3 + rng() * 5,
           blinkUntil: 0, enjoyment: 0, petSpeed: 0, petDirection: null, fastTouchUntil: 0,
           interaction: null, interactionPartner: null, foodRedirectUntil: 0, toyHitAt: 0, toyHitOrigin: null,
+          yawnAt: time + 3.5 + rng() * 4.5, yawnUntil: 0, yawn: 0, eatMouthUntil: 0,
         };
         swimmers.set(fish.uid, swimmer);
-      } else if (resized) {
+      } else if (resized && !isBorder) {
         Object.assign(swimmer, within({ x: tank.x + ((swimmer.x - previous.x) / previous.width) * tank.width,
           y: tank.y + ((swimmer.y - previous.y) / previous.height) * tank.height }, radius));
         swimmer.goal = randomPoint(radius);
         swimmer.nextWander = time + 1;
+      } else if (borderChanged && !isBorder) {
+        Object.assign(swimmer, within(swimmer, radius));
+        swimmer.goal = within(swimmer.goal, radius);
       }
-      swimmer.radius = radius;
-      swimmer.hitRadius = hitRadius;
+      if (isBorder && jormLayout) {
+        const altCorner = borderSerpentIndex > 0;
+        borderSerpentIndex += 1;
+        swimmer.x = altCorner ? tank.x + jormLayout.inset + 26 : jormLayout.head.x;
+        swimmer.y = jormLayout.head.y;
+        swimmer.vx = 0;
+        swimmer.vy = 0;
+        swimmer.facing = altCorner ? 1 : jormLayout.head.facing;
+        swimmer.radius = radius;
+        swimmer.hitRadius = jormLayout.head.hitRadius;
+      } else {
+        swimmer.radius = radius;
+        swimmer.hitRadius = hitRadius;
+      }
       swimmer.speciesId = fish.speciesId;
       swimmer.size = Number.isFinite(fish.cm) && fish.cm > 0 ? fish.cm : maxCm;
       swimmer.affection = affectionLevel(fish.affection);
@@ -126,15 +193,17 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
       swimmer.personality = fish.personality;
       swimmer.affectionPoints = Number(fish.affection) || 0;
     }
-    if (resized) {
+    if (resized || borderChanged) {
       activity = null;
       sleepingPair = null;
       for (const crumb of food) Object.assign(crumb, within(crumb, 3));
     }
   }
 
-  function nearest(point, range) {
-    return [...swimmers.values()].map((fish) => ({ fish, distance: distance(fish, point) }))
+  function nearest(point, range, includeBorder = false) {
+    return [...swimmers.values()]
+      .filter((fish) => includeBorder || !isBorderSerpent(fish))
+      .map((fish) => ({ fish, distance: distance(fish, point) }))
       .filter((item) => item.distance <= range).sort((a, b) => a.distance - b.distance).map((item) => item.fish);
   }
 
@@ -183,6 +252,7 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
     }
     if (speed > FAST_TOUCH_SPEED) {
       for (const fish of swimmers.values()) {
+        if (isBorderSerpent(fish)) continue;
         if (distanceToStroke(fish, pointer, to) > fish.hitRadius + 8) continue;
         fish.fastTouchUntil = time + 0.2;
         fish.fastTouchSpeed = speed;
@@ -192,7 +262,7 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
       pointer.rubbing = null;
       pointer.turns = 0;
     } else if (speed <= SLOW_TOUCH_SPEED) {
-      const fish = nearest(to, 42).find((item) => distance(item, to) <= item.hitRadius + 8);
+      const fish = nearest(to, 48, true).find((item) => distance(item, to) <= item.hitRadius + 8);
       if (fish?.uid !== pointer.rubbing) {
         pointer.rubbing = fish?.uid ?? null;
         pointer.turns = 0;
@@ -205,7 +275,7 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
         pointer.petted.add(fish.uid);
         fish.action = 'petted';
         fish.actionUntil = time + 1.35;
-        fish.goal = within(to, fish.radius);
+        if (!isBorderSerpent(fish)) fish.goal = within(to, fish.radius);
         emit('petted', fish, { personality: fish.personality });
       }
     } else {
@@ -219,8 +289,10 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
     if (!pointer) return;
     const point = { x, y };
     if (!toyMode && time - pointer.since < 0.22 && pointer.travel + distance(pointer, point) < 9) {
-      const hit = nearest(point, 40).find((fish) => distance(fish, point) <= fish.hitRadius + 9);
-      if (hit && !awake(hit) && hit.affection < AQUARIUM_AFFECTION.approachLevel) reactToFastMove(hit, point);
+      const hit = nearest(point, 48, true).find((fish) => distance(fish, point) <= fish.hitRadius + 9);
+      if (hit && !awake(hit) && !isBorderSerpent(hit) && hit.affection < AQUARIUM_AFFECTION.approachLevel) {
+        reactToFastMove(hit, point);
+      }
       for (const fish of nearest(point, NEAR_POINTER).filter((item) => item.affection >= AQUARIUM_AFFECTION.approachLevel).slice(0, 2)) {
         awake(fish);
         fish.returnTo = within(point, fish.radius);
@@ -258,7 +330,7 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
   function startSocial(activeBonds) {
     if (time < nextSocial) return;
     nextSocial = time + 10 + rng() * 10;
-    const eligible = [...swimmers.values()].filter((fish) => fish.state === 'wander');
+    const eligible = [...swimmers.values()].filter((fish) => !isBorderSerpent(fish) && fish.state === 'wander');
     if (decor?.id === 'shell_castle') {
       const small = eligible.filter((fish) => fish.hitRadius <= 17);
       if (small.length) small[Math.floor(rng() * small.length)].hideUntil = time + 8;
@@ -276,7 +348,7 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
 
   function startEvent() {
     if (time < nextEvent) return;
-    const eligible = [...swimmers.values()].filter((fish) => ['wander', 'pair', 'hide'].includes(fish.state));
+    const eligible = [...swimmers.values()].filter((fish) => !isBorderSerpent(fish) && ['wander', 'pair', 'hide'].includes(fish.state));
     if (!eligible.length) return;
     nextEvent = time + 60 + rng() * 60;
     const fish = eligible[Math.floor(rng() * eligible.length)];
@@ -289,7 +361,7 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
   function startActivity() {
     if (activity || time < nextActivity) return;
     nextActivity = time + 16 + rng() * 12;
-    const eligible = [...swimmers.values()].filter((fish) => fish.state === 'wander' &&
+    const eligible = [...swimmers.values()].filter((fish) => !isBorderSerpent(fish) && fish.state === 'wander' &&
       fish.pairUntil <= time && fish.hideUntil <= time && fish.eventUntil <= time);
     const choices = [];
     if (eligible.length >= 2) {
@@ -331,7 +403,7 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
       sleepingPair = null;
       return;
     }
-    const canSleepTogether = (fish) => fish && fish.affection >= AQUARIUM_AFFECTION.approachLevel && time >= fish.awakeUntil;
+    const canSleepTogether = (fish) => fish && !isBorderSerpent(fish) && fish.affection >= AQUARIUM_AFFECTION.approachLevel && time >= fish.awakeUntil;
     if (sleepingPair && [sleepingPair.a, sleepingPair.b].every((uid) => canSleepTogether(swimmers.get(uid)))) return;
     sleepingPair = null;
     const eligible = [...swimmers.values()].filter(canSleepTogether);
@@ -372,9 +444,10 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
       }
       return { state: kind, goal, speed: 39, mood: 'calm', interaction: arrived ? kind : null };
     }
+    const b = activeBounds();
     const center = within(decor, fish.radius);
-    const rx = Math.min(42, center.x - tank.x - fish.radius, tank.x + tank.width - center.x - fish.radius);
-    const ry = Math.min(31, center.y - tank.y - fish.radius, tank.y + tank.height - center.y - fish.radius);
+    const rx = Math.min(42, center.x - b.x - fish.radius, b.x + b.width - center.x - fish.radius);
+    const ry = Math.min(31, center.y - b.y - fish.radius, b.y + b.height - center.y - fish.radius);
     const theta = fish.orbit + time * 0.95;
     return { state: kind, goal: { x: center.x + Math.cos(theta) * Math.max(0, rx),
       y: center.y + Math.sin(theta) * Math.max(0, ry) }, speed: 47, mood: 'curious', interaction: kind };
@@ -489,7 +562,7 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
         return { state: 'sleeping', goal: spot, speed: 24, mood: 'sleepy',
           interaction: 'sleep_together', partnerUid: partner.uid };
       }
-      return { state: 'sleeping', goal: { x: fish.x + Math.sin(time * 0.7 + fish.orbit) * 8, y: tank.y + tank.height * 0.84 },
+      return { state: 'sleeping', goal: { x: fish.x + Math.sin(time * 0.7 + fish.orbit) * 8, y: activeBounds().y + activeBounds().height * 0.84 },
         speed: 14, mood: 'sleepy' };
     }
     const ambient = !night && activityMotion(fish);
@@ -513,13 +586,14 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
       return { state: 'event', goal: orbit(fish.goal, fish, 24, 3.2), speed: 56, mood: 'happy', event: 'chase_tail' };
     }
     if (fish.personality === 'curious' && cycle >= 9) {
-      const edge = fish.uid.length % 2 ? tank.x : tank.x + tank.width;
+      const b = activeBounds();
+      const edge = fish.uid.length % 2 ? b.x : b.x + b.width;
       return { state: 'curious', goal: within({ x: edge, y: fish.goal.y }, fish.radius),
         lookAt: { x: edge, y: fish.y }, speed: 38, mood: 'curious' };
     }
     if (fish.personality === 'clingy') {
       const leader = [...swimmers.values()].reduce((best, other) =>
-        other !== fish && other.affectionPoints >= 30 && other.affectionPoints > (best?.affectionPoints ?? -1)
+        other !== fish && !isBorderSerpent(other) && other.affectionPoints >= 30 && other.affectionPoints > (best?.affectionPoints ?? -1)
           ? other : best, null);
       if (leader) {
         const gap = fish.radius + leader.radius + 10;
@@ -528,7 +602,7 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
       }
     }
     if (fish.personality === 'lazy' && cycle >= 7) {
-      return { state: 'wander', goal: { x: fish.goal.x, y: tank.y + tank.height * 0.88 }, speed: 18, mood: 'sleepy' };
+      return { state: 'wander', goal: { x: fish.goal.x, y: activeBounds().y + activeBounds().height * 0.88 }, speed: 18, mood: 'sleepy' };
     }
     if (time >= fish.nextWander || (time >= fish.restUntil && distance(fish, fish.goal) < 9)) {
       fish.goal = randomPoint(fish.radius);
@@ -629,16 +703,80 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
     }
   }
 
+  function stepBorderSerpent(fish, dt, isNight, hasNormalSwimmers) {
+    updateTouch(fish, dt);
+    fish.vx = 0;
+    fish.vy = 0;
+    fish.interaction = null;
+    fish.interactionPartner = null;
+
+    if (time >= fish.blinkAt) {
+      fish.blinkUntil = time + 0.18;
+      fish.blinkAt = time + 3.4 + rng() * 4.8;
+    }
+
+    const petting = time < fish.actionUntil && fish.action === 'petted';
+    const hasFood = food.length > 0;
+    if (hasFood) {
+      fish.eatMouthUntil = Math.max(fish.eatMouthUntil || 0, time + 0.45);
+      // 鱼粮落到猫头附近，或缸里只有世界蛇且鱼粮沉到底部时吃掉一颗并发出 ate 事件
+      for (let i = food.length - 1; i >= 0; i -= 1) {
+        const crumb = food[i];
+        const nearHead = distance(fish, crumb) <= fish.hitRadius + 24;
+        const soloCatch = !hasNormalSwimmers && crumb.expire - time <= 11.5;
+        if (nearHead || soloCatch) {
+          food.splice(i, 1);
+          fish.eatMouthUntil = time + 0.85;
+          emit('ate', fish, { foodId: crumb.id });
+          break;
+        }
+      }
+    }
+
+    const eating = hasFood || time < (fish.eatMouthUntil || 0);
+    if (petting) {
+      fish.state = 'petted';
+      fish.mood = 'happy';
+      fish.yawn = 0;
+      fish.yawnUntil = 0;
+    } else if (eating) {
+      fish.state = 'eating';
+      fish.mood = 'excited';
+      fish.yawn = 0;
+      fish.yawnUntil = 0;
+    } else if (isNight && time >= fish.awakeUntil) {
+      fish.state = 'sleeping';
+      fish.mood = 'sleepy';
+      fish.yawn = 0;
+      fish.yawnUntil = 0;
+    } else {
+      fish.state = 'rest';
+      fish.mood = 'calm';
+      // 慢慢打哈欠（约每 7~11 秒打一次 2.4 秒的舒缓哈欠）
+      if (time >= (fish.yawnAt || 0) && time >= (fish.yawnUntil || 0)) {
+        fish.yawnUntil = time + 2.4;
+        fish.yawnAt = fish.yawnUntil + 7 + rng() * 4;
+      }
+      if (time < (fish.yawnUntil || 0)) {
+        const p = clamp(1 - (fish.yawnUntil - time) / 2.4, 0, 1);
+        fish.yawn = Math.sin(p * Math.PI);
+      } else {
+        fish.yawn = 0;
+      }
+    }
+  }
+
   function update(dt, { hourOfDay = new Date(now()).getHours(), activeBonds = [], decor: item = null } = {}) {
     const step = clamp(dt, 0, 0.1);
     if (!step) return;
     time += step;
     const night = hourOfDay >= 22 || hourOfDay < 6;
+    const b = activeBounds();
     const decorId = typeof item === 'string' ? item : item?.id;
-    decor = decorId ? { id: decorId, x: item?.x ?? tank.x + tank.width * 0.74, y: item?.y ?? tank.y + tank.height * 0.78 } : null;
+    decor = decorId ? { id: decorId, x: item?.x ?? b.x + b.width * 0.74, y: item?.y ?? b.y + b.height * 0.78 } : null;
     for (let i = food.length - 1; i >= 0; i -= 1) {
       if (food[i].expire <= time) food.splice(i, 1);
-      else food[i].y = Math.min(tank.y + tank.height - Math.min(4, tank.height / 2), food[i].y + 25 * step);
+      else food[i].y = Math.min(b.y + b.height - Math.min(4, b.height / 2), food[i].y + 25 * step);
     }
     const close = pointer && !toyMode ? nearest(pointer, NEAR_POINTER) : [];
     const follow = pointer && time - pointer.movedAt < 0.2 && pointer.speed >= 12 && pointer.speed <= SLOW_TOUCH_SPEED;
@@ -668,10 +806,15 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
     }
     updateSleepingPair(night);
 
-    // 所有鱼先选目标再移动，同一颗饵在本帧只结算一次。
+    // 所有鱼先选目标再移动，同一颗饵在本帧只结算一次。世界蛇沿四边盘绕，不参与普通鱼游动与碰撞。
     const contenders = new Map();
     const motions = [];
+    const borderSerpents = [];
     for (const fish of swimmers.values()) {
+      if (isBorderSerpent(fish)) {
+        borderSerpents.push(fish);
+        continue;
+      }
       updateTouch(fish, step);
       const motion = chooseMotion(fish, nearby, followers, sleepOverride ?? sleepsAt(fish, hourOfDay), toy, chasers);
       fish.personalityEvent = motion.event;
@@ -687,6 +830,9 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
     resolveContacts(pairs);
     if (toy) for (const { fish } of motions) tryHitToy(fish, toy);
     for (const [crumb, group] of contenders) resolveFood(crumb, group);
+    for (const serpent of borderSerpents) {
+      stepBorderSerpent(serpent, step, sleepOverride ?? sleepsAt(serpent, hourOfDay), motions.length > 0);
+    }
     if (activity?.kind === 'gaze') observePair(activity, 'gaze');
     observePair(sleepingPair, 'sleeping');
   }
@@ -694,7 +840,7 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
   function getFishView(uid) {
     const f = swimmers.get(uid);
     if (!f) return null;
-    return { uid, speciesId: f.speciesId, name: f.name, x: f.x, y: f.y, vx: f.vx, vy: f.vy, radius: f.radius,
+    const base = { uid, speciesId: f.speciesId, name: f.name, x: f.x, y: f.y, vx: f.vx, vy: f.vy, radius: f.radius,
       facing: f.facing, angle: f.angle, state: f.state, mood: f.mood,
       affectionLevel: f.affection, bestFriend: f.affection >= AQUARIUM_AFFECTION.bestFriendLevel,
       sleeping: f.state === 'sleeping', blink: f.state === 'sleeping' || time < f.blinkUntil,
@@ -706,6 +852,10 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
         : f.personalityEvent || (f.state === 'event' || (f.state === 'curious' && time < f.returnUntil && f.event === 'cuddle') ? f.event : null),
       personality: f.personality,
     };
+    if (isBorderSerpent(f)) {
+      return { ...base, borderSerpent: true, yawn: f.yawn || 0, tankInset: jormLayout ? jormLayout.inset : 0 };
+    }
+    return base;
   }
 
   return {
@@ -714,6 +864,7 @@ export function createAquariumLife({ rng = Math.random, now = Date.now } = {}) {
       for (const fish of swimmers.values()) fish.awakeUntil = 0;
     },
     sync, update, pointerDown, pointerMove, pointerUp, dropFood, getFishView, setToyMode, getToyView,
+    getSwimBounds: () => ({ ...activeBounds() }),
     isToyMode: () => toyMode,
     pointerCancel() { pointer = null; },
     getFishViews: () => [...swimmers.keys()].map(getFishView),

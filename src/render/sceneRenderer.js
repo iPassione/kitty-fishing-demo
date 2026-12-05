@@ -1,12 +1,13 @@
 // @ts-check
-import { eventFade } from '../core/fishingEvents.js?v=677b0b85';
-import { AUTO_FISHING, CATFISH_SPECIES, ROD_UPGRADES, getSpeciesById, getSpeciesForBiome } from '../core/catfishData.js?v=677b0b85';
-import { createAquariumLife } from '../core/aquariumLife.js?v=677b0b85';
+import { eventFade } from '../core/fishingEvents.js?v=e72585b2';
+import { AUTO_FISHING, CATFISH_SPECIES, ROD_UPGRADES, getSpeciesById, getSpeciesForBiome } from '../core/catfishData.js?v=e72585b2';
+import { createAquariumLife } from '../core/aquariumLife.js?v=e72585b2';
 import {
   getBobberImage,
   getCatfishImage,
   getDecorImage,
   getDockBasketImages,
+  getIceHoleImages,
   getLoadedImage,
   preloadImage,
   getMiscImage,
@@ -14,7 +15,7 @@ import {
   getSceneImage,
   getSceneImageForBiome,
   getWeatherSkyImage,
-} from './assetLoader.js?v=677b0b85';
+} from './assetLoader.js?v=e72585b2';
 import {
   KITTY_SEAT_Y,
   SIZE_CLASS_SCALES,
@@ -22,27 +23,36 @@ import {
   drawCatfish,
   drawRiggedKitty,
   resolveFishSizeClass,
-} from './catfishDraw.js?v=677b0b85';
-import { KittyAnimator, loadKittyRig } from './kittyRig.js?v=677b0b85';
-import { FISH_PET_LINES, KITTY_LINES } from '../core/dialogue.js?v=677b0b85';
-import { resolveFishFacePoints, sampleEyelidColor } from './fishFaceAnchors.js?v=677b0b85';
-import { CastCamera, getCastTrajectory, getFishingLinePoint, getLandingPerspective, getLineSag } from './castCamera.js?v=677b0b85';
-import { KITTY_IDLE } from '../core/fishingEngine.js?v=677b0b85';
+} from './catfishDraw.js?v=e72585b2';
+import { drawHollySprig, KittyAnimator, loadKittyRig } from './kittyRig.js?v=e72585b2';
+import { FISH_PET_LINES, KITTY_LINES } from '../core/dialogue.js?v=e72585b2';
+import { resolveFishFacePoints, sampleEyelidColor } from './fishFaceAnchors.js?v=e72585b2';
+import { CastCamera, getCastTrajectory, getFishingLinePoint, getLandingPerspective, getLineSag, projectIceCast } from './castCamera.js?v=e72585b2';
+import { FJORD_ID, ICE_HOLES, getIceLevel } from '../core/iceFishing.js?v=e72585b2';
+import { YULE_EVENT_ID } from '../core/seasonalEvents.js?v=e72585b2';
+import { KITTY_IDLE } from '../core/fishingEngine.js?v=e72585b2';
 import {
   DOCK_BASKET_CATCH_SECONDS, DOCK_BASKET_DROP_SECONDS, drawDockBasket, drawDockBasketCatch,
   drawDockBasketForeground, getDockBasketFill, getDockBasketPose,
-} from './dockBasket.js?v=677b0b85';
+} from './dockBasket.js?v=e72585b2';
 import {
   PET_GUIDE_DURATION,
   PET_GUIDE_REPLAY_DELAY,
   computeCastGuideFrame,
   computePetGuideFrame,
   computeReelGuideFrame,
+  computeToyGuideFrame,
   drawCastGhostChargeBar,
   drawGuidePaw,
   drawPawTrail,
   drawPetRewardOverlay,
-} from './guidePaw.js?v=677b0b85';
+} from './guidePaw.js?v=e72585b2';
+import {
+  JORMUNGANDR_ID,
+  drawAquariumJormungandrBody,
+  drawAquariumJormungandrHead,
+  drawJormungandrFishingCoils,
+} from './jormungandr.js?v=e72585b2';
 
 const AUTO_FISH_RELEASE = 0.28;
 
@@ -143,14 +153,24 @@ const ROD_STYLES = {
  */
 const ROD_GRIP_T = 0.12;
 
+// Traced just inside the Aurora Fjord artwork's open sky, in source-image coordinates.
+const FJORD_SKY_EDGE = [
+  [0.13, 0], [0.99, 0], [0.99, 0.095], [0.90, 0.119], [0.83, 0.151],
+  [0.77, 0.188], [0.70, 0.204], [0.63, 0.204], [0.56, 0.228], [0.46, 0.245],
+  [0.34, 0.246], [0.27, 0.229], [0.23, 0.195], [0.195, 0.143], [0.16, 0.089],
+];
+const FJORD_AURORA_CURTAINS = [
+  { color: '139,242,198', points: [[0.28, 0.151], [0.41, 0.131], [0.54, 0.098], [0.67, 0.069], [0.80, 0.073]] },
+  { color: '202,158,249', points: [[0.37, 0.202], [0.49, 0.178], [0.60, 0.159], [0.71, 0.129], [0.82, 0.099]] },
+];
+
 /**
- * 按 CSS object-fit: cover 等比绘制背景图，避免拉伸变形
- * @param {CanvasRenderingContext2D} ctx
+ * 计算等比铺满画布时的源图裁切，使叠层与背景使用同一坐标系。
  * @param {HTMLImageElement} img
  * @param {number} w
  * @param {number} h
  */
-function drawImageCover(ctx, img, w, h) {
+function getImageCoverCrop(img, w, h) {
   const raw = /** @type {any} */ (img);
   const iw = raw.naturalWidth ?? raw.width ?? 0;
   const ih = raw.naturalHeight ?? raw.height ?? 0;
@@ -169,6 +189,13 @@ function drawImageCover(ctx, img, w, h) {
     sh = iw / canvasRatio;
     sy = (ih - sh) * 0.5;
   }
+  return { sx, sy, sw, sh, iw, ih };
+}
+
+function drawImageCover(ctx, img, w, h) {
+  const crop = getImageCoverCrop(img, w, h);
+  if (!crop) return;
+  const { sx, sy, sw, sh } = crop;
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
 }
 
@@ -307,6 +334,9 @@ export class SceneRenderer {
     this.petGuideElapsed = 0;
     this.petGuideCooldown = 0;
     this.petGuidePressFired = false;
+    this.toyGuideActive = false;
+    this.toyGuideElapsed = 0;
+    this.toyGuidePrevPhase = '';
     this.showCastGuide = false;
     this.showReelGuide = false;
     this.controlBarY = null;
@@ -366,6 +396,9 @@ export class SceneRenderer {
     this.activeRodUpgradeFlash = null;
     this.lastReelPhase = '';
     this.castCamera = new CastCamera();
+    this.fjordIntroAge = 0;
+    this.fjordBiteHit = null;
+    this.fjordNeutralBackdrop = null;
     this.landingEffects = new WeakMap();
   }
 
@@ -381,13 +414,15 @@ export class SceneRenderer {
     this.aquariumTint = null;
   }
 
-  drawFishingEvent(event, width, waterTop) {
+  drawFishingEvent(event, width, waterTop, fjordEngine = null) {
     if (!event || event.id === 'bottle') return;
     const { ctx } = this;
     const { elapsed, duration, id } = event;
     ctx.save();
     ctx.globalAlpha = eventFade(event);
-    if (id === 'school') {
+    if (id === 'school' && fjordEngine) {
+      this.drawFjordFishSchool(fjordEngine, elapsed, width, this.height);
+    } else if (id === 'school') {
       ctx.fillStyle = 'rgba(40,105,113,0.6)';
       for (let i = 0; i < 24; i++) {
         const x = ((width * 1.4 - elapsed * 35 + i * 29) % (width * 1.4) + width * 1.4) % (width * 1.4) - width * 0.2;
@@ -438,6 +473,34 @@ export class SceneRenderer {
     ctx.restore();
   }
 
+  drawFjordFishSchool(engine, elapsed, w, h) {
+    const { ctx } = this;
+    for (const [index, hole] of ICE_HOLES.entries()) {
+      const level = getIceLevel(engine.iceHoles[index], engine.time);
+      const radius = hole.width * w * (0.32 - level * 0.075);
+      const x = hole.x * w;
+      const y = hole.y * h;
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(x, y, radius, radius * 0.46, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(160,221,238,.8)';
+      for (let i = 0; i < 3; i++) {
+        const travel = (elapsed * 0.82 + i * 0.31 + index * 0.4) % 1;
+        const px = x + (travel * 2.8 - 1.4) * radius;
+        const py = y + (i - 1) * radius * 0.22;
+        ctx.beginPath();
+        ctx.ellipse(px, py, radius * 0.29, radius * 0.12, 0, 0, Math.PI * 2);
+        ctx.moveTo(px - radius * 0.21, py);
+        ctx.lineTo(px - radius * 0.48, py - radius * 0.14);
+        ctx.lineTo(px - radius * 0.48, py + radius * 0.14);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
   getBobberCoords(engine) {
     const rodTipX = this.width * 0.45;
     const rodTipY = this.height * 0.28;
@@ -452,20 +515,24 @@ export class SceneRenderer {
     this.dockBasketCatchAge = 0;
   }
 
-  /** @param {import('../core/fishingEngine.js?v=677b0b85').FishingEngine} engine @param {import('../core/gameState.js?v=677b0b85').GameState} state @param {number} dt */
-  renderFishing(engine, state, dt, showFishingEvents = true, frameWeatherId = null) {
+  /** @param {import('../core/fishingEngine.js?v=e72585b2').FishingEngine} engine @param {import('../core/gameState.js?v=e72585b2').GameState} state @param {number} dt */
+  renderFishing(engine, state, dt, showFishingEvents = true, frameWeatherId = null, showFjordIntro = showFishingEvents) {
     const { ctx, width: w, height: h } = this;
     const waterTop = h * 0.44;
     const biomeId = state?.currentBiomeId || 'dandelion_creek';
+    const fjord = biomeId === FJORD_ID;
+    this.fjordBiteHit = null;
     const bgImg = getSceneImageForBiome(biomeId);
     const weatherId = frameWeatherId ?? state?.getCurrentWeather?.()?.id ?? 'sunny';
     const camera = this.castCamera.update(engine, dt, w, h);
+    const sweepingFjord = fjord && showFjordIntro && this.updateFjordIntro(camera, engine, dt, w, h);
     ctx.save();
     ctx.translate(camera.x, camera.y);
     ctx.scale(camera.scale, camera.scale);
 
     if (bgImg) {
-      drawImageCover(ctx, bgImg, w, h);
+      const neutral = fjord && weatherId !== 'starry' ? this.getFjordNeutralBackdrop(bgImg) : null;
+      drawImageCover(ctx, neutral || bgImg, w, h);
     } else if (biomeId === 'sakura_lake') {
       // 夕阳樱花湖：暖橘粉晚霞 + 粉青湖水 + 轻飘樱花瓣（花瓣在天空层之后绘制）
       this.drawSakuraBackdrop(engine.time, w, h, waterTop);
@@ -477,6 +544,13 @@ export class SceneRenderer {
       // 雾林深潭（GEM-01 程序化兜底背景）：晨雾森林 + 深青绿潭水 + 萤火微光
       this.drawMistyPoolBackdrop(engine.time, w, h, waterTop);
       this.drawMistyPoolFireflies(w, h, waterTop, engine.time);
+    } else if (fjord) {
+      const gradient = ctx.createLinearGradient(0, 0, 0, h);
+      gradient.addColorStop(0, '#162947');
+      gradient.addColorStop(0.44, '#385d83');
+      gradient.addColorStop(1, '#809ab9');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, w, h);
     } else if (biomeId === 'yunmeng_marsh') {
       this.drawYunmengBackdrop(w, h, waterTop);
     } else {
@@ -488,7 +562,7 @@ export class SceneRenderer {
     // 天气天空分层：雨 / 晚霞 / 星夜用独立天空图羽化融入上半部（缺失时保持原背景）
     // 樱花湖远山、蒲公英溪远岸属于前景剪影，天空只铺到它们上方，避免把岸线盖掉
     // 云梦泽保留原图的月亮和云海，天气仍用水面叠层表现。
-    if (biomeId !== 'yunmeng_marsh' && (weatherId === 'rainy' || weatherId === 'sunset' || weatherId === 'starry')) {
+    if (!fjord && biomeId !== 'yunmeng_marsh' && (weatherId === 'rainy' || weatherId === 'sunset' || weatherId === 'starry')) {
       const skyInset = biomeId === 'sakura_lake' ? 44 : biomeId === 'starlight_sea' ? 0 : 36;
       this.drawWeatherSky(weatherId, w, h, waterTop - skyInset);
     }
@@ -501,14 +575,20 @@ export class SceneRenderer {
     }
 
     // 水下猫猫鱼剪影（按当前海域鱼种立绘缓存生成、按体型缩放、稀有鱼在更深处）
-    this.drawUnderwaterShadows(biomeId, dt, engine.time, w, h, waterTop);
+    if (fjord) {
+      this.drawFjordAtmosphere(weatherId, w, h, engine.time, bgImg);
+      this.drawFjordIceHoles(engine, w, h);
+    } else {
+      this.drawUnderwaterShadows(biomeId, dt, engine.time, w, h, waterTop);
+    }
 
-    if (showFishingEvents) this.drawFishingEvent(engine.fishingEvents?.getActive(), w, waterTop);
+    if (showFishingEvents) this.drawFishingEvent(engine.fishingEvents?.getActive(), w, waterTop, fjord ? engine : null);
 
     // 3. 绘本风木质码头（ART-06）：优先 assets/scenes/pier_wood.png，缺失时回退带木纹的手绘码头。
     //    甲板顶面 deckY 就是小猫坐垫线，木纹和码头前沿都按这条线定位，小猫因此不悬空。
     const deckY = waterTop + 16;
-    this.drawPier(deckY, w);
+    this.drawPier(deckY, w, fjord);
+    if (fjord && season?.id === YULE_EVENT_ID) this.drawYuleDock(w, deckY, engine.time);
     if (weatherId === 'rainy') this.drawRainStreaks(engine.time, w, h);
     this.dockBasketHit = null;
     const autoCast = engine.autoFishingCast;
@@ -553,7 +633,7 @@ export class SceneRenderer {
     const autoVisual = engine.getAutoCastVisual?.();
     const kittyBusy = Boolean(this.kitty && (this.kitty.pointer || this.kitty.purring));
     const castDemo =
-      showFishingEvents && this.showCastGuide && engine.phase === 'idle' && !autoCast && !kittyBusy
+      showFishingEvents && !sweepingFjord && this.showCastGuide && engine.phase === 'idle' && !autoCast && !kittyBusy
         ? computeCastGuideFrame(this.castGuideElapsed, w * 0.5, controlBarY - 34)
         : null;
     let demoVisual = null;
@@ -566,15 +646,18 @@ export class SceneRenderer {
         isHolding: true,
       };
     } else if (castDemo && (castDemo.phase === 'release' || castDemo.phase === 'fade')) {
+      const distance = 0.78;
       demoVisual = {
         ...engine,
         phase: castDemo.castProgress < 1 ? 'casting' : 'waiting',
         castProgress: castDemo.castProgress,
         castEase: castDemo.castProgress,
-        castDistance: 0.78,
-        chargePower: 0.78,
-        bobberDepth: 0.48 + 0.78 * 0.3,
+        castDistance: distance,
+        chargePower: distance,
+        bobberDepth: 0.48 + distance * 0.3,
         isHolding: false,
+        // The guide's throw takes about 0.94 s. Reserve the last 30% for the 0.28 s ice slide.
+        ...(fjord ? projectIceCast(castDemo.castProgress, distance, 0.7) : {}),
       };
     }
     const activeVisual = autoCast ? autoVisual : demoVisual || engine;
@@ -598,6 +681,7 @@ export class SceneRenderer {
     const tip = { x: rod.tipX, y: rod.tipY };
     const bobberSource = autoVisual ? {
       ...autoVisual, phase: autoVisual.phase === 'biting' ? 'waiting' : autoVisual.phase,
+      ...(fjord ? projectIceCast(autoVisual.castProgress, autoVisual.castDistance, 0.8) : {}),
     } : demoVisual || engine;
     const bobber = getCastTrajectory(bobberSource, w, h, tip);
     const cycle = autoCast || retraction;
@@ -643,7 +727,19 @@ export class SceneRenderer {
       }
       ctx.stroke();
 
-      // 涟漪
+      // 冰层挡住水面涟漪，越冻窄的洞露出的水面越小。
+      const ice = fjord ? ICE_HOLES[bobberSource.castIceHole] : null;
+      if (ice) {
+        const level = getIceLevel(engine.iceHoles[bobberSource.castIceHole], engine.time);
+        const radius = ice.width * w * (0.32 - level * 0.075);
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(bobber.land.x, bobber.land.y, radius, radius * 0.46, 0, 0, Math.PI * 2);
+        ctx.clip();
+        if (!autoVisual && demoVisual?.phase === 'waiting') {
+          this.drawCastGuideRipple(bobber.land.x, bobber.land.y, castDemo.splashProgress, radius);
+        }
+      }
       for (const rp of engine.ripples) {
         const landing = this.landingEffects.get(rp);
         const radius = rp.r * (landing?.ripple ?? 1);
@@ -655,6 +751,27 @@ export class SceneRenderer {
         ctx.stroke();
       }
       ctx.globalAlpha = 1;
+      if (ice) ctx.restore();
+
+      // GEM-26：世界蛇咬钩/遛鱼时在冰洞周围露出弯曲蛇身，随遛鱼进度一圈圈收紧盘绕
+      const jormBiting =
+        engine.phase === 'biting' &&
+        (engine.activeSpecies?.id === JORMUNGANDR_ID || engine.nextCatchOverride?.species?.id === JORMUNGANDR_ID);
+      const jormReeling = engine.phase === 'reeling' && engine.activeSpecies?.id === JORMUNGANDR_ID;
+      if (!autoVisual && (jormBiting || jormReeling)) {
+        const coilCenter = bobber.land || { x: bobX, y: bobY };
+        const holeRadius = ice ? ice.width * w * 0.42 : 36;
+        drawJormungandrFishingCoils(ctx, {
+          cx: coilCenter.x,
+          cy: coilCenter.y,
+          holeRadius,
+          phase: engine.phase,
+          reelProgress: engine.reelProgress || 0,
+          struggleLevel: engine.struggleLevel || 0,
+          time: engine.time,
+          golden: Boolean(engine.activeCatchOverride?.golden || engine.nextCatchOverride?.golden),
+        });
+      }
 
       // 浮漂：优先按本竿锁定的鱼饵绘制贴图，无图时差异化手绘
       const baitId = (!autoVisual && engine.castBait?.id) || state.selectedBaitId || 'yarn_ball';
@@ -663,8 +780,8 @@ export class SceneRenderer {
         this.drawAutoLiftSplash(bobber.land.x, bobber.land.y, (rise - 0.26) / 0.56);
       }
 
-      // 钓起瞬间的水面鱼跃表现（含金色个体的暖金光晕与闪光粒子）
-      if (engine.phase === 'caught' && engine.caughtResult?.species) {
+      // 钓起瞬间的水面鱼跃表现（含金色个体的暖金光晕与闪光粒子；世界蛇由全屏绕屏演出接管）
+      if (engine.phase === 'caught' && engine.caughtResult?.species && engine.caughtResult.species.id !== JORMUNGANDR_ID) {
         const leapY = bobY - 22 - Math.abs(Math.sin(engine.time * 4.8)) * 10;
         drawCatfish(ctx, engine.caughtResult.species, bobX, leapY, 1.05, engine.time, 1, {
           golden: Boolean(engine.caughtResult.golden),
@@ -674,6 +791,11 @@ export class SceneRenderer {
 
     // 咬钩感叹号
     if (engine.phase === 'biting') {
+      if (fjord) {
+        const x = camera.x + bobX * camera.scale;
+        const y = camera.y + bobY * camera.scale;
+        this.fjordBiteHit = { x: x - 24, y: y - 56, w: 48, h: 80 };
+      }
       ctx.save();
       ctx.translate(bobX, bobY - 34);
       ctx.fillStyle = '#ffbe5c';
@@ -728,7 +850,7 @@ export class SceneRenderer {
     }
 
     // 4.5 天气整体氛围滤镜 + 水面细节（雨点涟漪 / 金色水波 / 星芒倒影）
-    this.drawWeatherOverlay(weatherId, engine.time, w, h, waterTop);
+    if (!fjord) this.drawWeatherOverlay(weatherId, engine.time, w, h, waterTop);
     ctx.restore();
 
     // 5. 蓄力条 / 遛鱼张力条 / 提示语（GEM-21 跟踪鱼竿升级后首次遛鱼的闪光与飘字）
@@ -748,17 +870,7 @@ export class SceneRenderer {
       }
       this.castGuidePrevPhase = castDemo.phase;
       // 落水瞬间的示范涟漪（配合毛线球落水）
-      if (castDemo.splashProgress > 0.01 && castDemo.splashProgress < 0.99) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(255, 250, 240, 0.85)';
-        ctx.globalAlpha = (1 - castDemo.splashProgress) * 0.85;
-        ctx.lineWidth = 2;
-        const sr = 8 + castDemo.splashProgress * 26;
-        ctx.beginPath();
-        ctx.ellipse(bobX, bobY, sr, sr * 0.42, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
+      if (!fjord) this.drawCastGuideRipple(bobX, bobY, castDemo.splashProgress);
       // 蓄力阶段使用与实操完全同位置、同样式的真实蓄力条
       if (castDemo.phase === 'hold' && castDemo.chargeFill > 0.01) {
         this.drawChargeBar(ctx, w * 0.5, controlBarY, castDemo.chargeFill);
@@ -901,6 +1013,277 @@ export class SceneRenderer {
     }
   }
 
+  updateFjordIntro(camera, engine, dt, w, h) {
+    const duration = 2.3;
+    if (this.fjordIntroAge >= duration || engine.phase !== 'idle' || engine.autoFishingCast) return false;
+    this.fjordIntroAge = Math.min(duration, this.fjordIntroAge + dt);
+    const progress = this.fjordIntroAge / duration;
+    const envelope = Math.sin(Math.PI * progress);
+    const zoom = 0.19 * envelope;
+    camera.scale += zoom;
+    camera.x -= w * zoom * (0.46 + progress * 0.44);
+    camera.y -= h * zoom * (0.82 - progress * 0.46);
+    return true;
+  }
+
+  drawCastGuideRipple(x, y, progress, iceRadius = null) {
+    if (progress <= 0.01 || progress >= 0.99) return;
+    const { ctx } = this;
+    const radius = iceRadius === null ? 8 + progress * 26 : iceRadius * (0.25 + progress * 0.7);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 250, 240, 0.85)';
+    ctx.globalAlpha = (1 - progress) * 0.85;
+    ctx.lineWidth = iceRadius === null ? 2 : 1.35;
+    ctx.beginPath();
+    ctx.ellipse(x, y, radius, radius * 0.42, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  getFjordNeutralBackdrop(image) {
+    if (this.fjordNeutralBackdrop?.source === image) return this.fjordNeutralBackdrop.canvas;
+    this.fjordNeutralBackdrop = { source: image, canvas: null };
+    const iw = image.naturalWidth || image.width;
+    const ih = image.naturalHeight || image.height;
+    if (!iw || !ih) return null;
+    const scale = Math.min(1, 1200 / Math.max(iw, ih));
+    const w = Math.round(iw * scale);
+    const h = Math.round(ih * scale);
+    try {
+      const canvas = createOffscreenCanvas(w, h);
+      const ctx = canvas?.getContext('2d');
+      if (!ctx?.getImageData || !ctx?.putImageData) return null;
+      ctx.drawImage(image, 0, 0, w, h);
+      const pixels = ctx.getImageData(0, 0, w, h);
+      const { data } = pixels;
+      // The original artwork stays in the aurora slot. Remove the painted green/purple
+      // highlights from the sky and ice for other weather, leaving windows and snow intact.
+      for (let y = 0, i = 0; y < h; y++) {
+        const sky = Math.max(0, Math.min(1, (0.34 - y / h) / 0.09));
+        const ice = Math.max(0, Math.min(1, (y / h - 0.35) / 0.04, (0.78 - y / h) / 0.16));
+        for (let x = 0; x < w; x++, i += 4) {
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const chroma = Math.max(g - 0.82 * b - 0.08 * r, r - 0.79 * g - 0.12 * b);
+          const weight = Math.min(1, Math.max(0, chroma) / 12) *
+            Math.min(1, Math.max(0, (b - r + 6) / 16)) * Math.max(sky, ice);
+          const light = r * 0.28 + g * 0.43 + b * 0.29;
+          // Flatten the bright curtains in the sky, while keeping the ice grain.
+          const muted = light - (light - 64) * sky * 0.42 - ice * 15;
+          data[i] += (muted * 0.74 - r) * weight;
+          data[i + 1] += (muted * 0.94 - g) * weight;
+          data[i + 2] += (muted * 1.20 + 15 - b) * weight;
+        }
+      }
+      ctx.putImageData(pixels, 0, 0);
+      this.fjordNeutralBackdrop.canvas = canvas;
+      return canvas;
+    } catch {
+      // Some mini-game canvases do not provide a readable bitmap.
+      return null;
+    }
+  }
+
+  drawFjordAtmosphere(weatherId, w, h, time, backdrop) {
+    const { ctx } = this;
+    if (weatherId !== 'starry') {
+      const wash = ctx.createLinearGradient(0, 0, 0, h);
+      const tint = weatherId === 'rainy' ? ['71,93,118', 'rgba(87,108,129,.42)', 'rgba(53,75,102,.18)']
+        : weatherId === 'sunset' ? ['117,102,141', 'rgba(238,162,147,.29)', 'rgba(103,90,139,.14)']
+          : ['82,127,169', 'rgba(198,222,241,.30)', 'rgba(132,177,213,.09)'];
+      // Feather the weather down through the mountains to the ice.
+      const hasNeutral = Boolean(this.fjordNeutralBackdrop?.canvas);
+      wash.addColorStop(0, `rgba(${tint[0]},${hasNeutral ? 0.74 : 0.90})`);
+      wash.addColorStop(0.20, `rgba(${tint[0]},${hasNeutral ? 0.70 : 0.81})`);
+      wash.addColorStop(0.34, tint[1]);
+      wash.addColorStop(1, tint[2]);
+      ctx.fillStyle = wash;
+      ctx.fillRect(0, 0, w, h);
+      if (weatherId === 'rainy') {
+        ctx.strokeStyle = 'rgba(216,234,246,.46)';
+        ctx.lineWidth = 1.15;
+        for (let i = 0; i < 14; i++) {
+          const phase = (time * (0.75 + (i % 3) * 0.1) + i * 0.27) % 1;
+          const x = w * ((i * 0.236 + 0.04) % 1);
+          const y = h * (0.42 + (i * 0.073 % 0.38));
+          const radius = 2 + phase * 12;
+          ctx.globalAlpha = (1 - phase) * 0.8;
+          ctx.beginPath();
+          ctx.ellipse(x, y, radius, radius * 0.23, 0, 0, 2 * Math.PI);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+      return;
+    }
+    const crop = backdrop ? getImageCoverCrop(backdrop, w, h) : null;
+    const art = crop ? { x: -crop.sx * w / crop.sw, y: -crop.sy * h / crop.sh,
+      w: crop.iw * w / crop.sw, h: crop.ih * h / crop.sh } : { x: 0, y: 0, w, h };
+    this.drawFjordSkyLight(time, art);
+
+    ctx.save();
+    const iceTop = art.y + art.h * 0.374;
+    ctx.beginPath();
+    ctx.rect(0, iceTop, w, Math.max(0, h - iceTop));
+    ctx.clip();
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 2; i++) {
+      const x = w * (0.37 + i * 0.36 + 0.06 * Math.sin(time * 0.51 + i));
+      const y = h * (0.43 + i * 0.09);
+      const radius = w * 0.34;
+      const sheen = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      sheen.addColorStop(0, i === 0 ? 'rgba(114,228,183,.29)' : 'rgba(185,158,255,.23)');
+      sheen.addColorStop(1, 'rgba(132,204,226,0)');
+      ctx.fillStyle = sheen;
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+      // The reflected light breaks into short strokes along the grain of the ice.
+      ctx.strokeStyle = i ? '#c4a7ff' : '#96efc9';
+      ctx.lineWidth = 1.25;
+      for (let j = 0; j < 7; j++) {
+        const wave = Math.sin(time * 1.4 + j * 0.85 + i);
+        const rx = x + w * (wave * 0.036 + (j % 3 - 1) * 0.044);
+        const ry = y + j * h * 0.019;
+        const half = w * (0.03 + j * 0.003 + 0.008 * wave);
+        ctx.globalAlpha = (0.11 + wave * 0.07) * (1 - j / 9);
+        ctx.beginPath();
+        ctx.moveTo(rx - half, ry);
+        ctx.lineTo(rx + half, ry);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+  }
+
+  drawFjordSkyLight(time, art) {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(art.x, art.y);
+    ctx.scale(art.w, art.h);
+    ctx.beginPath();
+    FJORD_SKY_EDGE.forEach(([x, y], i) => i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
+    ctx.closePath();
+    ctx.clip();
+    ctx.globalCompositeOperation = 'screen';
+    for (const { color, points } of FJORD_AURORA_CURTAINS) {
+      points.forEach(([x, y], i) => {
+        const wave = Math.sin(time * 1.15 + i * 0.8 + y * 12);
+        ctx.save();
+        ctx.translate(x + wave * 0.014, y - wave * 0.009);
+        ctx.rotate(-0.21 + i * 0.045);
+        ctx.scale(0.10, 0.034);
+        const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        glow.addColorStop(0, `rgba(${color},${0.20 + wave * 0.075})`);
+        glow.addColorStop(0.42, `rgba(${color},.10)`);
+        glow.addColorStop(1, `rgba(${color},0)`);
+        ctx.fillStyle = glow;
+        ctx.fillRect(-1, -1, 2, 2);
+        ctx.restore();
+      });
+    }
+    ctx.restore();
+  }
+
+  drawFjordIceHoles(engine, w, h) {
+    const { ctx } = this;
+    const sprites = getIceHoleImages();
+    for (const [index, hole] of ICE_HOLES.entries()) {
+      const state = engine.iceHoles?.[index];
+      const level = getIceLevel(state, engine.time);
+      const x = w * hole.x;
+      const y = h * hole.y;
+      const width = w * hole.width;
+      const upper = sprites[level];
+      const lower = sprites[state?.previousLevel ?? 0];
+      const age = engine.time - (state?.lastCast ?? -Infinity);
+      const blend = Math.min(1, age / 0.68);
+      if (upper) {
+        if (lower && lower !== upper && blend < 1) {
+          ctx.drawImage(lower, x - width / 2, y - width / 4, width, width / 2);
+          ctx.save();
+          ctx.globalAlpha *= blend;
+        }
+        ctx.drawImage(upper, x - width / 2, y - width / 4, width, width / 2);
+        if (lower && lower !== upper && blend < 1) ctx.restore();
+      } else {
+        for (const [r, color] of [[0.43, '#c1d9eb'], [0.36 - level * 0.086, '#254768']]) {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.ellipse(x, y, width * r, width * r * 0.48, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      this.drawFjordFrost(x, y, width, level, state?.previousLevel, age);
+    }
+  }
+
+  drawFjordFrost(x, y, width, level, previousLevel, age) {
+    if (!level) return;
+    const { ctx } = this;
+    const growing = level > previousLevel && age < 0.85;
+    const progress = growing ? Math.max(0, age / 0.85) : 1;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let ring = 0; ring < level; ring++) {
+      const edge = growing && ring === level - 1;
+      const radius = width * (0.45 - 0.054 * ring + (edge ? 0.115 * (1 - progress) : 0));
+      const sweep = (edge ? 0.35 + progress * 0.72 : 1.07);
+      for (const angle of [0.36, Math.PI + 0.36]) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, radius, radius * 0.48, 0, angle - sweep / 2, angle + sweep / 2);
+        ctx.strokeStyle = 'rgba(33,72,106,.79)';
+        ctx.lineWidth = Math.max(2.6, width * 0.078);
+        ctx.stroke();
+        ctx.strokeStyle = edge ? '#f1fdff' : '#bfe9fa';
+        ctx.lineWidth = Math.max(1.4, width * 0.04);
+        ctx.stroke();
+      }
+      if (edge) {
+        ctx.globalAlpha = Math.sin(Math.PI * progress) * 0.94;
+        ctx.strokeStyle = '#f8feff';
+        ctx.lineWidth = 1.5;
+        for (const angle of [0.32, 0.78, Math.PI + 0.43, Math.PI + 0.92]) {
+          const px = x + Math.cos(angle) * radius * 1.18;
+          const py = y + Math.sin(angle) * radius * 0.64;
+          ctx.beginPath();
+          ctx.moveTo(px - 2.6, py);
+          ctx.lineTo(px + 2.6, py);
+          ctx.moveTo(px, py - 2.6);
+          ctx.lineTo(px, py + 2.6);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  drawYuleDock(w, deckY, time) {
+    const { ctx } = this;
+    const left = w * 0.075;
+    const right = w * 0.46;
+    const y = deckY + w * 0.064;
+    ctx.save();
+    ctx.strokeStyle = '#47654c';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(left, y);
+    ctx.quadraticCurveTo((left + right) / 2, y + 21, right, y);
+    ctx.stroke();
+    for (const [index, x] of [left, (left + right) / 2, right].entries()) {
+      drawHollySprig(ctx, x, y + (index === 1 ? 10 : 0), w / 960);
+    }
+    ctx.fillStyle = 'rgba(251,243,255,.76)';
+    for (let i = 0; i < 27; i++) {
+      const x = (w * (i * 0.618 % 1) + 9 * Math.sin(time + i) + w) % w;
+      const y = (i * 97 + time * (8 + i % 4)) % (this.height * 0.59);
+      ctx.beginPath();
+      ctx.arc(x, y, 0.8 + (i % 4) * 0.23, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   // ---------- ART-06：绘本风木质码头 ----------
 
   /**
@@ -910,9 +1293,9 @@ export class SceneRenderer {
    * @param {number} deckY 甲板顶面 y（= 小猫坐垫线）
    * @param {number} w
    */
-  drawPier(deckY, w) {
+  drawPier(deckY, w, fjord = false) {
     const { ctx } = this;
-    const img = getPierImage();
+    const img = getPierImage(fjord);
     if (img) {
       const raw = /** @type {any} */ (img);
       const iw = raw.naturalWidth ?? raw.width ?? 0;
@@ -920,7 +1303,7 @@ export class SceneRenderer {
       if (iw > 0 && ih > 0) {
         const destW = w * PIER_WIDTH;
         const destH = destW * (ih / Math.max(1, iw));
-        ctx.drawImage(img, PIER_LEFT, deckY - destH * PIER_DECK_TOP, destW, destH);
+        ctx.drawImage(img, PIER_LEFT, deckY - destH * (fjord ? 0.46 : PIER_DECK_TOP), destW, destH);
         return;
       }
     }
@@ -1456,7 +1839,7 @@ export class SceneRenderer {
   /**
    * 获取（或离屏生成并缓存）某鱼种在指定海域色调下的纯色剪影画布。
    * 贴图加载完成后自动升级一次缓存，绝不每帧重绘离屏画布。
-   * @param {import('../core/catfishData.js?v=677b0b85').CatfishSpecies} sp
+   * @param {import('../core/catfishData.js?v=e72585b2').CatfishSpecies} sp
    * @param {string} tint
    * @returns {HTMLCanvasElement | null}
    */
@@ -1701,14 +2084,14 @@ export class SceneRenderer {
 
   /**
    * 渲染「喵鱼生态缸」场景（GEM-02：由 core/aquariumLife 驱动位置、行为与互动表现）
-   * @param {import('../core/gameState.js?v=677b0b85').GameState} state
+   * @param {import('../core/gameState.js?v=e72585b2').GameState} state
    * @param {number} dt
    * @param {number} time
    * @param {{
    *   aquariumLife?: ReturnType<typeof createAquariumLife> | null,
    *   hourOfDay?: number,
    *   weatherId?: string,
-   *   activeBonds?: ReturnType<import('../core/gameState.js?v=677b0b85').GameState['getActiveBonds']>,
+   *   activeBonds?: ReturnType<import('../core/gameState.js?v=e72585b2').GameState['getActiveBonds']>,
    *   photoWatermark?: boolean,
    * }} [opts]
    */
@@ -1793,6 +2176,25 @@ export class SceneRenderer {
     const season = state.getSeasonalEvent?.();
     this.drawSeasonalDecor(season, w, h, waterBounds.y, time);
 
+    // GEM-26：生态缸存在世界蛇时，先沿四边绘制绕缸蛇身，把其他鱼“抱在怀里”
+    const jormungandrEntries = [];
+    for (const fish of state.aquarium) {
+      if (fish.speciesId === JORMUNGANDR_ID) {
+        const view = life.getFishView(fish.uid);
+        if (view) jormungandrEntries.push({ fish, view });
+      }
+    }
+    if (jormungandrEntries.length > 0) {
+      const primaryJorm = jormungandrEntries[0];
+      drawAquariumJormungandrBody(ctx, waterBounds, {
+        time,
+        golden: Boolean(primaryJorm.fish.golden),
+        inset: primaryJorm.view.tankInset || 26,
+        headX: primaryJorm.view.x,
+        headY: primaryJorm.view.y,
+      });
+    }
+
     // 生态缸已装备摆件（睡莲小叶 / 纸灯笼 / 贝壳城堡），按可用水域定位不与底栏或陈列柜重叠
     this.drawAquariumDecor(state.equippedDecorId, time, w, h, waterBounds);
     if (season?.id === 'sakura_festival_2027') this.drawAquariumDecor('sakura_branch', time, w, h, waterBounds);
@@ -1827,20 +2229,70 @@ export class SceneRenderer {
       ctx.restore();
     }
 
-    // 读取 aquariumLife.getFishView(uid) 逐条绘制猫猫鱼与平滑过渡行为表现
+    // 读取 aquariumLife.getFishView(uid) 逐条绘制猫猫鱼与平滑过渡行为表现（世界蛇单独绘在角落猫头层）
     const liveUids = new Set();
     for (const fish of state.aquarium) {
       liveUids.add(fish.uid);
+      if (fish.speciesId === JORMUNGANDR_ID) continue;
       const view = life.getFishView(fish.uid);
       if (!view) continue;
       this.drawAquariumFishWithBehavior(fish, view, time, safeDt);
+    }
+    for (const entry of jormungandrEntries) {
+      const { fish, view } = entry;
+      const rawEnjoy = Number.isFinite(view.enjoyment) ? Math.max(0, Math.min(1, view.enjoyment)) : view.state === 'petted' ? 0.85 : 0;
+      const isPetting = view.state === 'petted' || rawEnjoy > 0.04;
+      const speedFactor = Math.min(1, (Number(view.petSpeed) || 0) / 160);
+      const targetTilt = isPetting ? (view.facing >= 0 ? 1 : -1) * (0.05 + 0.08 * rawEnjoy) : 0;
+      const targetSx = isPetting ? 1 + (0.015 + 0.03 * rawEnjoy) * Math.sin(time * 8) : 1;
+      const targetSy = isPetting ? 1 - (0.015 + 0.03 * rawEnjoy) * Math.sin(time * 8) : 1;
+      const targetPushX = isPetting && Number.isFinite(view.petDirection) ? Math.cos(view.petDirection) * (1.8 + 2.6 * rawEnjoy) * (0.5 + 0.5 * speedFactor) : 0;
+      const targetPushY = isPetting && Number.isFinite(view.petDirection) ? Math.sin(view.petDirection) * (1.4 + 2.0 * rawEnjoy) * (0.5 + 0.5 * speedFactor) : 0;
+      const targetBlush = isPetting ? Math.min(0.72, 0.14 + rawEnjoy * 0.58) : 0;
+      const targetSquint = isPetting && rawEnjoy > 0.2 ? Math.min(1, (rawEnjoy - 0.2) / 0.45) : 0;
+
+      let vis = this.fishVisuals.get(fish.uid);
+      if (!vis) {
+        vis = {
+          tilt: targetTilt,
+          sx: targetSx,
+          sy: targetSy,
+          offsetY: 0,
+          alpha: 1,
+          pushX: targetPushX,
+          pushY: targetPushY,
+          blushAlpha: targetBlush,
+          eyeSquint: targetSquint,
+        };
+        this.fishVisuals.set(fish.uid, vis);
+      } else if (safeDt > 0) {
+        const k = 1 - Math.exp(-safeDt * 9);
+        vis.tilt += (targetTilt - vis.tilt) * k;
+        vis.sx += (targetSx - vis.sx) * k;
+        vis.sy += (targetSy - vis.sy) * k;
+        vis.pushX += (targetPushX - vis.pushX) * k;
+        vis.pushY += (targetPushY - vis.pushY) * k;
+        vis.blushAlpha += (targetBlush - vis.blushAlpha) * k;
+        vis.eyeSquint += (targetSquint - vis.eyeSquint) * k;
+      }
+      drawAquariumJormungandrHead(ctx, fish, view, waterBounds, time, vis);
     }
     for (const uid of this.fishVisuals.keys()) {
       if (!liveUids.has(uid)) this.fishVisuals.delete(uid);
     }
 
-    // GEM-10：逗猫棒羽毛（长按拖动时出现，松手渐隐）
-    this.drawAquariumToy(typeof life.getToyView === 'function' ? life.getToyView() : null, safeDt, time, w, h);
+    // GEM-10 / GEM-24：逗猫棒羽毛（真实拖动直接绘在鱼层之上；首次示范放在示教猫爪之后绘制，确保彩羽与金铃全程不被爪遮挡）
+    const realToy = typeof life.getToyView === 'function' ? life.getToyView() : null;
+    const showDemoToy = !realToy && !opts.photoWatermark && this.toyGuideActive;
+    let demoToy = null;
+    if (showDemoToy) {
+      const preview = computeToyGuideFrame(this.toyGuideElapsed, w * 0.5, h * 0.46);
+      if (preview.featherVisible) {
+        demoToy = { x: preview.featherX, y: preview.featherY, alpha: preview.featherAlpha };
+      }
+    } else {
+      this.drawAquariumToy(realToy, safeDt, time, w, h);
+    }
 
     // 互动粒子（呼噜泡泡、爱心、进食星芒、泡泡圈、喵~气泡、逗猫棒水花）
     this.drawAquariumEffects(safeDt, time);
@@ -1848,6 +2300,10 @@ export class SceneRenderer {
     // GEM-08：一次性生态缸手势/鱼粮提示动画（非拍照模式下绘制）
     if (!opts.photoWatermark) {
       this.drawAquariumHints(safeDt, time, w, h, life);
+    }
+
+    if (showDemoToy) {
+      this.drawAquariumToy(demoToy, safeDt, time, w, h);
     }
 
     // 拍照模式水印（隐藏 HUD 时叠上绘本相框与“我的喵鱼缸”字样）
@@ -2522,7 +2978,7 @@ export class SceneRenderer {
 
   /**
    * GEM-01 / GEM-05 / GEM-06 生态缸收藏陈列柜
-   * @param {import('../core/gameState.js?v=677b0b85').GameState} state
+   * @param {import('../core/gameState.js?v=e72585b2').GameState} state
    * @param {number} time
    * @param {number} w
    * @param {number} h
@@ -2620,8 +3076,9 @@ export class SceneRenderer {
         const sp = getSpeciesById(fish.speciesId);
         const fx = inX + cellW * (col + 0.5);
         const bob = Math.sin(time * 2.4 + row * 1.7 + col * 1.1) * (lay.textured ? 1.2 : 1.8);
-        const fishScale = lay.textured ? (count >= 4 ? 0.24 : 0.29) : (count >= 4 ? 0.34 : 0.4);
-        drawCatfish(ctx, sp, fx, baseY + bob, fishScale, time + col * 0.7, col % 2 === 0 ? 1 : -1, {
+        const isJorm = fish.speciesId === JORMUNGANDR_ID;
+        const fishScale = (lay.textured ? (count >= 4 ? 0.24 : 0.29) : (count >= 4 ? 0.34 : 0.4)) * (isJorm ? 1.15 : 1);
+        drawCatfish(ctx, sp, fx, baseY + bob, fishScale, time + col * 0.7, isJorm ? 1 : (col % 2 === 0 ? 1 : -1), {
           golden: Boolean(fish.golden),
         });
       }
@@ -2678,7 +3135,7 @@ export class SceneRenderer {
   /**
    * 投喂 Buff（咕噜币 +35%）生效期间：缸底泛起暖金色柔光，并周期飘起饱腹光点气泡。
    * 未投喂时完全不绘制，与 M3-01 之前的生态缸画面一致。
-   * @param {import('../core/gameState.js?v=677b0b85').GameState} state
+   * @param {import('../core/gameState.js?v=e72585b2').GameState} state
    * @param {number} dt
    * @param {number} time
    * @param {number} w
@@ -3027,7 +3484,7 @@ export class SceneRenderer {
 
   /**
    * 2.5D 小猫姿态：弹簧平滑，消除 phase 切换时的瞬跳
-   * @param {import('../core/fishingEngine.js?v=677b0b85').FishingEngine} engine
+   * @param {import('../core/fishingEngine.js?v=e72585b2').FishingEngine} engine
    * @param {number} dt
    */
   updateKittyPose(engine, dt) {
@@ -3042,7 +3499,7 @@ export class SceneRenderer {
    * 竿身弯曲与鱼线张力。
    * 优先读取核心层 engine.rodBend（M3-01），缺失时用内部弹簧阻尼推导，避免瞬切。
    * 量纲兼容：|rodBend| ≤ 1.5 视为归一化弯曲，更大视为像素偏移。
-   * @param {import('../core/fishingEngine.js?v=677b0b85').FishingEngine} engine
+   * @param {import('../core/fishingEngine.js?v=e72585b2').FishingEngine} engine
    * @param {number} dt
    * @param {number} rodTipX
    * @param {number} rodTipY
@@ -3096,7 +3553,7 @@ export class SceneRenderer {
 
   /**
    * 鱼线张力 0~1：优先读 engine.lineTension（M3-01），否则按 phase 推导。
-   * @param {import('../core/fishingEngine.js?v=677b0b85').FishingEngine} engine
+   * @param {import('../core/fishingEngine.js?v=e72585b2').FishingEngine} engine
    */
   resolveLineTension(engine) {
     const ext = Number(/** @type {any} */ (engine)?.lineTension);
@@ -3391,7 +3848,7 @@ export class SceneRenderer {
    * @param {number} x
    * @param {number} y
    * @param {string} baitId
-   * @param {import('../core/fishingEngine.js?v=677b0b85').FishingEngine} engine
+   * @param {import('../core/fishingEngine.js?v=e72585b2').FishingEngine} engine
    */
   drawBobber(x, y, baitId, engine, scale = 1) {
     const { ctx } = this;
@@ -3885,15 +4342,49 @@ export class SceneRenderer {
     return out;
   }
 
-  /** GEM-08：触发首次获得鱼粮时的“撒鱼粮 vs 喂大”区分提示（约 4.5 秒） */
-  startAquariumFoodHint() {
-    this.foodHintTimer = 4.5;
+  /** GEM-24：同步生态缸逗猫棒猫爪弧线示范显隐态（无文字，首次拖过羽毛一次后永久消失） */
+  setAquariumToyGuide(active) {
+    const next = Boolean(active);
+    if (next && !this.toyGuideActive) {
+      this.toyGuideElapsed = 0;
+      this.toyGuidePrevPhase = '';
+    }
+    this.toyGuideActive = next;
   }
 
-  /** 绘制 GEM-23 生态缸猫爪撸鱼示范（无文字）与鱼粮提示 */
+  /** GEM-24：撒鱼粮/喂大已改由按钮常驻副标表达，不再弹出文字横幅（保留空方法兼容） */
+  startAquariumFoodHint() {
+    this.foodHintTimer = 0;
+  }
+
+  /** 绘制 GEM-23 / GEM-24 生态缸猫爪示范（逗猫棒弧线拖动 / 撸鱼来回轻抚，均无文字） */
   drawAquariumHints(dt, time, w, h, life) {
     const { ctx } = this;
     const safeDt = Math.max(0, Math.min(0.05, Number.isFinite(dt) ? dt : 0));
+    if (this.toyGuideActive) {
+      const frame = computeToyGuideFrame(this.toyGuideElapsed, w * 0.5, h * 0.46);
+      if (frame.phase === 'press' && this.toyGuidePrevPhase !== 'press') {
+        this.guideEvents.push('paw_press');
+      }
+      this.toyGuidePrevPhase = frame.phase;
+      if (frame.alpha > 0.01) {
+        drawPawTrail(ctx, frame.trail, frame.alpha);
+        drawGuidePaw(ctx, {
+          x: frame.x,
+          y: frame.y,
+          size: 40,
+          pressed: frame.pressed,
+          alpha: frame.alpha,
+          tilt: frame.tilt,
+          ripple: frame.ripple,
+        });
+      }
+      this.toyGuideElapsed += safeDt;
+      return;
+    }
+    if (typeof life?.isToyMode === 'function' && life.isToyMode()) {
+      return;
+    }
     if (this.petGuideActive) {
       if (this.petGuideCooldown > 0) {
         this.petGuideCooldown = Math.max(0, this.petGuideCooldown - safeDt);
@@ -3922,7 +4413,7 @@ export class SceneRenderer {
         drawGuidePaw(ctx, {
           x: frame.x,
           y: frame.pawDrawY,
-          size: 34,
+          size: 40,
           pressed: frame.pressed,
           alpha: frame.alpha,
           tilt: frame.tilt,
@@ -3936,25 +4427,6 @@ export class SceneRenderer {
           this.petHintTimer = 0;
         }
       }
-    } else if (this.foodHintTimer > 0) {
-      this.foodHintTimer = Math.max(0, this.foodHintTimer - dt);
-      const alpha = Math.min(1, this.foodHintTimer * 1.4);
-      const text = '「撒鱼粮」让整缸产出 +35%，「喂大」只让单条鱼长大';
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      const boxW = Math.min(w - 28, 326);
-      const boxH = 34;
-      const bx = (w - boxW) * 0.5;
-      const by = Math.max(256, Math.round(h * 0.44));
-      ctx.fillStyle = 'rgba(92, 70, 54, 0.86)';
-      roundRectPath(ctx, bx, by, boxW, boxH, 17);
-      ctx.fill();
-      ctx.fillStyle = '#fff9ee';
-      ctx.font = '600 12px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(text, w * 0.5, by + boxH * 0.5 + 0.5);
-      ctx.restore();
     }
   }
 
@@ -4107,7 +4579,7 @@ export class SceneRenderer {
   drawAquariumToy(toy, dt, time, w, h) {
     const tv = this.toyVisual;
     const safeDt = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0.016));
-    const targetAlpha = toy ? 1 : 0;
+    const targetAlpha = toy ? (Number.isFinite(toy.alpha) ? toy.alpha : 1) : 0;
     const kAlpha = 1 - Math.exp(-safeDt * 12);
     tv.alpha += (targetAlpha - tv.alpha) * kAlpha;
     if (toy) {

@@ -6,9 +6,9 @@
  * - 切天气时 BGM 240ms 平滑淡入淡出并自动释放旧节点，无硬切咔哒；
  * - 全面防护 resume/suspend 非 Promise 返回值与异常降级，绝不阻塞或崩溃游戏逻辑。
  */
-import { SFX_RECIPES } from './recipes/sfxRecipes.js?v=677b0b85';
-import { ALL_SFX_RECIPES } from './recipes/sfxRecipesV2.js?v=677b0b85';
-import { renderBgm, renderRain } from './recipes/bgmRecipes.js?v=677b0b85';
+import { SFX_RECIPES } from './recipes/sfxRecipes.js?v=e72585b2';
+import { ALL_SFX_RECIPES } from './recipes/sfxRecipesV2.js?v=e72585b2';
+import { renderBgm, renderBgmSteps, renderRain } from './recipes/bgmRecipes.js?v=e72585b2';
 
 export const AUDIO_PREF_STORAGE_KEY = 'kitty_fishing_audio_v1';
 
@@ -19,6 +19,8 @@ const RAIN_VOLUME = 0.28;
 const SFX_VOLUME = 0.9;
 const BGM_FADE_SEC = 0.24;
 const PURR_FADE_SEC = 0.14;
+const BGM_SLICE_MS = 3;
+const audioClock = () => globalThis.performance?.now?.() ?? Date.now();
 
 /** 同一音效短时间内重复触发的最小间隔（毫秒），防止高频事件叠音发吵（GEM-03） */
 export const SFX_THROTTLE_MS = Object.freeze({
@@ -112,6 +114,7 @@ export class CozyAudioEngine {
    * @param {{
    *   storage?: { loadStorage?: (key: string) => any, saveStorage?: (key: string, value: any) => void, key?: string } | null,
    *   storageKey?: string,
+   *   deferredStartup?: boolean,
    * }} [options]
    */
   constructor(options = {}) {
@@ -140,7 +143,7 @@ export class CozyAudioEngine {
     /** @type {AudioBuffer | null} */
     this.rainBuffer = null;
 
-    /** @type {{ src: AudioBufferSourceNode, gain: GainNode } | null} */
+    /** @type {{ src: AudioBufferSourceNode, gain: GainNode, weather: WeatherId } | null} */
     this.activeBgm = null;
     /** @type {AudioBufferSourceNode | null} */
     this.rainSource = null;
@@ -156,6 +159,9 @@ export class CozyAudioEngine {
     this.bgmStarted = false;
     this.weatherId = 'sunny';
     this.prewarmScheduled = false;
+    this.deferredStartup = Boolean(options.deferredStartup);
+    this.pendingFirstSfx = null;
+    this.pendingBgm = new Set();
     /** @type {{ loadStorage?: (key: string) => any, saveStorage?: (key: string, value: any) => void, key?: string } | null} */
     this.storage = null;
     this.storageKey =
@@ -171,7 +177,7 @@ export class CozyAudioEngine {
       this.bindStorage(options.storage);
     }
 
-    this.schedulePrewarm();
+    if (!this.deferredStartup) this.schedulePrewarm();
   }
 
   /**
@@ -320,6 +326,10 @@ export class CozyAudioEngine {
     }
   }
 
+  resumeOnGesture() {
+    if (this.enabled && !this.hidden && this.ctx?.state !== 'running') this.ensureContext();
+  }
+
   /**
    * 将 22050Hz Float32Array PCM 转为 AudioBuffer（由底层硬件/引擎自动重采样）
    * @param {AudioContext} ctx
@@ -396,6 +406,10 @@ export class CozyAudioEngine {
    */
   playSfx(type, opts) {
     if (!this.enabled || this.hidden) return false;
+    if (this.deferredStartup && !this.bgmStarted) {
+      this.pendingFirstSfx = { type, opts };
+      return false;
+    }
     try {
       const { resolvedType, rate, gain, throttleMs } = this.resolveSfxPlayback(type, opts);
       const nowMs = this.now();
@@ -454,6 +468,7 @@ export class CozyAudioEngine {
   /** 开始生态缸撸鱼呼噜循环声（幂等；静音或隐藏时不启动） */
   startPurrLoop() {
     if (!this.enabled || this.hidden || this.activePurr) return false;
+    if (this.deferredStartup && !this.bgmStarted) return false;
     try {
       const ctx = this.ensureContext();
       if (!ctx || !this.sfxGain || typeof ctx.createBufferSource !== 'function' || typeof ctx.createGain !== 'function') {
@@ -512,7 +527,10 @@ export class CozyAudioEngine {
       if (!this.bgmStarted) {
         this.bgmStarted = true;
         this.startBgmLoop(false);
-        this.startRainLoop();
+        if (!this.deferredStartup || this.weatherId === 'rainy') this.startRainLoop();
+        const firstSfx = this.pendingFirstSfx;
+        this.pendingFirstSfx = null;
+        if (firstSfx) this.playSfx(firstSfx.type, firstSfx.opts);
       }
       this.syncGain();
     } catch {
@@ -520,11 +538,84 @@ export class CozyAudioEngine {
     }
   }
 
+  /** 网页交给 Worker，小游戏和无法打开 Worker 的网页使用小批次合成。 @param {WeatherId} key */
+  prepareBgm(key) {
+    if (this.pendingBgm.has(key)) return;
+    this.pendingBgm.add(key);
+    const finish = (pcm) => {
+      this.pendingBgm.delete(key);
+      this.bgmPcmCache.set(key, pcm);
+      if (normalizeWeather(this.weatherId) === key && this.enabled && !this.hidden) {
+        this.startBgmLoop(Boolean(this.activeBgm));
+      }
+    };
+
+    if (this.prepareBgmInWorker(key, finish, () => this.prepareBgmInSlices(key, finish))) return;
+    this.prepareBgmInSlices(key, finish);
+  }
+
+  /** @param {WeatherId} key @param {(pcm: Float32Array) => void} finish @param {() => void} fallback */
+  prepareBgmInWorker(key, finish, fallback) {
+    const g = /** @type {any} */ (globalThis);
+    if (typeof document === 'undefined' || g.wx || g.tt || typeof Worker !== 'function') return false;
+    let worker;
+    try {
+      worker = new Worker(new URL('./bgmWorker.js', import.meta.url), { type: 'module' });
+      const onFailure = () => {
+        worker.terminate();
+        fallback();
+      };
+      worker.onerror = (event) => {
+        event.preventDefault();
+        onFailure();
+      };
+      worker.onmessageerror = onFailure;
+      worker.onmessage = ({ data }) => {
+        worker.terminate();
+        finish(data);
+      };
+      worker.postMessage({ sampleRate: RECIPE_SAMPLE_RATE, weather: key });
+      return true;
+    } catch {
+      worker?.terminate();
+      return false;
+    }
+  }
+
+  /** @param {WeatherId} key @param {(pcm: Float32Array) => void} finish */
+  prepareBgmInSlices(key, finish) {
+    const steps = renderBgmSteps(RECIPE_SAMPLE_RATE, { weather: key });
+    const advance = () => {
+      try {
+        if (this.hidden || !this.enabled || normalizeWeather(this.weatherId) !== key) {
+          this.pendingBgm.delete(key);
+          return;
+        }
+        const start = audioClock();
+        let step = steps.next();
+        while (!step.done && audioClock() - start < BGM_SLICE_MS) step = steps.next();
+        if (!step.done) {
+          setTimeout(advance, 0);
+          return;
+        }
+        finish(step.value);
+      } catch {
+        this.pendingBgm.delete(key);
+      }
+    };
+    setTimeout(advance, 0);
+  }
+
   /** @param {boolean} [crossfade=true] */
   startBgmLoop(crossfade = true) {
     try {
       const ctx = this.ctx;
       if (!ctx || !this.bgmGain || typeof ctx.createBufferSource !== 'function') return;
+      const key = normalizeWeather(this.weatherId);
+      if (this.deferredStartup && !this.bgmBuffers.has(key) && !this.bgmPcmCache.has(key)) {
+        this.prepareBgm(key);
+        return;
+      }
       const now = ctx.currentTime || 0;
 
       // 旧 BGM 轨平滑淡出后再 stop 与断连，消除切天气硬切咔哒并释放节点
@@ -547,7 +638,6 @@ export class CozyAudioEngine {
         }
       }
 
-      const key = normalizeWeather(this.weatherId);
       let buf = this.bgmBuffers.get(key);
       if (!buf) {
         let pcm = this.bgmPcmCache.get(key);
@@ -573,7 +663,7 @@ export class CozyAudioEngine {
       if (crossfade) {
         rampGain(trackGain.gain, 1, now, BGM_FADE_SEC, 'linear');
       }
-      this.activeBgm = { src, gain: trackGain };
+      this.activeBgm = { src, gain: trackGain, weather: key };
     } catch {
       // 音频环境异常时静默降级
     }
@@ -604,7 +694,12 @@ export class CozyAudioEngine {
   /** @param {boolean} enabled */
   setEnabled(enabled) {
     this.enabled = Boolean(enabled);
-    if (!this.enabled) this.stopPurrLoop();
+    if (!this.enabled) {
+      this.stopPurrLoop();
+      this.pendingFirstSfx = null;
+    } else {
+      this.resumePreparedBgm();
+    }
     this.saveEnabledPreference();
     this.syncGain();
   }
@@ -616,7 +711,12 @@ export class CozyAudioEngine {
   /** @param {boolean} hidden */
   setHidden(hidden) {
     this.hidden = Boolean(hidden);
-    if (this.hidden) this.stopPurrLoop();
+    if (this.hidden) {
+      this.stopPurrLoop();
+      this.pendingFirstSfx = null;
+    } else {
+      this.resumePreparedBgm();
+    }
     this.syncGain();
     try {
       if (this.ctx) {
@@ -631,12 +731,21 @@ export class CozyAudioEngine {
     }
   }
 
+  resumePreparedBgm() {
+    if (!this.deferredStartup || !this.bgmStarted || !this.enabled || this.hidden) return;
+    if (this.activeBgm?.weather !== normalizeWeather(this.weatherId)) {
+      this.startBgmLoop(Boolean(this.activeBgm));
+    }
+    if (this.weatherId === 'rainy') this.startRainLoop();
+  }
+
   /** @param {string} weatherId */
   setWeather(weatherId) {
     if (this.weatherId === weatherId) return;
     this.weatherId = weatherId;
     if (this.bgmStarted && this.ctx) {
       this.startBgmLoop(true);
+      if (this.deferredStartup && weatherId === 'rainy' && this.enabled && !this.hidden) this.startRainLoop();
     }
     this.syncGain();
   }
@@ -657,4 +766,4 @@ export class CozyAudioEngine {
   }
 }
 
-export const sharedAudioEngine = new CozyAudioEngine();
+export const sharedAudioEngine = new CozyAudioEngine({ deferredStartup: true });

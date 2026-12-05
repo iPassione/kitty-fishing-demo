@@ -6,11 +6,11 @@
  * - 广告播放中：一个不可点的“广告播放中…”提示
  * 返回的热区 id 以 hud: 开头，由 createApp 合并进 HUD 层，优先于画布点击处理。
  */
-import { AD_REWARDS } from '../core/catfishData.js?v=677b0b85';
-import { THEME, font } from './theme.js?v=677b0b85';
-import { computeTopBannerLayout, layoutRightActionButtons } from './layout.js?v=677b0b85';
-import { expandHitRect, fitText, fmtNum, measureTextWidth } from './canvasUtils.js?v=677b0b85';
-import { drawButton } from './widgets.js?v=677b0b85';
+import { AD_REWARDS } from '../core/catfishData.js?v=e72585b2';
+import { THEME, font } from './theme.js?v=e72585b2';
+import { computeTopBannerLayout, layoutRightActionButtons } from './layout.js?v=e72585b2';
+import { expandHitRect, fitText, fmtNum, measureTextWidth } from './canvasUtils.js?v=e72585b2';
+import { drawButton } from './widgets.js?v=e72585b2';
 
 /**
  * 格式化离线翻倍广告按钮文案（GEM-22：大额收益使用与顶部货币一致的 w 缩写）
@@ -28,7 +28,7 @@ export function formatOfflineAdLabel(offlineEarned, multiplier) {
 /**
  * 计算垂钓页右上角离线翻倍广告按钮的尺寸规格（供统一排布使用）
  * @param {CanvasRenderingContext2D} ctx
- * @param {import('../core/gameState.js?v=677b0b85').GameState} state
+ * @param {import('../core/gameState.js?v=e72585b2').GameState} state
  * @param {{ adsAvailable: boolean, adPending: boolean, maxWidth?: number }} opts
  * @returns {{ id: 'hud:ad:pending' | 'hud:ad:double_offline', label: string, w: number, h: number } | null}
  */
@@ -53,9 +53,9 @@ export function getOfflineAdOfferSpec(ctx, state, opts) {
 /**
  * @param {CanvasRenderingContext2D} ctx
  * @param {{
- *   state: import('../core/gameState.js?v=677b0b85').GameState,
- *   engine: import('../core/fishingEngine.js?v=677b0b85').FishingEngine,
- *   layout: import('./layout.js?v=677b0b85').UiLayout,
+ *   state: import('../core/gameState.js?v=e72585b2').GameState,
+ *   engine: import('../core/fishingEngine.js?v=e72585b2').FishingEngine,
+ *   layout: import('./layout.js?v=e72585b2').UiLayout,
  *   topSlots?: ReturnType<typeof computeTopBannerLayout>,
  *   actionRects?: Record<string, { x: number, y: number, w: number, h: number }>,
  *   activeTab: string,

@@ -4,6 +4,7 @@
  * 生态缸扩容、猫猫鱼粮、每日喵星委托）
  * 严格对齐 docs/UI_SPEC.md 7.4 节与窄屏双按钮排版规则。
  */
+import { getWeatherDisplayName } from '../core/weatherSystem.js?v=e72585b2';
 import {
   AD_REWARDS,
   AQUARIUM_DECORS,
@@ -20,11 +21,12 @@ import {
   getSpeciesForBiome,
   getKittyAccessory,
   getAutoFishingProfile,
-} from '../core/catfishData.js?v=677b0b85';
-import { THEME, font } from './theme.js?v=677b0b85';
-import { seasonalDaysLeft } from '../core/seasonalEvents.js?v=677b0b85';
-import { getMiscImage } from '../render/assetLoader.js?v=677b0b85';
-import { drawTailAccessoryThumb } from '../render/kittyRig.js?v=677b0b85';
+} from '../core/catfishData.js?v=e72585b2';
+import { THEME, font } from './theme.js?v=e72585b2';
+import { seasonalDaysLeft, YULE_EVENT_ID } from '../core/seasonalEvents.js?v=e72585b2';
+import { drawHollySprig } from '../render/kittyRig.js?v=e72585b2';
+import { getMiscImage } from '../render/assetLoader.js?v=e72585b2';
+import { drawTailAccessoryThumb } from '../render/kittyRig.js?v=e72585b2';
 import {
   drawDashedLine,
   fmtNum,
@@ -37,9 +39,9 @@ import {
   measureTextWidth,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js?v=677b0b85';
-import { drawDecorThumb, drawUiIcon } from './icons.js?v=677b0b85';
-import { drawButton } from './widgets.js?v=677b0b85';
+} from './canvasUtils.js?v=e72585b2';
+import { drawDecorThumb, drawUiIcon } from './icons.js?v=e72585b2';
+import { drawButton } from './widgets.js?v=e72585b2';
 
 const HEADER_H = 40;
 const TAB_BAR_H = 34;
@@ -64,7 +66,7 @@ export const SHOP_TABS = [
 /**
  * 纯函数：计算工坊 5 个分区标签的小红点状态
  * 规则：有能领的委托、有买得起的升级/道具、或有新解锁的海域
- * @param {import('../core/gameState.js?v=677b0b85').GameState} state
+ * @param {import('../core/gameState.js?v=e72585b2').GameState} state
  * @param {{ adsAvailable?: boolean, hasNewBiome?: boolean }} [opts]
  * @returns {{ gear: boolean, biomes: boolean, aquarium: boolean, wardrobe: boolean, quests: boolean, any: boolean }}
  */
@@ -104,7 +106,7 @@ export function computeShopTabBadges(state, opts = {}) {
   const canBuyHat = KITTY_HATS.some((h) => !h.eventOnly && !h.premium && !unlockedHats.includes(h.id) && purr >= (h.costPurr || 0));
   const canBuySkin = KITTY_SKINS.some((s) => !s.premium && !unlockedSkins.includes(s.id) && purr >= (s.costPurr || 0));
   const canBuyTail = KITTY_ACCESSORIES.tail.some(
-    (item) => !item.premium && !unlockedTail.includes(item.id) && purr >= item.costPurr && shells >= item.costShells
+    (item) => !item.eventOnly && !item.premium && !unlockedTail.includes(item.id) && purr >= item.costPurr && shells >= item.costShells
   );
   const wardrobe = canBuyHat || canBuySkin || canBuyTail;
 
@@ -214,7 +216,7 @@ export function buildRodComparison(rod, next) {
 /**
  * 测量按钮内容宽度并限制在可用范围内
  * @param {CanvasRenderingContext2D} ctx
- * @param {string | import('./canvasUtils.js?v=677b0b85').InlinePart[]} content
+ * @param {string | import('./canvasUtils.js?v=e72585b2').InlinePart[]} content
  * @param {number} minW
  * @param {number} maxW
  * @param {number} [fontSize]
@@ -234,9 +236,9 @@ function measureButtonWidth(ctx, content, minW, maxW, fontSize = 12) {
  * 绘制并收集工坊抽屉点击热区
  * @param {CanvasRenderingContext2D} ctx
  * @param {{
- *   state: import('../core/gameState.js?v=677b0b85').GameState,
- *   layout: import('./layout.js?v=677b0b85').UiLayout,
- *   scrollView: import('./scrollView.js?v=677b0b85').ScrollView,
+ *   state: import('../core/gameState.js?v=e72585b2').GameState,
+ *   layout: import('./layout.js?v=e72585b2').UiLayout,
+ *   scrollView: import('./scrollView.js?v=e72585b2').ScrollView,
  *   pressedId: string | null,
  *   paint?: boolean,
  *   actions: {
@@ -252,6 +254,7 @@ function measureButtonWidth(ctx, content, minW, maxW, fontSize = 12) {
  *     onUnequipDecor: () => void,
  *     onHatAction: (id: string) => void,
  *     onClaimQuest: (id: string) => void,
+ *     onOpenSeasonalQuests?: () => void,
  *     onBuySkin?: (id: string) => void,
  *     onBuyTailAccessory?: (id: string) => void,
  *     onUpgradeAquarium?: () => void,
@@ -347,7 +350,8 @@ export function drawShopDrawer(ctx, opts) {
   if (seasonal) {
     const banner = { x: d.x + pad, y: d.y + HEADER_H + 5, w: bannerWidth, h: bannerH };
     if (paint) {
-      const y = drawStickerRect(ctx, { ...banner, r: 12, fill: '#fbdce5', stroke: '#9d5d76',
+      const yule = seasonal.id === YULE_EVENT_ID;
+      const y = drawStickerRect(ctx, { ...banner, r: 12, fill: yule ? '#dbece9' : '#fbdce5', stroke: yule ? '#4c786c' : '#9d5d76',
         lineWidth: 1.5, shadowOffset: 1, pressed: pressedId === 'shop:seasonal' });
       const image = seasonal.id === 'sakura_festival_2027' ? getMiscImage('event_sakura_banner') : null;
       if (image) {
@@ -357,20 +361,24 @@ export function drawShopDrawer(ctx, opts) {
         ctx.drawImage(image, banner.x, y, banner.w, banner.h);
         ctx.restore();
       }
+      if (yule) {
+        drawHollySprig(ctx, banner.x + banner.w * 0.80, y + banner.h * 0.57, banner.h * 0.024);
+      }
       const textX = banner.x + 12;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#713f55';
+      ctx.fillStyle = yule ? '#274f47' : '#713f55';
       ctx.font = font(17, 700);
       ctx.fillText(seasonal.name, textX, y + banner.h * 0.24);
       ctx.font = font(11, 700);
       ctx.fillText(`剩余 ${seasonalDaysLeft(seasonal, state.now())} 天`, textX, y + banner.h * 0.44);
       ctx.font = font(11, 600);
-      wrapText(ctx, seasonal.banner, banner.w * 0.47 - 12, 2, 11)
+      wrapText(ctx, seasonal.banner, banner.w * (yule ? 0.58 : 0.47) - 12, 2, 11)
         .forEach((line, index) => ctx.fillText(line, textX, y + banner.h * 0.65 + index * 13));
     }
-    if (seasonalQuests.length) hitTargets.push({ id: 'shop:seasonal', rect: banner, visualRect: banner,
-      onClick: () => actions.onSelectShopTab?.('quests') });
+    if (seasonalQuests.length && actions.onOpenSeasonalQuests) hitTargets.push({
+      id: 'shop:seasonal', rect: banner, visualRect: banner, onClick: actions.onOpenSeasonalQuests,
+    });
   }
 
   // 顶部分区标签栏（钓具 / 海域 / 生态缸 / 装扮 / 委托）+ 红点提示
@@ -482,8 +490,11 @@ export function drawShopDrawer(ctx, opts) {
   if (activeShopTab === 'biomes') {
     const wInfo = state.getCurrentWeatherInfo();
     ctx.font = font(11, 500);
-    const descLines = wrapText(ctx, wInfo.weather.desc, innerW, 2, 11);
-    const subText = `${fmtCountdown(wInfo.secondsUntilNext)} 后切换为 ${wInfo.nextWeather.name}`;
+    const weatherName = getWeatherDisplayName(wInfo.weather, state.currentBiomeId);
+    const forecast = getWeatherDisplayName(wInfo.nextWeather, state.currentBiomeId);
+    const weatherDesc = weatherName === '极光' ? '绿与淡紫的光掠过冰面，远洞也亮了起来。' : wInfo.weather.desc;
+    const descLines = wrapText(ctx, weatherDesc, innerW, 2, 11);
+    const subText = `${fmtCountdown(wInfo.secondsUntilNext)} 后切换为 ${forecast}`;
     ctx.font = font(11, 600);
     const subLines = wrapText(ctx, subText, innerW - 28, 2, 11);
     const boxH = boxPad * 2 + 20 + subLines.length * 15 + 4 + descLines.length * 15;
@@ -501,7 +512,7 @@ export function drawShopDrawer(ctx, opts) {
       ctx.fillStyle = THEME.ink;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`当前天气：${wInfo.weather.name}`, viewportRect.x + boxPad + 28, y + boxPad + 10 + THEME.textYOffset);
+      ctx.fillText(`当前天气：${weatherName}`, viewportRect.x + boxPad + 28, y + boxPad + 10 + THEME.textYOffset);
 
       let ty = y + boxPad + 26;
       ctx.font = font(11, 600);
@@ -649,7 +660,7 @@ export function drawShopDrawer(ctx, opts) {
     }
 
     const canUpgrade = Boolean(next && upgradeStatus.ok);
-    /** @type {import('./canvasUtils.js?v=677b0b85').InlinePart[]} */
+    /** @type {import('./canvasUtils.js?v=e72585b2').InlinePart[]} */
     const rodContent = next
       ? needTankCap
         ? [{ type: 'text', text: `需先将生态缸扩至 ${MAX_AQUARIUM_SLOTS} 格` }]
@@ -1100,7 +1111,7 @@ export function drawShopDrawer(ctx, opts) {
 
   drawSectionTitle('icon_yarn', '尾巴');
   const tail = state.accessories.tail;
-  drawGroupCard(KITTY_ACCESSORIES.tail.map((item) => {
+  drawGroupCard(KITTY_ACCESSORIES.tail.filter(item => !item.eventOnly || tail.unlocked.includes(item.id)).map((item) => {
     const equipped = tail.equipped === item.id;
     const owned = tail.unlocked.includes(item.id);
     const prem = premiumRow('tail', item, 'tail');
@@ -1232,7 +1243,7 @@ export function drawShopDrawer(ctx, opts) {
   // 11. 每日 / 每周喵星委托（委托分区；M3-04：委托从委托池抽取，每周委托周一刷新）
   }
   if (activeShopTab === 'quests') {
-  /** @param {import('../core/quests.js?v=677b0b85').Quest} q @param {boolean} [daily] */
+  /** @param {import('../core/quests.js?v=e72585b2').Quest} q @param {boolean} [daily] */
   const questRow = (q, daily = false) => {
     const done = q.progress >= q.target;
     const btn = q.claimed

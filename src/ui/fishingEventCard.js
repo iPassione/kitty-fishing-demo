@@ -1,7 +1,8 @@
-import { eventFade } from '../core/fishingEvents.js?v=677b0b85';
-import { getMiscImage } from '../render/assetLoader.js?v=677b0b85';
+import { eventFade } from '../core/fishingEvents.js?v=e72585b2';
+import { FJORD_ID } from '../core/iceFishing.js?v=e72585b2';
+import { getMiscImage } from '../render/assetLoader.js?v=e72585b2';
 
-import { roundRectPath } from './canvasUtils.js?v=677b0b85';
+import { roundRectPath } from './canvasUtils.js?v=e72585b2';
 
 function paper(ctx, rect) {
   ctx.fillStyle = '#fff3d9';
@@ -12,13 +13,14 @@ function paper(ctx, rect) {
   ctx.stroke();
 }
 
-export function drawFishingEventCard(ctx, { width, height }, events, paint, interact) {
+export function drawFishingEventCard(ctx, { width, height }, events, paint, interact, biomeId) {
+  const fjord = biomeId === FJORD_ID;
   const note = events.getNote();
   if (note && paint) {
-    const w = Math.min(236, width - 40);
+    const w = Math.min(236, width - 40, fjord ? height * 0.34 : Infinity);
     const h = w * 0.75;
     const x = (width - w) / 2;
-    const y = Math.min(height * 0.55, height - h - 74);
+    const y = fjord ? height * 0.18 : Math.min(height * 0.55, height - h - 74);
     ctx.save();
     const image = getMiscImage('prop_drift_note');
     if (image) ctx.drawImage(image, x, y, w, h);
@@ -37,13 +39,27 @@ export function drawFishingEventCard(ctx, { width, height }, events, paint, inte
   const active = events.getActive();
   if (active?.id !== 'bottle' && active?.id !== 'meteor') return null;
   const isBottle = active.id === 'bottle';
-  const center = isBottle ? width * (1.05 - 0.87 * active.elapsed / active.duration) : width * 0.73;
-  const rect = { x: center - 37, y: height * (isBottle ? 0.59 : 0.28), w: 74, h: 48 };
+  const drift = Math.min(1, active.elapsed / active.duration);
+  const shoreBottle = isBottle && fjord;
+  // The left edge is clear of the three playable holes throughout the drift.
+  const center = shoreBottle ? 49 + (width * 0.33 - 49) * (1 - drift)
+    : isBottle ? width * (1.05 - 0.87 * drift) : width * 0.73;
+  const rowY = height * (shoreBottle ? 0.66 : isBottle ? 0.59 : 0.28);
+  const rect = { x: center - 37, y: rowY, w: 74, h: 48 };
 
   if (paint) {
     ctx.save();
     ctx.globalAlpha = eventFade(active);
     if (isBottle) {
+      if (shoreBottle) {
+        // A shallow lead along the left bank, visually distinct from the round casting holes.
+        ctx.fillStyle = 'rgba(38,91,122,.68)';
+        ctx.beginPath();
+        ctx.moveTo(15, rowY + 21);
+        ctx.quadraticCurveTo(width * 0.22, rowY + 10, width * 0.33 + 24, rowY + 18);
+        ctx.quadraticCurveTo(width * 0.23, rowY + 27, 15, rowY + 21);
+        ctx.fill();
+      }
       ctx.save();
       ctx.translate(center, rect.y + 16 + 2 * Math.sin(active.elapsed * 2));
       ctx.rotate(1 + 0.18 * Math.sin(active.elapsed * 1.6));
@@ -72,5 +88,6 @@ export function drawFishingEventCard(ctx, { width, height }, events, paint, inte
     ctx.fillText(isBottle ? '捞漂流瓶' : '许愿', center, label.y + label.h / 2);
     ctx.restore();
   }
-  return { id: 'fishing:' + active.id, rect, onClick: () => interact(active.id) };
+  const hitRect = shoreBottle ? { ...rect, y: rowY - 13, h: 64 } : rect;
+  return { id: 'fishing:' + active.id, rect: hitRect, onClick: () => interact(active.id) };
 }

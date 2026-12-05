@@ -1,8 +1,8 @@
-import { ACHIEVEMENTS, ACHIEVEMENT_GROUPS, achievementMetrics } from '../core/achievements.js?v=677b0b85';
-import { getUiImage } from '../render/assetLoader.js?v=677b0b85';
-import { drawStickerRect, fitText, roundRectPath } from './canvasUtils.js?v=677b0b85';
-import { THEME, font } from './theme.js?v=677b0b85';
-import { drawButton } from './widgets.js?v=677b0b85';
+import { ACHIEVEMENTS, ACHIEVEMENT_GROUPS, achievementMetrics } from '../core/achievements.js?v=e72585b2';
+import { getUiImage } from '../render/assetLoader.js?v=e72585b2';
+import { drawStickerRect, fitText, roundRectPath } from './canvasUtils.js?v=e72585b2';
+import { THEME, font } from './theme.js?v=e72585b2';
+import { drawButton } from './widgets.js?v=e72585b2';
 
 function label(ctx, text, x, y, size = 12, weight = 600, color = THEME.ink, max = Infinity) {
   ctx.textAlign = 'left';

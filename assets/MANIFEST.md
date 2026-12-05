@@ -81,7 +81,7 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 
 ## 管线自动清单（tools/asset_pipeline）
 
-> 共 109 个文件 / 3.78 MB ｜ 生成时间 2026-12-03 16:32 ｜ 手改会被下次运行覆盖
+> 共 137 个文件 / 5.28 MB ｜ 生成时间 2026-12-05 09:17 ｜ 手改会被下次运行覆盖
 
 | 文件 | 组 | 尺寸 | 体积 | 来源 |
 | --- | --- | --- | --- | --- |
@@ -93,30 +93,51 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 | `assets/catfish/british_pomfret.png` | catfish | 256×256 | 64.6 KB | DS-09 |
 | `assets/catfish/chinchilla_butterfly.png` | catfish | 256×256 | 86.4 KB | DS-09 |
 | `assets/catfish/chinchilla_sturgeon.png` | catfish | 307×307 | 67.2 KB | DS-09 |
+| `assets/catfish/curl_flounder.png` | catfish | 256×256 | 26.8 KB | DS-17 |
 | `assets/catfish/devon_seahorse.png` | catfish | 256×256 | 69.5 KB | DS-09 |
+| `assets/catfish/eurasian_herring.png` | catfish | 256×256 | 23.8 KB | DS-17 |
 | `assets/catfish/exotic_dragongate_carp.png` | catfish | 307×307 | 102.0 KB | DS-14 |
 | `assets/catfish/forest_pike.png` | catfish | 256×256 | 71.0 KB | DS-09 |
+| `assets/catfish/freya_twin_salmon.png` | catfish | 307×307 | 78.9 KB | DS-17 |
+| `assets/catfish/himalayan_char.png` | catfish | 256×256 | 48.8 KB | DS-17 |
+| `assets/catfish/jormungandr.png` | catfish | 358×358 | 173.8 KB | DS-17 |
+| `assets/catfish/jormungandr_head.png` | catfish | 256×256 | 65.9 KB | DS-17 |
+| `assets/catfish/jormungandr_parts/body_arc_ice.png` | catfish | 512×256 | 35.4 KB | DS-18 |
+| `assets/catfish/jormungandr_parts/body_corner.png` | catfish | 192×192 | 18.3 KB | DS-18 |
+| `assets/catfish/jormungandr_parts/body_straight.png` | catfish | 256×96 | 16.7 KB | DS-18 |
+| `assets/catfish/jormungandr_parts/body_tail.png` | catfish | 192×96 | 22.7 KB | DS-18 |
+| `assets/catfish/jormungandr_parts/head_bite.png` | catfish | 384×256 | 87.6 KB | DS-18 |
+| `assets/catfish/jormungandr_parts/paw_raised.png` | catfish | 192×192 | 10.7 KB | DS-18 |
+| `assets/catfish/jormungandr_parts/ring_arc_large.png` | catfish | 2048×768 | 221.5 KB | DS-18 |
+| `assets/catfish/jormungandr_parts/ring_head_bite_large.png` | catfish | 768×640 | 109.4 KB | DS-18 |
 | `assets/catfish/laperm_whisker_fish.png` | catfish | 256×256 | 53.0 KB | DS-14 |
 | `assets/catfish/lioncat_redfin.png` | catfish | 256×256 | 55.8 KB | DS-14 |
+| `assets/catfish/lynx_icefish.png` | catfish | 256×256 | 32.6 KB | DS-17 |
 | `assets/catfish/mainecoon_catfish.png` | catfish | 256×256 | 50.5 KB | IMG-08 |
 | `assets/catfish/mandarin_tabby.png` | catfish | 256×256 | 71.1 KB | DS-09 |
 | `assets/catfish/mau_lotus_lantern.png` | catfish | 256×256 | 61.2 KB | DS-14 |
 | `assets/catfish/milktea_sunset_carp.png` | catfish | 256×256 | 68.7 KB | IMG-08 |
 | `assets/catfish/munchkin_bitterling.png` | catfish | 256×256 | 50.5 KB | DS-14 |
+| `assets/catfish/narwhal_cat.png` | catfish | 307×307 | 49.2 KB | DS-17 |
 | `assets/catfish/nebula_bombay.png` | catfish | 256×256 | 66.5 KB | IMG-08 |
 | `assets/catfish/ninelives_dragon.png` | catfish | 358×358 | 118.5 KB | DS-09 |
 | `assets/catfish/orange_goldfish.png` | catfish | 256×256 | 77.0 KB | IMG-08 |
+| `assets/catfish/pallas_wolffish.png` | catfish | 256×256 | 24.9 KB | DS-17 |
 | `assets/catfish/ragdoll_jelly.png` | catfish | 256×256 | 81.0 KB | DS-09 |
+| `assets/catfish/rex_anglerfish.png` | catfish | 256×256 | 37.3 KB | DS-17 |
 | `assets/catfish/russianblue_mist_perch.png` | catfish | 256×256 | 53.5 KB | DS-14 |
 | `assets/catfish/shorthair_cloud_crucian.png` | catfish | 256×256 | 51.9 KB | DS-14 |
 | `assets/catfish/siamese_eel.png` | catfish | 256×256 | 36.5 KB | DS-09 |
 | `assets/catfish/siberian_kun.png` | catfish | 358×358 | 148.7 KB | DS-14 |
 | `assets/catfish/silver_minnow.png` | catfish | 256×256 | 40.3 KB | DS-09 |
+| `assets/catfish/snowshoe_cod.png` | catfish | 256×256 | 38.9 KB | DS-17 |
 | `assets/catfish/somali_wenyao.png` | catfish | 307×307 | 91.4 KB | DS-14 |
 | `assets/catfish/sphynx_puffer.png` | catfish | 256×256 | 95.6 KB | IMG-08 |
 | `assets/catfish/tabby_loach.png` | catfish | 256×256 | 38.0 KB | DS-09 |
 | `assets/catfish/tuxedo_clown.png` | catfish | 256×256 | 83.1 KB | IMG-08 |
 | `assets/catfish/van_arowana.png` | catfish | 307×307 | 78.2 KB | DS-09 |
+| `assets/catfish/yule_black_cat.png` | catfish | 307×307 | 46.5 KB | DS-17 |
+| `assets/decor/igloo_lamp.png` | decor | 256×256 | 10.5 KB | DS-17 |
 | `assets/decor/sakura_branch.png` | decor | 256×256 | 63.4 KB | DS-13 |
 | `assets/gear/bobber_golden_lure.png` | gear | 96×96 | 11.5 KB | DS-04 |
 | `assets/gear/rod_charm_bell_tassel.png` | gear | 128×128 | 2.8 KB | DS-14 |
@@ -134,6 +155,7 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 | `assets/kitty/rig/accessories/hat_sailor.png` | kitty | 256×256 | 19.1 KB | DS-05 |
 | `assets/kitty/rig/accessories/hat_star_nightcap.png` | kitty | 256×256 | 37.4 KB | IMG-10 |
 | `assets/kitty/rig/accessories/hat_straw.png` | kitty | 256×256 | 20.3 KB | DS-05 |
+| `assets/kitty/rig/accessories/hat_viking_horns.png` | kitty | 256×256 | 24.2 KB | DS-17 |
 | `assets/kitty/rig/accessories/tail_bell_ribbon.png` | kitty | 256×256 | 3.2 KB | DS-15 |
 | `assets/kitty/rig/accessories/tail_blue_fish_charm.png` | kitty | 256×256 | 2.6 KB | DS-15 |
 | `assets/kitty/rig/accessories/tail_brass_bell.png` | kitty | 256×256 | 2.2 KB | DS-15 |
@@ -168,8 +190,14 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 | `assets/scenes/basket_empty.png` | scenes | 224×224 | 15.5 KB | DS-16 |
 | `assets/scenes/basket_full.png` | scenes | 224×224 | 17.7 KB | DS-16 |
 | `assets/scenes/basket_half.png` | scenes | 224×224 | 13.1 KB | DS-16 |
+| `assets/scenes/bg_aurora_fjord.jpg` | scenes | 941×1672 | 263.7 KB | DS-17 |
 | `assets/scenes/bg_misty_pool.jpg` | scenes | 941×1672 | 202.2 KB | IMG-03 |
 | `assets/scenes/bg_yunmeng_marsh.jpg` | scenes | 941×1672 | 189.1 KB | DS-14 |
+| `assets/scenes/ice_hole.png` | scenes | 256×128 | 5.6 KB | DS-17 |
+| `assets/scenes/ice_hole_freeze_1.png` | scenes | 256×128 | 6.0 KB | DS-17 |
+| `assets/scenes/ice_hole_freeze_2.png` | scenes | 256×128 | 6.5 KB | DS-17 |
+| `assets/scenes/ice_hole_freeze_3.png` | scenes | 256×128 | 6.1 KB | DS-17 |
+| `assets/scenes/pier_ice_walkway.png` | scenes | 320×160 | 53.8 KB | DS-17 |
 | `assets/ui/badge_aquarium.png` | ui | 96×96 | 4.4 KB | DS-13 |
 | `assets/ui/badge_collection.png` | ui | 96×96 | 4.0 KB | DS-13 |
 | `assets/ui/badge_events.png` | ui | 96×96 | 3.9 KB | DS-13 |
@@ -177,8 +205,8 @@ PNG 使用透明通道并经缩图优化；天空图底部细节较少，可用�
 | `assets/ui/badge_kitty.png` | ui | 96×96 | 3.8 KB | DS-13 |
 | `assets/ui/badge_locked.png` | ui | 96×96 | 3.6 KB | DS-13 |
 | `assets/ui/food_pellet.png` | ui | 32×32 | 2.2 KB | DS-04 |
-| `assets/ui/guide_paw_open.png` | ui | 128×128 | 4.1 KB | DS-16 |
-| `assets/ui/guide_paw_press.png` | ui | 128×128 | 3.9 KB | DS-16 |
+| `assets/ui/guide_paw_open.png` | ui | 128×128 | 1.4 KB | DS-17 |
+| `assets/ui/guide_paw_press.png` | ui | 128×128 | 1.8 KB | DS-17 |
 | `assets/ui/icon_calendar.png` | ui | 64×64 | 1.6 KB | DS-13 |
 | `assets/ui/icon_camera.png` | ui | 64×64 | 7.5 KB | DS-04 |
 | `assets/ui/icon_legend_ad_boost.png` | ui | 64×64 | 1.8 KB | DS-14 |

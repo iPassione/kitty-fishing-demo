@@ -15,6 +15,7 @@ export const SCENE_ASSET_PATHS = {
   bg_sakura_lake: 'assets/scenes/bg_sakura_lake.jpg',
   bg_starlight_sea: 'assets/scenes/bg_starlight_sea.jpg',
   bg_misty_pool: 'assets/scenes/bg_misty_pool.jpg',
+  bg_aurora_fjord: 'assets/scenes/bg_aurora_fjord.jpg',
   bg_yunmeng_marsh: 'assets/scenes/bg_yunmeng_marsh.jpg',
   bg_aquarium: 'assets/scenes/bg_aquarium.jpg',
 };
@@ -81,6 +82,11 @@ let customImageFactory = null;
  */
 export function setImageFactory(factory) {
   customImageFactory = typeof factory === 'function' ? factory : null;
+}
+
+/** 清空贴图缓存（供单元测试隔离使用） */
+export function resetAssetCache() {
+  cache.clear();
 }
 
 /** @type {((path: string) => string | null | Promise<string | null>) | null} */
@@ -173,10 +179,7 @@ export function preloadImage(key, url) {
         tryNext();
         return;
       }
-      const versionedPath = path.startsWith('assets/') && !/[?&]v=/.test(path)
-        ? `${path}${path.includes('?') ? '&' : '?'}v=677b0b85`
-        : path;
-      entry.url = versionedPath;
+      entry.url = path;
       try {
         const img = createPlatformImage();
         if (!img) {
@@ -196,6 +199,9 @@ export function preloadImage(key, url) {
           }
         };
         img.onerror = tryNext;
+        const versionedPath = path.startsWith('assets/') && !/[?&]v=/.test(path)
+          ? `${path}${path.includes('?') ? '&' : '?'}v=e72585b2`
+          : path;
         img.src = versionedPath;
       } catch {
         tryNext();
@@ -241,6 +247,47 @@ export function getCatfishImage(speciesId) {
 }
 
 /**
+ * 查询世界蛇单独猫头贴图（assets/catfish/jormungandr_head.png，走 collection 分包）
+ * @returns {HTMLImageElement | null}
+ */
+export function getJormungandrHeadImage() {
+  return getCatfishImage('jormungandr_head');
+}
+
+/** GEM-26 / DS-18：世界蛇模块化身体部件路径表（全部走 collection 分包） */
+export const JORMUNGANDR_PART_PATHS = Object.freeze({
+  body_straight: 'assets/catfish/jormungandr_parts/body_straight.png',
+  body_corner: 'assets/catfish/jormungandr_parts/body_corner.png',
+  body_tail: 'assets/catfish/jormungandr_parts/body_tail.png',
+  body_arc_ice: 'assets/catfish/jormungandr_parts/body_arc_ice.png',
+  head_bite: 'assets/catfish/jormungandr_parts/head_bite.png',
+  paw_raised: 'assets/catfish/jormungandr_parts/paw_raised.png',
+  ring_arc_large: 'assets/catfish/jormungandr_parts/ring_arc_large.png',
+  ring_head_bite_large: 'assets/catfish/jormungandr_parts/ring_head_bite_large.png',
+});
+
+/**
+ * 按名称查询世界蛇模块化身体部件贴图（首次调用触发异步加载，走 collection 分包）
+ * @param {keyof typeof JORMUNGANDR_PART_PATHS} partName
+ * @returns {HTMLImageElement | null}
+ */
+export function getJormungandrPartImage(partName) {
+  if (!partName || !(partName in JORMUNGANDR_PART_PATHS)) return null;
+  const key = `jormungandr_part:${partName}`;
+  if (!cache.has(key)) {
+    preloadImage(key, JORMUNGANDR_PART_PATHS[partName]);
+  }
+  return getLoadedImage(key);
+}
+
+/** 预热全部世界蛇身体部件贴图 */
+export function preloadJormungandrParts() {
+  for (const name of Object.keys(JORMUNGANDR_PART_PATHS)) {
+    getJormungandrPartImage(/** @type {keyof typeof JORMUNGANDR_PART_PATHS} */ (name));
+  }
+}
+
+/**
  * 查询场景背景贴图（若未预加载会自动触发异步加载）
  * @param {keyof typeof SCENE_ASSET_PATHS} sceneKey
  * @returns {HTMLImageElement | null}
@@ -257,6 +304,7 @@ export function getSceneImage(sceneKey) {
 /** 生态缸摆件贴图路径（透明 PNG） */
 export const DECOR_ASSET_PATHS = {
   lotus: 'assets/decor/lotus.png',
+  igloo_lamp: 'assets/decor/igloo_lamp.png',
   paper_lantern: 'assets/decor/paper_lantern.png',
   shell_castle: 'assets/decor/shell_castle.png',
   sakura_branch: 'assets/decor/sakura_branch.png',
@@ -444,8 +492,15 @@ export const PIER_ASSET_PATH = 'assets/scenes/pier_wood.png';
  * 木码头贴图（未就绪时返回 null，由 sceneRenderer 回退到带木纹的手绘码头）
  * @returns {HTMLImageElement | null}
  */
-export function getPierImage() {
+export function getPierImage(ice = false) {
+  if (ice) return getLazyImage('scene:pier_ice_walkway', 'assets/scenes/pier_ice_walkway.png');
   return getLazyImage('scene:pier_wood', PIER_ASSET_PATH);
+}
+
+const ICE_HOLE_SPRITES = ['ice_hole', 'ice_hole_freeze_1', 'ice_hole_freeze_2', 'ice_hole_freeze_3'];
+
+export function getIceHoleImages() {
+  return ICE_HOLE_SPRITES.map(name => getLazyImage('scene:' + name, 'assets/scenes/' + name + '.png'));
 }
 
 /** 码头鱼篓共用同一张画布和对齐位置，由 DS-16 提供贴图。 */

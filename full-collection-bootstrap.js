@@ -1,18 +1,18 @@
-import { GameState } from './src/core/gameState.js?v=677b0b85';
-import { defaultPlatform } from './src/platform/adapter.js?v=677b0b85';
-import { ACHIEVEMENTS } from './src/core/achievements.js?v=677b0b85';
-import { getFishStoryRows } from './src/core/fishStories.js?v=677b0b85';
+import { GameState } from './src/core/gameState.js?v=e72585b2';
+import { defaultPlatform } from './src/platform/adapter.js?v=e72585b2';
+import { ACHIEVEMENTS } from './src/core/achievements.js?v=e72585b2';
+import { getFishStoryRows } from './src/core/fishStories.js?v=e72585b2';
 import {
   AQUARIUM_DECORS, BAITS, BASKET_UPGRADES, BIOMES, CATFISH_SPECIES,
   COLLECTION_MILESTONES, KITTY_ACCESSORIES, KITTY_SKINS, MAX_AQUARIUM_SLOTS,
   ROD_UPGRADES, SHOWCASE, getGiantCm,
-} from './src/core/catfishData.js?v=677b0b85';
+} from './src/core/catfishData.js?v=e72585b2';
 
 const saveKey = 'kitty_fishing_save_v1';
 const seedKey = 'kitty_fishing_full_collection_seed_v1';
-const seedVersion = 'v3';
+const seedVersion = 'v4';
 const backupKey = 'kitty_fishing_save_v1_before_full_collection';
-const upgradeBackupKey = 'kitty_fishing_save_v1_before_full_collection_v3';
+const upgradeBackupKey = 'kitty_fishing_save_v1_before_full_collection_v4';
 const fullBalance = 999999999;
 
 function fishRecord(species, index, prefix, golden) {
@@ -123,7 +123,7 @@ export function prepareFullCollectionSave() {
   if (localStorage.getItem(seedKey) === seedVersion) return;
 
   const previousSave = localStorage.getItem(saveKey);
-  const upgradingFullSave = ['v1', 'v2'].includes(localStorage.getItem(seedKey));
+  const upgradingFullSave = ['v1', 'v2', 'v3'].includes(localStorage.getItem(seedKey));
   if (previousSave && upgradingFullSave && !localStorage.getItem(upgradeBackupKey)) {
     localStorage.setItem(upgradeBackupKey, previousSave);
   } else if (previousSave && !upgradingFullSave && !localStorage.getItem(backupKey)) {

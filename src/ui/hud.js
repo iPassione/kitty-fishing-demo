@@ -3,15 +3,16 @@
  * 顶部 HUD（货币/静音/待领咕噜币）、次级垂钓信息条、垂钓提示条、底部 4 Tab 导航栏
  * 严格遵循 docs/UI_SPEC.md 第 4.2 & 5 节的胶囊避让与零 Emoji 约束。
  */
-import { THEME, font } from './theme.js?v=677b0b85';
-import { AUTO_FISHING, LEGENDARY_INCENSE } from '../core/catfishData.js?v=677b0b85';
+import { getWeatherDisplayName } from '../core/weatherSystem.js?v=e72585b2';
+import { THEME, font } from './theme.js?v=e72585b2';
+import { AUTO_FISHING, LEGENDARY_INCENSE, RARITY_META } from '../core/catfishData.js?v=e72585b2';
 import {
   computeTopBannerLayout,
   getFishingFeedbackRect,
   getFishingKittySafeRight,
   layoutRightActionButtons,
-} from './layout.js?v=677b0b85';
-import { getOfflineAdOfferSpec } from './adOffers.js?v=677b0b85';
+} from './layout.js?v=e72585b2';
+import { getOfflineAdOfferSpec } from './adOffers.js?v=e72585b2';
 import {
   drawStickerRect,
   expandHitRect,
@@ -20,10 +21,10 @@ import {
   fmtNum,
   measureTextWidth,
   roundRectPath,
-} from './canvasUtils.js?v=677b0b85';
-import { drawUiIcon } from './icons.js?v=677b0b85';
-import { drawCheckInCalendarIcon } from './dailyCheckInModal.js?v=677b0b85';
-import { drawButton } from './widgets.js?v=677b0b85';
+} from './canvasUtils.js?v=e72585b2';
+import { drawUiIcon } from './icons.js?v=e72585b2';
+import { drawCheckInCalendarIcon } from './dailyCheckInModal.js?v=e72585b2';
+import { drawButton } from './widgets.js?v=e72585b2';
 
 /** @typedef {'fishing'|'aquarium'|'book'|'shop'} TabId */
 
@@ -36,15 +37,27 @@ const TABS = /** @type {const} */ ([
 
 /** @type {Record<string, string>} */
 const PHASE_HINTS = {
-  idle: '按住画面蓄力 · 甩出毛线球',
-  charging: '松手抛竿！（完美区稀有概率 UP）',
-  casting: '毛线球飞出去了~',
-  waiting: '嘘…等贪玩的喵鱼过来试探',
-  biting: '快点击屏幕提竿！',
-  reeling: '按住收线 / 松手放线 · 保持在绿区内',
-  caught: '太棒啦！哄起一只猫猫鱼！',
-  escaped: '点击屏幕重新甩竿',
+  idle: '',
+  charging: '松手抛竿！',
+  casting: '',
+  waiting: '',
+  biting: '快提竿！',
+  reeling: '',
+  caught: '',
+  escaped: '',
 };
+
+/**
+ * 缩短垂钓即时反馈文案（GEM-24 #11）
+ * @param {string} text
+ * @returns {string}
+ */
+export function shortenFeedbackText(text) {
+  const s = String(text || '');
+  if (s.includes('完美抛竿')) return '完美抛竿！稀有 UP';
+  if (s.includes('完美提竿')) return '完美提竿 +15%';
+  return s;
+}
 
 /**
  * 绘制顶部货币胶囊
@@ -110,15 +123,17 @@ function canClaimCheckIn(state) {
  * 计算并可选绘制 HUD 与底部 Tab 栏
  * @param {CanvasRenderingContext2D} ctx
  * @param {{
- *   state: import('../core/gameState.js?v=677b0b85').GameState,
- *   engine: import('../core/fishingEngine.js?v=677b0b85').FishingEngine,
- *   layout: import('./layout.js?v=677b0b85').UiLayout,
+ *   state: import('../core/gameState.js?v=e72585b2').GameState,
+ *   engine: import('../core/fishingEngine.js?v=e72585b2').FishingEngine,
+ *   layout: import('./layout.js?v=e72585b2').UiLayout,
  *   activeTab: TabId,
  *   audioEnabled: boolean,
  *   legendaryAdAvailable?: boolean,
+ *   debugToolsEnabled?: boolean,
+ *   debugRarityFilter?: import('../core/catfishData.js?v=e72585b2').Rarity | null,
  *   toyMode?: boolean,
  *   topSlots?: ReturnType<typeof computeTopBannerLayout>,
- *   weatherInfo?: ReturnType<import('../core/gameState.js?v=677b0b85').GameState['getCurrentWeatherInfo']> | null,
+ *   weatherInfo?: ReturnType<import('../core/gameState.js?v=e72585b2').GameState['getCurrentWeatherInfo']> | null,
  *   totalTime: number,
  *   pressedId: string | null,
  *   paint?: boolean,
@@ -129,9 +144,10 @@ function canClaimCheckIn(state) {
  *     onOpenShopFromLoadout: () => void,
  *     onTapWeather?: (info: any) => void,
  *     onAdOffer?: (kind: 'legendary_boost') => void,
+ *     onCycleDebugRarity?: () => void,
  *     onTakeAquariumPhoto?: () => void,
  *     onToggleToyMode?: () => void,
- *     onOpenHelp?: (topic: import('./helpModal.js?v=677b0b85').HelpTopic) => void,
+ *     onOpenHelp?: (topic: import('./helpModal.js?v=e72585b2').HelpTopic) => void,
  *   }
  * }} opts
  */
@@ -142,6 +158,8 @@ export function drawHudAndBars(ctx, opts) {
     layout,
     activeTab,
     audioEnabled,
+    debugToolsEnabled = false,
+    debugRarityFilter = null,
     toyMode = false,
     topSlots,
     weatherInfo,
@@ -351,7 +369,7 @@ export function drawHudAndBars(ctx, opts) {
     const subY = layout.subBarY;
     const subH = layout.subBarH;
     const wInfo = weatherInfo || state.getCurrentWeatherInfo();
-    const wText = `${wInfo.weather.name} ${fmtCountdown(wInfo.secondsUntilNext)}`;
+    const wText = `${getWeatherDisplayName(wInfo.weather, state.currentBiomeId)} ${fmtCountdown(wInfo.secondsUntilNext)}`;
     ctx.font = font(11, 600);
     const wIconSize = 15;
     const wPadX = 9;
@@ -604,7 +622,30 @@ export function drawHudAndBars(ctx, opts) {
     const rightEdge = layout.innerX + layout.innerW;
     const statusMinX = Math.max(layout.innerX, getFishingKittySafeRight(layout));
     const statusMaxW = Math.max(110, rightEdge - statusMinX);
-    let statusY = actionLayout.rows.length > 0 ? actionLayout.bottomY + 6 : actionStartY;
+    let statusY = actionLayout.rows.length > 0 ? actionLayout.bottomY + 18 : actionStartY;
+
+    if (debugToolsEnabled) {
+      const rarityLabel = debugRarityFilter ? RARITY_META[debugRarityFilter].label : '全部';
+      const filterW = Math.min(104, statusMaxW);
+      const filterRect = { x: rightEdge - filterW, y: statusY, w: filterW, h: 26 };
+      if (paint) {
+        drawButton(ctx, filterRect, `等级：${rarityLabel}`, {
+          variant: 'neutral',
+          pressed: pressedId === 'hud:debugRarity',
+          radius: 12,
+          fontSize: 10,
+          shadowOffset: 1.2,
+          lineWidth: 1.5,
+        });
+      }
+      hitTargets.push({
+        id: 'hud:debugRarity',
+        rect: expandHitRect(filterRect, 40, subClamp),
+        visualRect: filterRect,
+        onClick: () => actions.onCycleDebugRarity?.(),
+      });
+      statusY += filterRect.h + 6;
+    }
 
     if (engine.autoFishingActive) {
       const cap = state.getBasketCapacity();
@@ -662,15 +703,14 @@ export function drawHudAndBars(ctx, opts) {
       hitTargets.push({ id: 'hud:gameplayHelp', rect: helpRect, visualRect: helpRect, onClick: () => actions.onOpenHelp?.('gameplay') });
     }
 
-    const suppressPhaseHintForGuide =
-      !engine.autoFishingActive &&
-      ((Boolean(opts.showCastGuide) && engine.phase === 'idle') ||
-        (Boolean(opts.showReelGuide) && engine.phase === 'reeling'));
-    const hintText = suppressPhaseHintForGuide
-      ? ''
-      : engine.autoFishingActive
-        ? '挂机中…点一下画面回到手动'
-        : PHASE_HINTS[engine.phase] || '';
+    const castLearned = typeof state.hasSeenHint === 'function' && state.hasSeenHint('fishing_cast_guide');
+    const hintText = engine.autoFishingActive
+      ? '挂机中…点一下画面回到手动'
+      : engine.phase === 'biting'
+        ? PHASE_HINTS.biting
+        : !castLearned && engine.phase === 'charging'
+          ? PHASE_HINTS.charging
+          : '';
     if (hintText && paint) {
       const isBiting = engine.phase === 'biting';
       ctx.font = font(13, 600);

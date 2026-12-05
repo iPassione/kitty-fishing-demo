@@ -32,7 +32,7 @@ export const RARITY_META = {
  * @property {string[]} [biomes] - 出没海域 id（见 BIOMES）；省略时视为全部海域都会出现
  * @property {SizeClass} [sizeClass] - 鱼种的绝对体型，缺省时按 maxCm 推导
  * @property {ArtTier} [artTier] - 美术档位，缺省时使用鱼种稀有度
- * @property {Partial<import('./fishBehavior.js?v=677b0b85').FishBehavior>} [behavior] - 遛鱼移动行为；省略时为平稳游动 'glide'。
+ * @property {Partial<import('./fishBehavior.js?v=e72585b2').FishBehavior>} [behavior] - 遛鱼移动行为；省略时为平稳游动 'glide'。
  *   只需写 type 和想覆盖的参数，其余取 fishBehavior.js 的 BEHAVIOR_DEFAULTS。
  * @property {string} quote - 绘本趣味语录
  * @property {'goldfish'|'clown'|'carp'|'koi'|'puffer'|'eel'|'jelly'|'lantern'} shape
@@ -777,6 +777,87 @@ export const CATFISH_SPECIES = [
     quote: '“背上这一片云，原来是还没展开的翅膀。”',
     shape: 'jelly', bodyColor: '#698698', accentColor: '#344e6b', finColor: '#c9e0e4',
   },
+  // ---------- GPT-37 极光峡湾 ----------
+  // CLAUDE-06 定稿：体长和收益沿用 GPT-37（同稀有度里体型越大越值钱，已核对；世界蛇比北冥鲲猫更大、更值钱）。
+  // 尤尔黑猫原来是不带参数的 pauseTurn，任何竿都 0% 钓得上，改成冲刺型；两条 glide 传说的难度略降，
+  // 让峡湾的传说落在传说的平均水平（反应 0.35 秒、Lv.7 约 50%，全体传说约 60%）。
+  {
+    id: 'snowshoe_cod', name: '雪鞋鳕', rarity: 'common', difficulty: 1.6,
+    weight: 28, minCm: 19, maxCm: 39, baseShells: 17, purrPerMin: 8,
+    biomes: ['aurora_fjord'], preferredWeathers: ['sunny'], behavior: { type: 'glide' },
+    quote: '“我没在冰上踩脚印，那四个白点是我的鳍。”',
+    shape: 'carp', bodyColor: '#d9cfbf', accentColor: '#82726d', finColor: '#fff7e4',
+  },
+  {
+    id: 'himalayan_char', name: '喜马拉雅北极鲑', rarity: 'common', difficulty: 1.8,
+    weight: 25, minCm: 24, maxCm: 57, baseShells: 21, purrPerMin: 9,
+    biomes: ['aurora_fjord'], preferredWeathers: ['sunset'], behavior: { type: 'glide' },
+    quote: '“冰水很凉，脸上的深色是我借来的暖意。”',
+    shape: 'carp', bodyColor: '#d5bcaa', accentColor: '#6b5c6b', finColor: '#da9d8d',
+  },
+  {
+    id: 'eurasian_herring', name: '欧短鲱鱼群', rarity: 'common', difficulty: 1.7,
+    weight: 26, minCm: 9, maxCm: 23, baseShells: 13, purrPerMin: 6,
+    biomes: ['aurora_fjord'], preferredWeathers: ['sunny'], behavior: { type: 'pauseTurn' },
+    quote: '“三张嘴数到三，只有最后那声喵算数。”',
+    shape: 'clown', bodyColor: '#a5b7ba', accentColor: '#526a7f', finColor: '#cee5e7',
+  },
+  {
+    id: 'pallas_wolffish', name: '兔狲狼鱼', rarity: 'rare', difficulty: 2.8,
+    weight: 13, minCm: 48, maxCm: 91, baseShells: 63, purrPerMin: 24,
+    biomes: ['aurora_fjord'], preferredWeathers: ['rainy'], behavior: { type: 'dart' },
+    quote: '“天生长这张脸。贝壳要敲开吗？拿过来。”',
+    shape: 'carp', bodyColor: '#aaa597', accentColor: '#5d625f', finColor: '#bfae96',
+  },
+  {
+    id: 'curl_flounder', name: '卷耳比目鱼', rarity: 'rare', difficulty: 2.65,
+    weight: 12, minCm: 22, maxCm: 47, baseShells: 50, purrPerMin: 19,
+    biomes: ['aurora_fjord'], preferredWeathers: ['sunset'], behavior: { type: 'pauseTurn' },
+    quote: '“我看见你啦。两只眼睛都在这一边呢。”',
+    shape: 'koi', bodyColor: '#d2b494', accentColor: '#84646e', finColor: '#ce8c7b',
+  },
+  {
+    id: 'lynx_icefish', name: '猞猁冰鱼', rarity: 'epic', difficulty: 3.7,
+    weight: 5.3, minCm: 29, maxCm: 63, baseShells: 122, purrPerMin: 43,
+    biomes: ['aurora_fjord'], preferredWeathers: ['starry'], behavior: { type: 'glide' },
+    quote: '“看不清我时，就找耳尖那两撮黑毛。”',
+    shape: 'eel', bodyColor: '#d7ebf0', accentColor: '#516378', finColor: '#a3dbeb',
+  },
+  {
+    id: 'rex_anglerfish', name: '卷毛鮟鱇', rarity: 'epic', difficulty: 3.7,
+    weight: 5.1, minCm: 35, maxCm: 72, baseShells: 133, purrPerMin: 46,
+    biomes: ['aurora_fjord'], preferredWeathers: ['starry'], behavior: { type: 'glide' },
+    quote: '“把灯挪近一点，你就看得见我卷起来的毛。”',
+    shape: 'lantern', bodyColor: '#ad96a9', accentColor: '#615167', finColor: '#ebc994',
+  },
+  {
+    id: 'freya_twin_salmon', name: '芙蕾雅双猫鲑', rarity: 'legendary', difficulty: 4.3,
+    weight: 1.1, minCm: 57, maxCm: 105, baseShells: 219, purrPerMin: 77,
+    biomes: ['aurora_fjord'], preferredWeathers: ['sunset'], behavior: { type: 'glide' },
+    quote: '“铃响两声再启程，我们要等齐了才游。”',
+    shape: 'koi', bodyColor: '#e1a17e', accentColor: '#9b5a67', finColor: '#ffd294',
+  },
+  {
+    id: 'yule_black_cat', name: '尤尔黑猫', rarity: 'legendary', difficulty: 4.55,
+    weight: 1.0, minCm: 65, maxCm: 128, baseShells: 245, purrPerMin: 83,
+    biomes: ['aurora_fjord'], preferredWeathers: ['starry'], behavior: { type: 'dart', dashInterval: [2.6, 3.6], telegraph: 0.5, dashDistance: [0.26, 0.38], dashRate: 6.5 },
+    quote: '“今年穿上新袜子了吗？我闻到一点新羊毛。”',
+    shape: 'carp', bodyColor: '#55516c', accentColor: '#302c42', finColor: '#bc6a72',
+  },
+  {
+    id: 'narwhal_cat', name: '独角鲸猫', rarity: 'legendary', difficulty: 4.4,
+    weight: 1.05, minCm: 89, maxCm: 160, baseShells: 258, purrPerMin: 88,
+    biomes: ['aurora_fjord'], preferredWeathers: ['starry'], behavior: { type: 'glide' },
+    quote: '“这根角只接一点光，剩下的留给冰面。”',
+    shape: 'jelly', bodyColor: '#a6bad6', accentColor: '#617991', finColor: '#e2daef',
+  },
+  {
+    id: 'jormungandr', name: '世界蛇', rarity: 'mythic', difficulty: 4.95,
+    weight: 0.03, minCm: 260, maxCm: 450, baseShells: 760, purrPerMin: 190,
+    biomes: ['aurora_fjord'], preferredWeathers: ['starry'], behavior: { type: 'dart' },
+    quote: '“栈道下这一圈请轻些踏。我还在打盹。”',
+    shape: 'eel', bodyColor: '#5a938d', accentColor: '#355d64', finColor: '#b9ded7',
+  },
 ];
 
 export const AQUARIUM_BONDS = [
@@ -840,6 +921,8 @@ export const BIOMES = [
   { id: 'starlight_sea', name: '午夜星光海', desc: '星星掉进海里，传说喵鱼在这里发光。', unlock: { discovered: 9, costShells: 10000 } },
   { id: 'misty_pool', name: '雾林深潭', desc: '晨雾笼着森林，萤火照亮藏着大鱼的潭水。', unlock: { discovered: 20, costShells: 40000 } },
   { id: 'yunmeng_marsh', name: '云梦泽', desc: '云海浮在水面，莲叶托着淡月。古书里的喵鱼在这里出没。', unlock: { discovered: 18, costShells: 10000, requiresBoth: true } },
+  // CLAUDE-06：不需要传说（旧 40 种里不算传说和神话正好 30 种，原来的“发现 30 种”等于要全部集齐）。普通玩家约第 3~4 天。
+  { id: 'aurora_fjord', name: '极光峡湾', desc: '覆雪的群山之间，极光落进一排冰洞。', unlock: { discovered: 24, costShells: 12000, requiresBoth: true } },
 ];
 
 export const DEFAULT_BIOME_ID = 'dandelion_creek';
@@ -893,6 +976,8 @@ export const AQUARIUM_DECORS = [
   { id: 'lotus', name: '睡莲小叶', desc: '生态缸咕噜币产出 +10%', costShells: 0, costPurr: 50000, purrBonus: 0.1, rareBonus: 0, offlineHoursBonus: 0 },
   { id: 'paper_lantern', name: '纸灯笼', desc: '稀有喵鱼概率 +5%', costShells: 0, costPurr: 120000, purrBonus: 0, rareBonus: 0.05, offlineHoursBonus: 0 },
   { id: 'shell_castle', name: '贝壳城堡', desc: '离线收益上限 +16 小时（8 → 24 小时）', costShells: 3000, costPurr: 0, purrBonus: 0, rareBonus: 0, offlineHoursBonus: 16 },
+  // CLAUDE-06：纯装饰，没有加成，作为中后期的贝壳币花处。
+  { id: 'igloo_lamp', name: '灯火小冰屋', desc: '窗灯亮着，给经过的喵鱼留个暖处', costShells: 6000, costPurr: 0, purrBonus: 0, rareBonus: 0, offlineHoursBonus: 0 },
 ];
 
 /** @param {string} id */
@@ -1033,6 +1118,8 @@ const HEAD_ACCESSORIES = [
   { id: 'frog', name: '青蛙小雨帽', costPurr: 30000, desc: '毛毛雨天也超开心' },
   { id: 'beret', name: '画家贝雷帽', costPurr: 20000, desc: '歪一点戴，灵感就来了' },
   { id: 'star_nightcap', name: '星星睡帽', costPurr: 0, desc: '钓到半夜也不困', premium: { ads: 6, productId: 'hat_star_nightcap' } },
+  // CLAUDE-06：比前两天就买的帽子精致得多，跟着峡湾一起出现。
+  { id: 'viking_horns', name: '维京小角盔', costPurr: 200000, desc: '角尖上还挂着一点雪' },
 ];
 
 /**
@@ -1075,6 +1162,7 @@ export const KITTY_ACCESSORIES = {
     { id: 'fish_pendant', slot: 'tail', name: '小鱼挂坠', costPurr: 0, costShells: 0, desc: '细绳绕着尾巴，垂下一尾小鱼', premium: { ads: 4, productId: 'scarf_fish_pendant' } },
     { id: 'brass_bell', slot: 'tail', name: '铜铃尾环', costPurr: 300000, costShells: 0, desc: '皮质小环挂着一颗铜铃' },
     { id: 'blue_fish_charm', slot: 'tail', name: '蓝瓷小鱼尾环', costPurr: 600000, costShells: 3000, desc: '蓝色小环配一枚青花瓷小鱼' },
+    { id: 'holly_tail_ring', slot: 'tail', name: '冬青尾环', costPurr: 0, costShells: 0, desc: '尤尔节委托奖励', eventOnly: true },
   ],
   face: [
     { id: 'round_glasses', slot: 'face', name: '圆框眼镜', costPurr: 250000, costShells: 0, desc: '细铜框托着透明镜片' },
@@ -1378,6 +1466,7 @@ export const COLLECTION_MILESTONES = [
   { stars: 105, rewardPurr: 6000000, rewardFood: 50 },
   { stars: 120, rewardPurr: 10000000, rewardFood: 80 },
   { stars: 160, rewardPurr: 12000000, rewardFood: 90 }, // CLAUDE-05：保留 GPT-26 的值，比 120 星多一档
+  { stars: 204, rewardPurr: 15000000, rewardFood: 100 }, // CLAUDE-06：保留 GPT-37 的值，比 160 星多一档
 ];
 
 // ---------- M3-08 收藏陈列柜 ----------

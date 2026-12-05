@@ -1,10 +1,12 @@
-import { dayKey, makeQuest } from './quests.js?v=677b0b85';
-import { nonNegative } from './saveNumbers.js?v=677b0b85';
-import { getWeatherAt, getWeatherById } from './weatherSystem.js?v=677b0b85';
+import { dayKey, makeQuest } from './quests.js?v=e72585b2';
+import { nonNegative } from './saveNumbers.js?v=e72585b2';
+import { getWeatherAt, getWeatherById } from './weatherSystem.js?v=e72585b2';
 
+export const YULE_EVENT_ID = 'yule_festival_2026';
+export const HOLLY_TAIL_RING_ID = 'holly_tail_ring';
 export const SAKURA_HAIRPIN_ID = 'head_sakura_hairpin';
 
-/** @typedef {import('./catfishData.js?v=677b0b85').QuestDef & { accessory?: { slot: import('./catfishData.js?v=677b0b85').AccessorySlot, id: string } }} SeasonalQuestDef */
+/** @typedef {import('./catfishData.js?v=e72585b2').QuestDef & { accessory?: { slot: import('./catfishData.js?v=e72585b2').AccessorySlot, id: string } }} SeasonalQuestDef */
 /** @type {{ id: string, name: string, start: string, end: string, biomeBoost?: Record<string, number>,
  * featuredSpecies?: string[], weatherBias?: { id: string, chance: number }, decorTint?: string,
  * petals?: boolean, banner: string, quests?: SeasonalQuestDef[] }[]} */
@@ -28,6 +30,28 @@ export const SEASONAL_EVENTS = [
         target: 3, rewardShells: 100, rewardPurr: 1500, tier: 'directed' },
       { id: 'sakura_release_4', title: '放生 4 条喵鱼', kind: 'release',
         target: 4, rewardShells: 70, rewardPurr: 1100, tier: 'easy' },
+    ],
+  },
+  {
+    id: YULE_EVENT_ID,
+    name: '尤尔节',
+    start: '2026-12-21',
+    end: '2027-01-06',
+    biomeBoost: { aurora_fjord: 1.8 },
+    featuredSpecies: ['yule_black_cat'],
+    banner: '完成节日委托，赢取冬青尾环',
+    quests: [
+      // CLAUDE-06：节日委托每个节日只领一次，奖励按节日礼物给（樱花祭那组是早期数值，没动）。
+      // 冬青尾环放在“任意海域钓 6 条”上：轻度玩家第 22~27 天才开峡湾，节日只有 17 天，挂在峡湾委托上很多人拿不到。
+      // “在峡湾钓 3 条”保留“去峡湾看看”的引导，只给货币。原来的“放生 4 条”去掉，委托总数仍是 3 个。
+      // 节日 12 月 21 日才开始，改委托 id 不影响任何存档里的进度。
+      { id: 'yule_catch_6', title: '节日里钓起 6 条喵鱼', kind: 'catch_any',
+        target: 6, rewardShells: 1500, rewardPurr: 150000, tier: 'easy',
+        accessory: { slot: 'tail', id: HOLLY_TAIL_RING_ID } },
+      { id: 'yule_fjord_3', title: '在极光峡湾钓起 3 条喵鱼', kind: 'catch_in_biome',
+        biome: 'aurora_fjord', target: 3, rewardShells: 600, rewardPurr: 60000, tier: 'directed' },
+      { id: 'yule_weather_3', title: '钓到 3 条偏好当时天气的鱼', kind: 'catch_weather_fish',
+        target: 3, rewardShells: 1000, rewardPurr: 100000, tier: 'directed' },
     ],
   },
 ];

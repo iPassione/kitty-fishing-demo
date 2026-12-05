@@ -1,5 +1,5 @@
 // @ts-check
-import { getFishStoryRows } from '../core/fishStories.js?v=677b0b85';
+import { getFishStoryRows } from '../core/fishStories.js?v=e72585b2';
 /**
  * GEM-18：图鉴详情页弹窗与分享卡渲染
  * - 已解锁喵鱼：海域配色大图（轻柔游动摆尾）、分级稀有度边框、金色版切换、基本信息、我的记录（含首次钓到日期）、四颗收藏星及未点亮获取方式、右上角分享按钮
@@ -12,10 +12,17 @@ import {
   getBiomeById,
   getGoldenPity,
   getSpeciesById,
-} from '../core/catfishData.js?v=677b0b85';
-import { getWeatherById } from '../core/weatherSystem.js?v=677b0b85';
-import { drawCatfish, resolveFishSizeClass } from '../render/catfishDraw.js?v=677b0b85';
-import { THEME, font } from './theme.js?v=677b0b85';
+} from '../core/catfishData.js?v=e72585b2';
+import { getWeatherById } from '../core/weatherSystem.js?v=e72585b2';
+import { getCatfishImage, getJormungandrHeadImage, hasPendingImageLoads } from '../render/assetLoader.js?v=e72585b2';
+import { resolveFishSizeClass } from '../render/catfishDraw.js?v=e72585b2';
+import {
+  drawDexDetailPageBackdrop,
+  drawDexDetailPageOverlay,
+  preloadDexBiomeBackgrounds,
+  renderDexDetailPreview,
+} from '../render/dexDetailEffects.js?v=e72585b2';
+import { THEME, font } from './theme.js?v=e72585b2';
 import {
   drawDashedLine,
   drawDashedRect,
@@ -25,24 +32,18 @@ import {
   measureTextWidth,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js?v=677b0b85';
-import { drawUiIcon } from './icons.js?v=677b0b85';
-import { drawBadge, drawButton, drawRarityBadge, drawRarityFrame } from './widgets.js?v=677b0b85';
+} from './canvasUtils.js?v=e72585b2';
+import { drawUiIcon } from './icons.js?v=e72585b2';
+import { drawBadge, drawButton, drawRarityBadge, drawRarityFrame } from './widgets.js?v=e72585b2';
 
-const BIOME_BG = {
-  dandelion_creek: ['#e3f4ee', '#bfe2d6'],
-  sakura_lake: ['#fcebf1', '#f4d3df'],
-  coral_reef: ['#ddf2f8', '#b5dfec'],
-  starlight_sea: ['#252a4a', '#181d38'],
-  mist_forest_pool: ['#d7ece4', '#a8cfc1'],
-};
-
-const SIZE_CLASS_LABELS = {
+// CLAUDE-06：键名要和 resolveFishSizeClass 的返回值一致。最大一档原来写成 giant（核心层叫 huge），
+// 查不到就落到默认的“中型体型”，皇冠鲟、九命猫龙鱼、极光雪豹鳐、北冥鲲猫、世界蛇都显示错了。
+export const SIZE_CLASS_LABELS = {
   tiny: '迷你体型',
   small: '小型体型',
   medium: '中型体型',
   large: '大型体型',
-  giant: '巨无霸体型',
+  huge: '巨无霸体型',
 };
 
 const MARK_ICONS = {
@@ -71,8 +72,8 @@ export function formatFirstCaughtDate(ts) {
 
 /**
  * 构建四颗收藏星的状态与未点亮获取说明
- * @param {import('../core/gameState.js?v=677b0b85').GameState} state
- * @param {import('../core/catfishData.js?v=677b0b85').CatfishSpecies} sp
+ * @param {import('../core/gameState.js?v=e72585b2').GameState} state
+ * @param {import('../core/catfishData.js?v=e72585b2').CatfishSpecies} sp
  */
 export function buildDexStarRows(state, sp) {
   const rec = state.encyclopedia?.[sp.id] || null;
@@ -103,7 +104,7 @@ export function buildDexStarRows(state, sp) {
   });
 }
 
-/** @param {import('../core/catfishData.js?v=677b0b85').CatfishSpecies} sp */
+/** @param {import('../core/catfishData.js?v=e72585b2').CatfishSpecies} sp */
 function lockedHintText(sp) {
   const biomes = Array.isArray(sp.biomes) && sp.biomes.length > 0
     ? sp.biomes.map((id) => getBiomeById(id)?.name || id).join('、')
@@ -120,8 +121,8 @@ function lockedHintText(sp) {
  * @param {{
  *   speciesId: string | null,
  *   goldenPreview: boolean,
- *   state: import('../core/gameState.js?v=677b0b85').GameState,
- *   layout: import('./layout.js?v=677b0b85').UiLayout,
+ *   state: import('../core/gameState.js?v=e72585b2').GameState,
+ *   layout: import('./layout.js?v=e72585b2').UiLayout,
  *   totalTime: number,
  *   pressedId: string | null,
  *   paint?: boolean,
@@ -133,6 +134,7 @@ function lockedHintText(sp) {
  * }} opts
  */
 const openStoryPages = new WeakMap();
+const openEffectState = new WeakMap();
 
 function drawStoryRows(ctx, rows, { x, y, w, h }) {
   const headings = ['初见', '小习惯', '小秘密'];
@@ -158,13 +160,36 @@ export function drawBookDetailModal(ctx, opts) {
   const { speciesId, goldenPreview, state, layout, totalTime, pressedId, paint = true, actions } = opts;
   if (!speciesId) {
     openStoryPages.delete(state);
+    openEffectState.delete(state);
     return { active: false, modalRect: null, hitTargets: [] };
   }
-
   const sp = getSpeciesById(speciesId);
   if (!sp) return { active: false, modalRect: null, hitTargets: [] };
+  const primaryBiome = Array.isArray(sp.biomes) && sp.biomes[0] ? sp.biomes[0] : 'dandelion_creek';
+  preloadDexBiomeBackgrounds(primaryBiome);
   const rec = state.encyclopedia?.[sp.id] || null;
   const unlocked = Boolean(rec);
+  const lowPower = Boolean(opts.lowPower ?? opts.reduceParticles ?? /** @type {any} */ (state)?.lowPower ?? false);
+  // 已解锁鱼若立绘尚在异步解码中，先起舞台环境光，等真实立绘就绪再正式启动入场，避免闪出扁平占位鱼；加载失败时自动放行兜底
+  const spritePending = unlocked && hasPendingImageLoads(() => {
+    getCatfishImage(sp.id);
+    if (sp.id === 'jormungandr') getJormungandrHeadImage();
+  });
+  let effectElapsed = 0;
+  if (Number.isFinite(opts.effectElapsed)) {
+    effectElapsed = Math.max(0, Number(opts.effectElapsed));
+  } else if (spritePending) {
+    openEffectState.set(state, { speciesId, openedAt: totalTime });
+    effectElapsed = 0;
+  } else {
+    const prevAnim = openEffectState.get(state);
+    if (!prevAnim || prevAnim.speciesId !== speciesId) {
+      openEffectState.set(state, { speciesId, openedAt: totalTime });
+      effectElapsed = 0;
+    } else {
+      effectElapsed = Math.max(0, totalTime - prevAnim.openedAt);
+    }
+  }
   const storyRows = getFishStoryRows(speciesId, rec?.count ?? 0);
   const showStory = openStoryPages.get(state) === speciesId;
   const hasGolden = Boolean(rec && (rec.golden || 0) > 0);
@@ -264,8 +289,14 @@ export function drawBookDetailModal(ctx, opts) {
     lineWidth: 2.5,
     shadowOffset: 4,
   });
+  if (unlocked && !showStory) {
+    drawDexDetailPageBackdrop(ctx, sp, modalRect, 20, effectElapsed, totalTime, { lowPower });
+  }
   if (unlocked) {
     drawRarityFrame(ctx, modalRect, 20, artTier, totalTime, { isModal: true });
+    if (!showStory) {
+      drawDexDetailPageOverlay(ctx, sp, modalRect, 20, effectElapsed, totalTime, { lowPower, golden: showGolden });
+    }
   }
 
   if (storyRows.length) {
@@ -315,26 +346,26 @@ export function drawBookDetailModal(ctx, opts) {
     return { active: true, modalRect, hitTargets };
   }
 
-  // 1. 海域配色大图区
-  const primaryBiome = Array.isArray(sp.biomes) && sp.biomes[0] ? sp.biomes[0] : 'dandelion_creek';
-  const [bgTop, bgBot] = /** @type {any} */ (BIOME_BG)[primaryBiome] || BIOME_BG.dandelion_creek;
+  // 1. 海域场景 / 稀有度定制动效大图区
   ctx.save();
   roundRectPath(ctx, pvX, pvY, innerW, previewH, 14);
-  if (unlocked && typeof ctx.createLinearGradient === 'function') {
-    const grad = ctx.createLinearGradient(pvX, pvY, pvX, pvY + previewH);
-    grad.addColorStop(0, bgTop);
-    grad.addColorStop(1, bgBot);
-    ctx.fillStyle = grad;
-  } else {
-    ctx.fillStyle = unlocked ? bgTop : '#ede4d4';
+  if (!unlocked) {
+    ctx.fillStyle = '#ede4d4';
+    ctx.fill();
   }
-  ctx.fill();
   ctx.clip();
 
-  const swimY = pvY + previewH * 0.5 + Math.sin(totalTime * 2.2) * 3;
   if (unlocked) {
-    drawCatfish(ctx, sp, pvX + innerW * 0.5, swimY, 1.75, totalTime, 1, { golden: showGolden });
+    renderDexDetailPreview(
+      ctx,
+      sp,
+      { x: pvX, y: pvY, w: innerW, h: previewH },
+      effectElapsed,
+      totalTime,
+      { golden: showGolden, baseScale: 1.75, lowPower, skipFish: spritePending }
+    );
   } else {
+    const swimY = pvY + previewH * 0.5 + Math.sin(totalTime * 2.2) * 3;
     // 未解锁：剪影 + 问号，不剧透立绘
     ctx.save();
     ctx.globalAlpha = 0.28;
@@ -457,7 +488,7 @@ export function drawBookDetailModal(ctx, opts) {
  * @param {{
  *   speciesId: string,
  *   golden: boolean,
- *   state: import('../core/gameState.js?v=677b0b85').GameState,
+ *   state: import('../core/gameState.js?v=e72585b2').GameState,
  *   width?: number,
  *   height?: number,
  *   totalTime?: number,
@@ -470,13 +501,14 @@ export function renderDexShareCard(ctx, opts) {
   if (!sp || !rec) return false;
   const showGolden = Boolean(golden && (rec.golden || 0) > 0);
   const artTier = /** @type {any} */ (sp).artTier || sp.rarity || 'common';
-  const primaryBiome = Array.isArray(sp.biomes) && sp.biomes[0] ? sp.biomes[0] : 'dandelion_creek';
-  const [bgTop, bgBot] = /** @type {any} */ (BIOME_BG)[primaryBiome] || BIOME_BG.dandelion_creek;
 
   ctx.save();
   ctx.fillStyle = THEME.paper;
   ctx.fillRect(0, 0, width, height);
-  drawRarityFrame(ctx, { x: 10, y: 10, w: width - 20, h: height - 20 }, 18, artTier, totalTime, { isModal: true });
+  const shareFrameRect = { x: 10, y: 10, w: width - 20, h: height - 20 };
+  drawDexDetailPageBackdrop(ctx, sp, shareFrameRect, 18, 1.8, totalTime, {});
+  drawRarityFrame(ctx, shareFrameRect, 18, artTier, totalTime, { isModal: true });
+  drawDexDetailPageOverlay(ctx, sp, shareFrameRect, 18, 1.8, totalTime, { golden: showGolden });
 
   const pvX = 24;
   const pvY = 26;
@@ -484,17 +516,11 @@ export function renderDexShareCard(ctx, opts) {
   const pvH = 190;
   ctx.save();
   roundRectPath(ctx, pvX, pvY, pvW, pvH, 14);
-  if (typeof ctx.createLinearGradient === 'function') {
-    const grad = ctx.createLinearGradient(pvX, pvY, pvX, pvY + pvH);
-    grad.addColorStop(0, bgTop);
-    grad.addColorStop(1, bgBot);
-    ctx.fillStyle = grad;
-  } else {
-    ctx.fillStyle = bgTop;
-  }
-  ctx.fill();
   ctx.clip();
-  drawCatfish(ctx, sp, pvX + pvW * 0.5, pvY + pvH * 0.5, 2.1, totalTime, 1, { golden: showGolden });
+  renderDexDetailPreview(ctx, sp, { x: pvX, y: pvY, w: pvW, h: pvH }, 1.8, totalTime, {
+    golden: showGolden,
+    baseScale: 2.1,
+  });
   ctx.restore();
 
   let cy = pvY + pvH + 22;

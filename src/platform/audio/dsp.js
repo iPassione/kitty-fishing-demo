@@ -36,13 +36,21 @@ export function softClip(x, drive = 1.0) {
  * @param {{ targetPeak?: number, fadeInSec?: number, fadeOutSec?: number }} [opts]
  */
 export function finalizeBuffer(buf, sampleRate, opts = {}) {
+  return completePcm(finalizeBufferSteps(buf, sampleRate, opts));
+}
+
+/** 原地处理长缓冲区时可按采样数暂停。 @returns {Generator<void, Float32Array, void>} */
+export function* finalizeBufferSteps(buf, sampleRate, opts = {}) {
   const { targetPeak = 0.85, fadeInSec = 0.003, fadeOutSec = 0.008 } = opts;
   const n = buf.length;
   if (n === 0) return buf;
 
   // 去直流偏置（DC offset）
   let mean = 0;
-  for (let i = 0; i < n; i++) mean += buf[i];
+  for (let i = 0; i < n; i++) {
+    mean += buf[i];
+    if (i % 4096 === 4095) yield;
+  }
   mean /= n;
 
   let peak = 0;
@@ -51,11 +59,15 @@ export function finalizeBuffer(buf, sampleRate, opts = {}) {
     buf[i] = v;
     const a = Math.abs(v);
     if (a > peak) peak = a;
+    if (i % 4096 === 4095) yield;
   }
 
   if (peak > targetPeak && peak > 1e-6) {
     const scale = targetPeak / peak;
-    for (let i = 0; i < n; i++) buf[i] *= scale;
+    for (let i = 0; i < n; i++) {
+      buf[i] *= scale;
+      if (i % 4096 === 4095) yield;
+    }
   }
 
   const fadeIn = Math.min(n, Math.max(1, Math.floor(fadeInSec * sampleRate)));
@@ -221,12 +233,19 @@ export function sineTriWave(phase) {
  * @returns {Float32Array}
  */
 export function foldLoopTail(fullBuf, loopLen) {
+  return completePcm(foldLoopTailSteps(fullBuf, loopLen));
+}
+
+/** @returns {Generator<void, Float32Array, void>} */
+export function* foldLoopTailSteps(fullBuf, loopLen) {
   const out = new Float32Array(loopLen);
   for (let i = 0; i < loopLen; i++) {
     out[i] = fullBuf[i];
+    if (i % 4096 === 4095) yield;
   }
   for (let i = loopLen; i < fullBuf.length; i++) {
     out[i % loopLen] += fullBuf[i];
+    if (i % 4096 === 4095) yield;
   }
   return out;
 }
@@ -238,6 +257,11 @@ export function foldLoopTail(fullBuf, loopLen) {
  * @param {number} [cutoffHz=28]
  */
 export function removeDcBlock(buf, sampleRate, cutoffHz = 28) {
+  return completePcm(removeDcBlockSteps(buf, sampleRate, cutoffHz));
+}
+
+/** @returns {Generator<void, Float32Array, void>} */
+export function* removeDcBlockSteps(buf, sampleRate, cutoffHz = 28) {
   const r = Math.exp((-2 * Math.PI * cutoffHz) / Math.max(1000, sampleRate));
   let prevX = 0;
   let prevY = 0;
@@ -247,6 +271,7 @@ export function removeDcBlock(buf, sampleRate, cutoffHz = 28) {
     prevX = x;
     prevY = y;
     buf[i] = y;
+    if (i % 4096 === 4095) yield;
   }
   return buf;
 }
@@ -258,6 +283,11 @@ export function removeDcBlock(buf, sampleRate, cutoffHz = 28) {
  * @param {{ wet?: number, feedback?: number, dampHz?: number, scale?: number }} [opts]
  */
 export function applyCozyReverb(buf, sampleRate, opts = {}) {
+  return completePcm(applyCozyReverbSteps(buf, sampleRate, opts));
+}
+
+/** @returns {Generator<void, Float32Array, void>} */
+export function* applyCozyReverbSteps(buf, sampleRate, opts = {}) {
   const { wet = 0.24, feedback = 0.38, dampHz = 2300, scale = 1.0 } = opts;
   const fb = Math.max(0, Math.min(0.82, feedback));
   const tapSec = [0.037, 0.067, 0.109, 0.163];
@@ -274,9 +304,11 @@ export function applyCozyReverb(buf, sampleRate, opts = {}) {
       }
     }
     rev[i] = lpf.process(acc);
+    if (i % 4096 === 4095) yield;
   }
   for (let i = 0; i < buf.length; i++) {
     buf[i] += rev[i] * wet;
+    if (i % 4096 === 4095) yield;
   }
   return buf;
 }
@@ -290,6 +322,11 @@ export function applyCozyReverb(buf, sampleRate, opts = {}) {
  * @param {number} [feedback=0.26]
  */
 export function applyWarmEcho(buf, sampleRate, delaySec = 0.28, wet = 0.22, feedback = 0.26) {
+  return completePcm(applyWarmEchoSteps(buf, sampleRate, delaySec, wet, feedback));
+}
+
+/** @returns {Generator<void, Float32Array, void>} */
+export function* applyWarmEchoSteps(buf, sampleRate, delaySec = 0.28, wet = 0.22, feedback = 0.26) {
   const d1 = Math.max(1, Math.floor(delaySec * sampleRate));
   const d2 = Math.max(1, Math.floor(delaySec * 1.5 * sampleRate));
   const lpf = new Biquad('lowpass', sampleRate, 2400, 0.7);
@@ -298,9 +335,19 @@ export function applyWarmEcho(buf, sampleRate, delaySec = 0.28, wet = 0.22, feed
     const tap1 = i >= d1 ? buf[i - d1] + wetBuf[i - d1] * feedback : 0;
     const tap2 = i >= d2 ? buf[i - d2] * 0.55 : 0;
     wetBuf[i] = lpf.process(tap1 * 0.7 + tap2 * 0.45);
+    if (i % 4096 === 4095) yield;
   }
   for (let i = 0; i < buf.length; i++) {
     buf[i] += wetBuf[i] * wet;
+    if (i % 4096 === 4095) yield;
   }
   return buf;
+}
+
+
+/** 离线导出和短音效沿用同步入口。 @param {Generator<void, Float32Array, void>} steps */
+export function completePcm(steps) {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
 }

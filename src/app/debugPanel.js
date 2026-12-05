@@ -1,10 +1,10 @@
-import { AQUARIUM_AFFECTION, BASKET_UPGRADES, BIOMES, CATFISH_SPECIES, MAX_AQUARIUM_SLOTS, ROD_UPGRADES } from '../core/catfishData.js?v=677b0b85';
-import { migrateSave } from '../core/gameState.js?v=677b0b85';
-import { WEATHERS } from '../core/weatherSystem.js?v=677b0b85';
+import { AQUARIUM_AFFECTION, BASKET_UPGRADES, BIOMES, CATFISH_SPECIES, MAX_AQUARIUM_SLOTS, ROD_UPGRADES } from '../core/catfishData.js?v=e72585b2';
+import { migrateSave } from '../core/gameState.js?v=e72585b2';
+import { WEATHERS } from '../core/weatherSystem.js?v=e72585b2';
 
 const EVENTS = [['school', '鱼群'], ['rainbow', '彩虹'], ['bottle', '漂流瓶'], ['meteor', '流星']];
 
-export function createDebugControls({ state, engine, aquariumLife, navigate, openBookStory, inspectScene, replaceSave, setTime }) {
+export function createDebugControls({ state, engine, aquariumLife, navigate, openBookStory, inspectScene, replaceSave, setTime, getMythicAssist, setMythicAssist }) {
   function editSave(edits) {
     state.load({ ...state.getSaveSnapshot(), ...edits, lastActiveAt: state.now() });
     state.save();
@@ -30,10 +30,18 @@ export function createDebugControls({ state, engine, aquariumLife, navigate, ope
     },
     setRodLevel(level) { editSave({ rodLevel: Number(level) }); },
     setBasketLevel(level) { editSave({ basketLevel: Number(level) }); },
+    getMythicAssist: () => getMythicAssist?.() ?? engine.debugMythicAssist,
+    setMythicAssist(enabled) {
+      const value = Boolean(enabled);
+      if (setMythicAssist) setMythicAssist(value);
+      else engine.setDebugMythicAssist(value);
+      return value ? '神话鱼降难已开启，下一条神话鱼生效' : '神话鱼降难已关闭';
+    },
     unlockBiomes() { editSave({ unlockedBiomes: BIOMES.map((biome) => biome.id) }); },
     switchBiome(id) {
       navigate('fishing');
       if (!state.switchBiome(id)) throw new Error('请先解锁该海域');
+      engine.setDebugRarityFilter(null);
     },
     completeBook({ golden = false } = {}) {
       const encyclopedia = {};
@@ -160,6 +168,7 @@ export function mountDebugPanel(context) {
         <label><input type="checkbox" name="bookGolden"> 含金色</label>${button('book', '点亮图鉴')}</div></fieldset>
       <fieldset><legend>钓鱼与演出</legend><div class="row"><select name="fish" aria-label="指定鱼种">${options(CATFISH_SPECIES.map((sp) => [sp.id, sp.name]))}</select>
         <label><input type="checkbox" name="golden"> 金色</label><label><input type="checkbox" name="huge"> 特大</label></div>
+        <div class="row"><label><input type="checkbox" name="mythicAssist"> 神话鱼降难（下一条神话鱼生效）</label></div>
         <div class="row">${button('next', '指定下一竿')}${button('preview', '查看钓起演出')}</div>
         <div class="row">${EVENTS.map(([id, label]) => button(id, label)).join('')}${button('note', '捞起瓶子')}</div></fieldset>
       <fieldset><legend>生态缸与挂机</legend><div class="row">${button('sleep', '全缸睡觉')}${button('wake', '全缸醒来')}${button('sleepAuto', '恢复作息')}${button('tank', '填充试验鱼')}</div>
@@ -175,6 +184,7 @@ export function mountDebugPanel(context) {
   input('rod').value = context.state.getSaveSnapshot().rodLevel;
   input('basket').value = context.state.getSaveSnapshot().basketLevel;
   input('biome').value = context.state.getSaveSnapshot().currentBiomeId;
+  input('mythicAssist').checked = controls.getMythicAssist();
 
   function setOpen(open) {
     section.hidden = !open;
@@ -242,6 +252,7 @@ export function mountDebugPanel(context) {
     if (name === 'rod') controls.setRodLevel(value);
     if (name === 'basket') controls.setBasketLevel(value);
     if (name === 'weather') controls.setWeather(value);
+    if (name === 'mythicAssist') status.textContent = controls.setMythicAssist(event.target.checked);
   });
   document.body.append(root);
 }

@@ -1,13 +1,13 @@
 // @ts-check
 /**
- * 30 种猫猫鱼立绘的脸部锚点数据（GEM-07）。
+ * 猫猫鱼立绘的脸部锚点数据（GEM-07）。
  * 坐标系：立绘归一化坐标 [0, 1] × [0, 1]，默认头朝右；
  * - mouth: { x, y } 嘴部中心（喂食张嘴位置）
  * - eyes: Array<{ x, y, r }> 可见眼睛中心与半径（r 为相对画布宽度的比例）
  * - cheek: { x, y } 脸颊腮红中心（被撸时的腮红位置）
- * 全部 30 种鱼均逐张对照 assets/catfish/<id>.png 标定。
+ * 逐张对照 assets/catfish/<id>.png 标定。
  */
-import { createOffscreenCanvas } from './catfishDraw.js?v=677b0b85';
+import { createOffscreenCanvas } from './catfishDraw.js?v=e72585b2';
 
 /**
  * @typedef {{ x: number, y: number }} AnchorPoint
@@ -327,6 +327,62 @@ export const FISH_FACE_ANCHORS = {
     cheek: { x: 0.824, y: 0.506 },
     // 眼上方有深青蓝虎斑，手动指定眼周浅雪奶油毛色
     lidColor: '#e8ddd2',
+  },
+  // GPT-37 极光峡湾。鱼群与双猫只驱动一张领游猫脸。
+  snowshoe_cod: {
+    mouth: { x: 0.821, y: 0.509 },
+    eyes: [{ x: 0.750, y: 0.461, r: 0.025 }, { x: 0.833, y: 0.461, r: 0.017 }],
+    cheek: { x: 0.733, y: 0.530 },
+  },
+  himalayan_char: {
+    mouth: { x: 0.887, y: 0.526 },
+    eyes: [{ x: 0.800, y: 0.478, r: 0.025 }, { x: 0.892, y: 0.465, r: 0.017 }],
+    cheek: { x: 0.779, y: 0.535 },
+  },
+  eurasian_herring: {
+    mouth: { x: 0.758, y: 0.570 },
+    eyes: [{ x: 0.717, y: 0.548, r: 0.013 }],
+    cheek: { x: 0.696, y: 0.574 },
+  },
+  pallas_wolffish: {
+    mouth: { x: 0.700, y: 0.522 },
+    eyes: [{ x: 0.629, y: 0.478, r: 0.021 }, { x: 0.738, y: 0.465, r: 0.017 }],
+    cheek: { x: 0.604, y: 0.517 },
+  },
+  curl_flounder: {
+    mouth: { x: 0.771, y: 0.522 },
+    eyes: [{ x: 0.717, y: 0.487, r: 0.021 }, { x: 0.771, y: 0.474, r: 0.013 }],
+    cheek: { x: 0.696, y: 0.522 },
+  },
+  lynx_icefish: {
+    mouth: { x: 0.829, y: 0.552 },
+    eyes: [{ x: 0.779, y: 0.517, r: 0.013 }],
+    cheek: { x: 0.750, y: 0.561 },
+  },
+  rex_anglerfish: {
+    mouth: { x: 0.771, y: 0.522 },
+    eyes: [{ x: 0.704, y: 0.487, r: 0.021 }, { x: 0.779, y: 0.474, r: 0.013 }],
+    cheek: { x: 0.688, y: 0.530 },
+  },
+  freya_twin_salmon: {
+    mouth: { x: 0.846, y: 0.561 },
+    eyes: [{ x: 0.796, y: 0.526, r: 0.017 }],
+    cheek: { x: 0.779, y: 0.570 },
+  },
+  yule_black_cat: {
+    mouth: { x: 0.833, y: 0.557 },
+    eyes: [{ x: 0.750, y: 0.522, r: 0.021 }, { x: 0.829, y: 0.500, r: 0.013 }],
+    cheek: { x: 0.738, y: 0.565 },
+  },
+  narwhal_cat: {
+    mouth: { x: 0.767, y: 0.548 },
+    eyes: [{ x: 0.696, y: 0.491, r: 0.025 }, { x: 0.808, y: 0.496, r: 0.017 }],
+    cheek: { x: 0.675, y: 0.552 },
+  },
+  jormungandr: {
+    mouth: { x: 0.562, y: 0.196 },
+    eyes: [{ x: 0.537, y: 0.139, r: 0.017 }, { x: 0.625, y: 0.165, r: 0.021 }],
+    cheek: { x: 0.662, y: 0.213 },
   },
 };
 

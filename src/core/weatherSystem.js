@@ -1,4 +1,6 @@
 // @ts-check
+import { FJORD_ID } from './iceFishing.js?v=e72585b2';
+
 /**
  * 绘本天气轮换（M2-04）。纯逻辑：不导入平台层、不碰 DOM、没有随机数，也不需要存档。
  *
@@ -22,6 +24,11 @@ export const WEATHERS = Object.freeze([
   { id: 'sunset', name: '橘子晚霞', icon: '🌇', desc: '天边一片橘子色，害羞的喵鱼趁着晚霞出来散步。' },
   { id: 'starry', name: '温柔星夜', icon: '🌙', desc: '星星亮起来，夜行喵鱼开始发光。' },
 ]);
+
+/** @param {Weather} weather @param {string} biomeId */
+export function getWeatherDisplayName(weather, biomeId) {
+  return biomeId === FJORD_ID && weather.id === 'starry' ? '极光' : weather.name;
+}
 
 export const DEFAULT_WEATHER_SLOT_MINUTES = 15;
 

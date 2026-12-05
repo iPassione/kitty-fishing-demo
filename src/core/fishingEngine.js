@@ -12,11 +12,12 @@ import {
   getSpeciesForBiome,
   getWeatherWeightMult,
   getAutoFishingProfile,
-} from './catfishData.js?v=677b0b85';
-import { createFishingEvents } from './fishingEvents.js?v=677b0b85';
-import { seasonalSpeciesMultiplier } from './seasonalEvents.js?v=677b0b85';
-import { createFishMotion, stepFishMotion } from './fishBehavior.js?v=677b0b85';
-import { getReelParams } from './reelDifficulty.js?v=677b0b85';
+} from './catfishData.js?v=e72585b2';
+import { createFishingEvents } from './fishingEvents.js?v=e72585b2';
+import { FJORD_ID, ICE_SLIDE_SECONDS, chillIceHole, getIceHoleIndex, getIceSpeciesMultiplier, getIceWaitMultiplier } from './iceFishing.js?v=e72585b2';
+import { seasonalSpeciesMultiplier } from './seasonalEvents.js?v=e72585b2';
+import { createFishMotion, stepFishMotion } from './fishBehavior.js?v=e72585b2';
+import { getReelParams } from './reelDifficulty.js?v=e72585b2';
 
 const BASE_BITE_WINDOW = 1.9;
 const RARE_WEIGHT_SCALE = 2.2;
@@ -24,7 +25,7 @@ export const KITTY_IDLE = Object.freeze({ dozeSeconds: 30, wakeSeconds: 0.7 });
 const AUTO_CAST = Object.freeze({ power: 0.52, castSeconds: 1.45, biteSeconds: 1.15, liftSeconds: 2.6, retractSeconds: 0.28 });
 
 /**
- * @param {import('./catfishData.js?v=677b0b85').CatfishSpecies} species
+ * @param {import('./catfishData.js?v=e72585b2').CatfishSpecies} species
  * @param {number} rareBonus
  * @param {number} legendaryBonus
  * @param {number} weatherMult
@@ -197,7 +198,7 @@ const AUTO_CAST_PROFILE = getCastProfile(AUTO_CAST.power);
  */
 export class FishingEngine {
   /**
-   * @param {import('./gameState.js?v=677b0b85').GameState} gameState
+   * @param {import('./gameState.js?v=e72585b2').GameState} gameState
    * @param {{ playSfx?: (type: string) => void, vibrateShort?: () => void }} [platform]
    *   不传时使用默认平台端口；只提供其中一个方法也可以，缺的那个视为静默。
    */
@@ -259,12 +260,22 @@ export class FishingEngine {
     // 本竿出手时锁定的海域与鱼饵（M2-02），出手后切换海域或鱼饵不影响这一竿
     /** @type {string | null} */
     this.castBiomeId = null;
-    /** @type {import('./catfishData.js?v=677b0b85').Bait | null} */
+    /** 本地网页调试稀有度筛选；只作用于手动钓鱼，且在每竿出手时锁定 */
+    /** @type {import('./catfishData.js?v=e72585b2').Rarity | null} */
+    this.debugRarityFilter = null;
+    /** @type {import('./catfishData.js?v=e72585b2').Rarity | null} */
+    this.castDebugRarityFilter = null;
+    /** 仅本机网页调试可开；只降低神话鱼遛鱼难度，不改鱼种数据 */
+    this.debugMythicAssist = false;
+    /** @type {import('./catfishData.js?v=e72585b2').Bait | null} */
     this.castBait = null;
     /** 本竿出手时的天气（M2-04）；gameState 不提供天气时为 null，不影响抽鱼 */
     /** @type {string | null} */
     this.castWeatherId = null;
     this.castSeasonalEvent = null;
+    this.iceHoles = [];
+    this.castIceHole = null;
+    this.iceSlideProgress = 0;
 
     // 遛鱼博弈
     this.isHolding = false;
@@ -278,7 +289,7 @@ export class FishingEngine {
     this.inZone = true;
     /**
      * 本次遛鱼的难度参数（M3-02，见 reelDifficulty.js）
-     * @type {import('./reelDifficulty.js?v=677b0b85').ReelParams | null}
+     * @type {import('./reelDifficulty.js?v=e72585b2').ReelParams | null}
      */
     this.reelParams = null;
     /** 不挣扎时的舒适区半宽；zoneHalfWidth 是挣扎缩小后的实时值，渲染层直接画它 */
@@ -315,10 +326,10 @@ export class FishingEngine {
     /** @type {Array<{ type: string, time: number, [key: string]: unknown }>} */
     this.feelEvents = [];
     /** 喵鱼舒适区的移动行为状态，见 fishBehavior.js；targetPos / targetGoal / targetTimer 由它同步 */
-    /** @type {import('./fishBehavior.js?v=677b0b85').FishMotion | null} */
+    /** @type {import('./fishBehavior.js?v=e72585b2').FishMotion | null} */
     this.fishMotion = null;
 
-    /** @type {import('./catfishData.js?v=677b0b85').CatfishSpecies | null} */
+    /** @type {import('./catfishData.js?v=e72585b2').CatfishSpecies | null} */
     this.activeSpecies = null;
     this.caughtResult = null;
     this.feedbackText = '';
@@ -442,6 +453,9 @@ export class FishingEngine {
     // 出手即锁定海域并扣除 1 个消耗型鱼饵（不论之后是否钓起）
     const gs = /** @type {any} */ (this.gameState);
     this.castBiomeId = typeof gs.currentBiomeId === 'string' ? gs.currentBiomeId : null;
+    this.castDebugRarityFilter = this.debugRarityFilter;
+    this.castIceHole = this.castBiomeId === FJORD_ID ? getIceHoleIndex(cast.distance) : null;
+    this.iceSlideProgress = 0;
     this.castBait = typeof gs.consumeBaitForCast === 'function' ? gs.consumeBaitForCast() : null;
     this.castWeatherId = typeof gs.getCurrentWeather === 'function' ? gs.getCurrentWeather()?.id ?? null : null;
     this.castSeasonalEvent = gs.getSeasonalEvent?.() || null;
@@ -460,11 +474,59 @@ export class FishingEngine {
     }
   }
 
-  /** 本竿可钓的喵鱼池：按出手时的海域筛选；未知海域或空池回退到全部鱼种 */
+  /**
+   * 本竿可钓的喵鱼池：先按出手时的海域筛选，再应用本竿锁定的本地调试等级。
+   * @returns {import('./catfishData.js?v=e72585b2').CatfishSpecies[]}
+   */
   getCastPool() {
-    if (!this.castBiomeId) return CATFISH_SPECIES;
-    const pool = getSpeciesForBiome(this.castBiomeId);
-    return pool.length ? pool : CATFISH_SPECIES;
+    const pool = this.castBiomeId ? getSpeciesForBiome(this.castBiomeId) : CATFISH_SPECIES;
+    const biomePool = pool.length ? pool : CATFISH_SPECIES;
+    return this.castDebugRarityFilter
+      ? biomePool.filter((species) => species.rarity === this.castDebugRarityFilter)
+      : biomePool;
+  }
+
+  /** @param {import('./catfishData.js?v=e72585b2').Rarity | null} rarity */
+  setDebugRarityFilter(rarity) {
+    if (rarity === null) {
+      this.debugRarityFilter = null;
+      return true;
+    }
+    const currentBiomeId = this.gameState.currentBiomeId;
+    const currentPool = currentBiomeId ? getSpeciesForBiome(currentBiomeId) : CATFISH_SPECIES;
+    const availablePool = currentPool.length ? currentPool : CATFISH_SPECIES;
+    if (!availablePool.some((species) => species.rarity === rarity)) return false;
+    this.debugRarityFilter = rarity;
+    return true;
+  }
+
+  /** @param {boolean} enabled */
+  setDebugMythicAssist(enabled) {
+    this.debugMythicAssist = Boolean(enabled);
+    return this.debugMythicAssist;
+  }
+
+  /** @param {{ rarity: string, difficulty: number }} species @param {any} rod */
+  getDebugReelParams(species, rod) {
+    const params = getReelParams(species, rod);
+    if (!this.debugMythicAssist || species.rarity !== 'mythic') return params;
+    const struggle = params.struggle && {
+      ...params.struggle,
+      interval: params.struggle.interval.map((seconds) => seconds * 1.4),
+      warnSeconds: params.struggle.warnSeconds + 0.3,
+      duration: params.struggle.duration * 0.65,
+      zoneScale: 1 - (1 - params.struggle.zoneScale) * 0.5,
+      speedMult: 1 + (params.struggle.speedMult - 1) * 0.5,
+    };
+    return {
+      ...params,
+      effectiveDifficulty: params.effectiveDifficulty * 0.5,
+      zoneHalfWidth: Math.min(0.3, params.zoneHalfWidth + 0.08),
+      gainRate: params.gainRate * 1.5,
+      lossRate: params.lossRate * 0.5,
+      motionDifficulty: params.motionDifficulty * 0.5,
+      struggle,
+    };
   }
 
   pickCatfish() {
@@ -481,7 +543,7 @@ export class FishingEngine {
     // CLAUDE-03 神话鱼初遇：还没发现的神话鱼越钓越容易遇见
     const encounterMult = 1 + Math.max(0, Number(gs.totalCaught) || 0) / MYTHIC_ENCOUNTER.rampCatches;
     const weighted = pool.map((sp) => {
-      let w = sp.weight * seasonalSpeciesMultiplier(this.castSeasonalEvent, this.castBiomeId, sp.id) *
+      let w = sp.weight * getIceSpeciesMultiplier(this.castIceHole, sp.rarity) * seasonalSpeciesMultiplier(this.castSeasonalEvent, this.castBiomeId, sp.id) *
         getFishLuckMultiplier(sp, rareBoost, legendaryBonus, getWeatherWeightMult(sp, this.castWeatherId));
       if (sp.rarity === 'mythic' && !gs.encyclopedia?.[sp.id]) w *= encounterMult;
       return { sp, w };
@@ -498,7 +560,10 @@ export class FishingEngine {
   /** @param {boolean} isPerfect */
   startReeling(isPerfect) {
     this.phase = 'reeling';
-    this.activeCatchOverride = this.nextCatchOverride;
+    const override = this.nextCatchOverride;
+    this.activeCatchOverride = override && (!this.castDebugRarityFilter || this.getCastPool().includes(override.species))
+      ? override
+      : null;
     this.nextCatchOverride = null;
     this.activeSpecies = this.activeCatchOverride?.species ?? this.pickCatfish();
     const rod = this.gameState.getCurrentRod();
@@ -511,7 +576,7 @@ export class FishingEngine {
     this.fishMotion = createFishMotion(this.activeSpecies);
     this.syncTargetFromMotion();
     // 难度由稀有度档案 + 鱼种 difficulty + 逗猫竿操控共同决定（M3-02）
-    this.reelParams = getReelParams(this.activeSpecies, rod);
+    this.reelParams = this.getDebugReelParams(this.activeSpecies, rod);
     this.zoneBaseHalfWidth = this.reelParams.zoneHalfWidth;
     this.zoneHalfWidth = this.zoneBaseHalfWidth;
     this.struggleRemaining = 0;
@@ -535,7 +600,7 @@ export class FishingEngine {
    * 挣扎开始时震动一次；挣扎前 warnSeconds 秒内 struggleWarning 为 true，供界面做预警。
    * 不挣扎的鱼（普通、稀有）不改 zoneHalfWidth。
    * @param {number} dt
-   * @param {import('./reelDifficulty.js?v=677b0b85').ReelParams} params
+   * @param {import('./reelDifficulty.js?v=e72585b2').ReelParams} params
    */
   updateStruggle(dt, params) {
     const st = params.struggle;
@@ -714,6 +779,7 @@ export class FishingEngine {
     this.activeCatchOverride = null;
     this.caughtResult = null;
     this.escapedFrom = null;
+    this.castDebugRarityFilter = null;
     this.resetAutoFishing();
   }
 
@@ -885,7 +951,7 @@ export class FishingEngine {
   /**
    * 掷这条鱼的体长。CLAUDE-02 特大保底：这种鱼还没钓到过特大、这一条又是第 HUGE_PITY 条及以后时，
    * 只在特大档里掷（仍然随机，不是固定取最大值）。保留 1 位小数。
-   * @param {import('./catfishData.js?v=677b0b85').CatfishSpecies} sp
+   * @param {import('./catfishData.js?v=e72585b2').CatfishSpecies} sp
    */
   rollCatchCm(sp) {
     const span = sp.maxCm - sp.minCm;
@@ -987,6 +1053,14 @@ export class FishingEngine {
       if (this.castProgress >= 1) {
         this.castProgress = 1;
         this.castEase = 1;
+        if (this.castIceHole !== null) {
+          this.iceSlideProgress = Math.min(1, this.iceSlideProgress + dt / ICE_SLIDE_SECONDS);
+          if (this.iceSlideProgress < 1) return;
+          const hole = chillIceHole(this.iceHoles[this.castIceHole], this.time);
+          this.iceHoles[this.castIceHole] = hole;
+          // CLAUDE-06：按落水那一刻洞口已经冻了几级算（新洞不罚），这一竿钓完洞口再多冻一级
+          this.castWaitMult *= getIceWaitMultiplier(hole.previousLevel);
+        }
         this.phase = 'waiting';
         this.landedAt = this.time;
         this.nibblesLeft = 1 + Math.floor(Math.random() * 2);
@@ -1057,7 +1131,7 @@ export class FishingEngine {
         this.tensionVel = Math.min(0, this.tensionVel);
       }
 
-      const params = this.reelParams || (this.reelParams = getReelParams(sp, rod));
+      const params = this.reelParams || (this.reelParams = this.getDebugReelParams(sp, rod));
       const speedFactor = this.updateStruggle(dt, params);
 
       // 喵鱼目标区间游动

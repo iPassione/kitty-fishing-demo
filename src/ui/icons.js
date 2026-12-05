@@ -4,9 +4,9 @@
  * - Tier A：优先使用 assets/ui/*.png 彩铅绘本贴图（getUiImage）与 assets/decor/*.png（getDecorImage）；
  * - Tier B：纯 Canvas 2D 矢量图标（未加载完成时作为 Tier A 自动回退，以及天气/开关/星级等轻量图标）。
  */
-import { getDecorImage, getUiImage } from '../render/assetLoader.js?v=677b0b85';
-import { THEME } from './theme.js?v=677b0b85';
-import { roundRectPath } from './canvasUtils.js?v=677b0b85';
+import { getDecorImage, getUiImage } from '../render/assetLoader.js?v=e72585b2';
+import { THEME } from './theme.js?v=e72585b2';
+import { roundRectPath } from './canvasUtils.js?v=e72585b2';
 
 /** @type {Set<string>} */
 const TIER_A_UI_KEYS = new Set([

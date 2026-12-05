@@ -4,7 +4,7 @@
  * 后续上架双端时，只需在此文件补充激励视频广告与云存档逻辑。
  */
 
-import { sharedAudioEngine } from './audio/audioEngine.js?v=677b0b85';
+import { sharedAudioEngine } from './audio/audioEngine.js?v=e72585b2';
 
 const g = /** @type {any} */ (globalThis);
 
@@ -72,6 +72,12 @@ export function isSfxEnabled() {
 /** @param {boolean} enabled */
 export function setSfxEnabled(enabled) {
   sharedAudioEngine.setEnabled(enabled);
+}
+
+/** Web Audio 某些浏览器要求在原始手势里 resume。合成和播放由首帧后的启动路径负责。 */
+export function resumeWebAudioOnGesture() {
+  if (typeof navigator === 'undefined' || navigator.userActivation?.isActive === false) return;
+  sharedAudioEngine.resumeOnGesture();
 }
 
 /**

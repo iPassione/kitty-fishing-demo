@@ -1,8 +1,8 @@
-import { getKittyRigImage, KITTY_RIG_JSON } from './assetLoader.js?v=677b0b85';
-import { DEFAULT_FACE_COLORS } from './kittyFace.js?v=677b0b85';
-import { getKittyAccessory } from '../core/catfishData.js?v=677b0b85';
-import { createOffscreenCanvas } from './catfishDraw.js?v=677b0b85';
-import { KITTY_IDLE } from '../core/fishingEngine.js?v=677b0b85';
+import { getKittyRigImage, KITTY_RIG_JSON } from './assetLoader.js?v=e72585b2';
+import { DEFAULT_FACE_COLORS } from './kittyFace.js?v=e72585b2';
+import { getKittyAccessory } from '../core/catfishData.js?v=e72585b2';
+import { createOffscreenCanvas } from './catfishDraw.js?v=e72585b2';
+import { KITTY_IDLE } from '../core/fishingEngine.js?v=e72585b2';
 
 const TAIL_ACCESSORY_X = 139;
 const TAIL_ACCESSORY_Y = 286;
@@ -583,7 +583,7 @@ export function placeKittyRig(rig, pose, x, y, size = 114) {
 const TAIL_PALETTES = {
   red_plaid_bow: ['#b84749', '#f2a289'], bell_ribbon: ['#7b9967', '#fadb83'],
   fish_pendant: ['#9f7454', '#7eb6af'], brass_bell: ['#86523b', '#e3a654'],
-  blue_fish_charm: ['#5378a6', '#c3def1'],
+  blue_fish_charm: ['#5378a6', '#c3def1'], holly_tail_ring: ['#95634a', '#b64154'],
 };
 
 export function drawTailPlaceholder(ctx, id, x, y, scale) {
@@ -600,12 +600,49 @@ export function drawTailPlaceholder(ctx, id, x, y, scale) {
     ctx.fillRect(5, -18, 20, 32);
     ctx.fillStyle = ribbon;
     ctx.fillRect(-8, -10, 16, 20);
+  } else if (id === 'holly_tail_ring') {
+    drawHollySprig(ctx, 11, 2, 1);
   } else {
     ctx.beginPath();
     ctx.ellipse(23, 19, 12, 10, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
+}
+
+export function drawHollySprig(ctx, x, y, scale) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  for (const direction of [-1, 1]) {
+    ctx.save();
+    ctx.scale(direction, 1);
+    ctx.fillStyle = direction > 0 ? '#326b5a' : '#4c8665';
+    ctx.beginPath();
+    ctx.moveTo(0, 2);
+    ctx.lineTo(7, -8);
+    ctx.lineTo(11, -7);
+    ctx.lineTo(15, -13);
+    ctx.lineTo(22, -15);
+    ctx.lineTo(20, -6);
+    ctx.lineTo(15, -3);
+    ctx.lineTo(16, 2);
+    ctx.lineTo(9, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  for (const [dx, dy] of [[-4, 1], [4, 1], [0, 7]]) {
+    ctx.fillStyle = '#bb4a57';
+    ctx.beginPath();
+    ctx.arc(dx, dy, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function readTailImage(id, readImage) {
+  return id === 'holly_tail_ring' ? null : readImage('accessories', 'tail_' + id + '.png');
 }
 
 const tailSprites = new Map();
@@ -673,7 +710,7 @@ export function drawCroppedKittyAccessory(ctx, image, x, y, size) {
 }
 
 export function drawTailAccessoryThumb(ctx, id, x, y, size) {
-  const image = getKittyRigImage('accessories', `tail_${id}.png`);
+  const image = readTailImage(id, getKittyRigImage);
   if (!drawCroppedKittyAccessory(ctx, image, x, y, size)) drawTailPlaceholder(ctx, id, x, y, size / 78);
 }
 
@@ -683,7 +720,7 @@ export function kittyRigImages(skin, hat, accessories = {}, readImage = getKitty
     if (hat && hat !== 'none') images.hat = readImage('accessories', `hat_${hat}.png`);
     const tail = accessories.tail?.equipped;
     if (getKittyAccessory('tail', tail)) {
-      images.tail_accessory = tailAccessorySprite(tail, readImage('accessories', `tail_${tail}.png`));
+      images.tail_accessory = tailAccessorySprite(tail, readTailImage(tail, readImage));
     }
     for (const [slot, layer] of Object.entries(ACCESSORY_LAYERS)) {
       const id = accessories[slot]?.equipped;

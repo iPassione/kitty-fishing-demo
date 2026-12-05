@@ -1,12 +1,12 @@
 // @ts-check
-import { FISH_PERSONALITIES } from '../core/fishPersonalities.js?v=677b0b85';
+import { FISH_PERSONALITIES } from '../core/fishPersonalities.js?v=e72585b2';
 /**
  * 生态缸底部信息栏（折叠态 44px + 向上展开态最大 185px 可滚动列表）
  * 对齐 docs/UI_SPEC.md 7.5 节。
  */
-import { AQUARIUM_AFFECTION, SHOWCASE, getSpeciesById } from '../core/catfishData.js?v=677b0b85';
-import { affectionLevel } from '../core/aquariumLife.js?v=677b0b85';
-import { THEME, font } from './theme.js?v=677b0b85';
+import { AQUARIUM_AFFECTION, SHOWCASE, getSpeciesById } from '../core/catfishData.js?v=e72585b2';
+import { affectionLevel } from '../core/aquariumLife.js?v=e72585b2';
+import { THEME, font } from './theme.js?v=e72585b2';
 import {
   drawDashedLine,
   fmtNum,
@@ -16,16 +16,44 @@ import {
   fmtCountdown,
   intersectRect,
   measureTextWidth,
+  resolveButtonColors,
   roundRectPath,
   wrapText,
-} from './canvasUtils.js?v=677b0b85';
-import { drawUiIcon } from './icons.js?v=677b0b85';
-import { drawBadge, drawButton, drawRarityBadge } from './widgets.js?v=677b0b85';
+} from './canvasUtils.js?v=e72585b2';
+import { drawUiIcon } from './icons.js?v=e72585b2';
+import { drawBadge, drawButton, drawInlinePartsCentered, drawRarityBadge } from './widgets.js?v=e72585b2';
 
 const HEAD_H = 44;
-const ROW_H = 58;
+const ROW_H = 64;
 const SHOWCASE_ROW_H = 48;
 const BONUS_LINE_H = 20;
+
+/**
+ * 在双行投喂按钮下方绘制高对比度「整缸 / 单条」作用域小胶囊副标
+ * 使用实心浅纸底（#fffaf0 / #f2eadc）+ 深棕墨字（#5c4636，对比度 > 7:1），拉开主副行层级
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} cx
+ * @param {number} cy
+ * @param {string} text
+ * @param {boolean} disabled
+ * @param {number} [pillW]
+ * @param {number} [pillH]
+ */
+function drawScopeSubPill(ctx, cx, cy, text, disabled, pillW = 34, pillH = 13) {
+  ctx.save();
+  roundRectPath(ctx, cx - pillW * 0.5, cy - pillH * 0.5, pillW, pillH, pillH * 0.5);
+  ctx.fillStyle = disabled ? THEME.cardLockedBg : THEME.paper;
+  ctx.fill();
+  ctx.strokeStyle = disabled ? 'rgba(92, 70, 54, 0.28)' : 'rgba(140, 83, 25, 0.32)';
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  ctx.font = font(10, 700);
+  ctx.fillStyle = THEME.ink;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, cx, cy + THEME.textYOffset);
+  ctx.restore();
+}
 
 /** 0.35 → "+35%" @param {number} v */
 function pctText(v) {
@@ -42,12 +70,13 @@ function oneDecimal(v) {
  * 绘制生态缸底栏
  * @param {CanvasRenderingContext2D} ctx
  * @param {{
- *   state: import('../core/gameState.js?v=677b0b85').GameState,
- *   layout: import('./layout.js?v=677b0b85').UiLayout,
+ *   state: import('../core/gameState.js?v=e72585b2').GameState,
+ *   layout: import('./layout.js?v=e72585b2').UiLayout,
  *   expanded: boolean,
- *   scrollView: import('./scrollView.js?v=677b0b85').ScrollView,
+ *   scrollView: import('./scrollView.js?v=e72585b2').ScrollView,
  *   pressedId: string | null,
  *   paint?: boolean,
+ *   debugToolsEnabled?: boolean,
  *   adsAvailable?: boolean,
  *   keyboardAvailable?: boolean,
  *   actions: {
@@ -63,6 +92,7 @@ function oneDecimal(v) {
  *     onReturnShowcaseFish?: (uid: string) => void,
  *     onBuyShowcaseSlot?: () => void,
  *     onOpenHelp?: (topic: 'affection') => void,
+ *     onOpenDebugFishPicker?: () => void,
  *   }
  * }} opts
  */
@@ -74,6 +104,7 @@ export function drawAquariumBar(ctx, opts) {
     scrollView,
     pressedId,
     paint = true,
+    debugToolsEnabled = false,
     actions,
     adsAvailable = false,
     keyboardAvailable = true,
@@ -130,8 +161,8 @@ export function drawAquariumBar(ctx, opts) {
     }
   }
 
-  // DEV-04：投喂猫猫鱼粮 + 生态缸扩容操作行
-  const ACTION_H = 32;
+  // DEV-04 / GEM-24：投喂猫猫鱼粮（带高对比度「整缸」胶囊副标）+ 生态缸扩容操作行
+  const ACTION_H = 40;
   const feedStatus =
     typeof state.canFeedAquarium === 'function' ? state.canFeedAquarium() : { ok: false, reason: 'no_food' };
   const buffActive = typeof state.isFeedBuffActive === 'function' ? state.isFeedBuffActive() : false;
@@ -213,6 +244,11 @@ export function drawAquariumBar(ctx, opts) {
     w: toggleW,
     h: toggleH,
   };
+  const deployW = 54;
+  const deployGap = 6;
+  const deployRect = debugToolsEnabled
+    ? { x: toggleRect.x - deployGap - deployW, y: headCy - toggleH * 0.5, w: deployW, h: toggleH }
+    : null;
 
   if (paint) {
     const iconSize = 18;
@@ -221,10 +257,12 @@ export function drawAquariumBar(ctx, opts) {
     const rateText = `${state.getPurrPerMinute()}/分`;
     ctx.font = font(12, 700);
     const rateW = measureTextWidth(ctx, rateText, 12);
-    const rateX = toggleRect.x - 8 - rateW;
+    const showRate = !(debugToolsEnabled && barW < 310);
+    const rateRight = deployRect ? deployRect.x - 8 : toggleRect.x - 8;
+    const rateX = rateRight - (showRate ? rateW : 0);
 
     const titleX = barX + padX + iconSize + 6;
-    const titleMaxW = Math.max(40, rateX - 8 - titleX);
+    const titleMaxW = Math.max(40, rateX - (showRate ? 8 : 0) - titleX);
     ctx.font = font(13, 700);
     ctx.fillStyle = THEME.ink;
     ctx.textAlign = 'left';
@@ -235,9 +273,22 @@ export function drawAquariumBar(ctx, opts) {
       headCy + THEME.textYOffset
     );
 
-    ctx.font = font(12, 700);
-    ctx.fillStyle = THEME.inkSoft;
-    ctx.fillText(rateText, rateX, headCy + THEME.textYOffset);
+    if (showRate) {
+      ctx.font = font(12, 700);
+      ctx.fillStyle = THEME.inkSoft;
+      ctx.fillText(rateText, rateX, headCy + THEME.textYOffset);
+    }
+
+    if (deployRect) {
+      drawButton(ctx, deployRect, '投放', {
+        variant: 'green',
+        pressed: pressedId === 'aq:debugDeploy',
+        radius: 13,
+        fontSize: 11,
+        shadowOffset: 1.5,
+        lineWidth: 1.6,
+      });
+    }
 
     drawButton(
       ctx,
@@ -263,6 +314,14 @@ export function drawAquariumBar(ctx, opts) {
     visualRect: toggleRect,
     onClick: actions.onToggleExpand,
   });
+  if (deployRect) {
+    hitTargets.push({
+      id: 'aq:debugDeploy',
+      rect: expandHitRect(deployRect, 40, barRect),
+      visualRect: deployRect,
+      onClick: () => actions.onOpenDebugFishPicker?.(),
+    });
+  }
 
   const viewportRect = {
     x: barX + padX,
@@ -293,28 +352,50 @@ export function drawAquariumBar(ctx, opts) {
       h: ACTION_H,
     };
 
-    // 不能投喂（没鱼粮、增产快满）时，可以看广告直接加满到 30 分钟
+    // 不能投喂（没鱼粮、增产快满）时，可以看广告直接加满到 30 分钟；全状态保留“整缸”副标
     const fillByAd = !feedStatus.ok && adOk('fill_feed_buff');
     if (paint) {
-      drawButton(
-        ctx,
-        feedRect,
-        fillByAd
-          ? '▶ 看广告加满增产'
-          : [
-              { type: 'text', text: `撒鱼粮 ×${state.fishFood}` },
-              { type: 'icon', id: 'icon_fish_food', size: 13 },
-            ],
-        {
-          variant: 'orange',
-          pressed: pressedId === (fillByAd ? 'aq:ad:fill_feed_buff' : 'aq:feed'),
-          disabled: !feedStatus.ok && !fillByAd,
-          radius: 10,
-          fontSize: 11,
-          shadowOffset: 1.5,
-          lineWidth: 1.8,
-        }
-      );
+      const feedPressed = pressedId === (fillByAd ? 'aq:ad:fill_feed_buff' : 'aq:feed');
+      const feedDisabled = !feedStatus.ok && !fillByAd;
+      drawButton(ctx, feedRect, '', {
+        variant: 'orange',
+        pressed: feedPressed,
+        disabled: feedDisabled,
+        radius: 10,
+        fontSize: 11,
+        shadowOffset: 1.5,
+        lineWidth: 1.8,
+      });
+      const { text: feedColor } = resolveButtonColors('orange', feedPressed, feedDisabled);
+      const pressDy = feedPressed && !feedDisabled ? 1.5 : 0;
+      if (fillByAd) {
+        ctx.save();
+        ctx.font = font(10.5, 700);
+        ctx.fillStyle = feedColor;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          fitText(ctx, '▶ 看广告加满增产', feedRect.w - 10, 10.5),
+          feedRect.x + feedRect.w * 0.5,
+          feedRect.y + 12 + pressDy + THEME.textYOffset
+        );
+        ctx.restore();
+      } else {
+        drawInlinePartsCentered(
+          ctx,
+          [
+            { type: 'text', text: `撒鱼粮 ×${state.fishFood}` },
+            { type: 'icon', id: 'icon_fish_food', size: 12 },
+          ],
+          feedRect.x + feedRect.w * 0.5,
+          feedRect.y + 12 + pressDy,
+          11,
+          feedColor,
+          3,
+          700
+        );
+      }
+      drawScopeSubPill(ctx, feedRect.x + feedRect.w * 0.5, feedRect.y + 28.5 + pressDy, '整缸', feedDisabled, 34, 13);
       drawButton(
         ctx,
         upgradeRect,
@@ -437,9 +518,9 @@ export function drawAquariumBar(ctx, opts) {
           h: btnH,
         };
         const hitId = `aq:release:${fish.uid}`;
-        // M3-03：单独喂这条鱼让它长大。按钮文字随状态变化：可喂 / 消化倒计时 / 已长到最大 / 缺鱼粮
+        // M3-03 / GEM-24：单独喂这条鱼让它长大。全状态（可喂/消化中/跳过广告/缺鱼粮/已最大）常驻高对比度“单条”胶囊副标
         const feedId = `aq:feed:${fish.uid}`;
-        const fishFeedRect = { x: btnRect.x - 54, y: btnY, w: 50, h: btnH };
+        const fishFeedRect = { x: btnRect.x - 62, y: rowY + 4, w: 58, h: 34 };
         // M3-08：巨型 / 金色个体且陈列柜有空位时，多一个“展出”按钮
         const showcaseOk = typeof state.canShowcase === 'function' && state.canShowcase(fish.uid).ok;
         const showcaseId = `aq:showcase:${fish.uid}`;
@@ -450,8 +531,8 @@ export function drawAquariumBar(ctx, opts) {
         const canName = affLvl >= AQUARIUM_AFFECTION.nameLevel;
         const randomNameId = `aq:randomName:${fish.uid}`;
         const customNameId = `aq:rename:${fish.uid}`;
-        const subBtnH = 22;
-        const subBtnY = rowY + 33;
+        const subBtnH = 21;
+        const subBtnY = rowY + 40;
         const randomNameRect = {
           x: viewportRect.x + viewportRect.w - 50,
           y: subBtnY,
@@ -506,7 +587,7 @@ export function drawAquariumBar(ctx, opts) {
           }
 
           // 第二行：亲密度小爱心 + 等级称呼 + 每分钟产出
-          const heartY = rowY + 42;
+          const heartY = rowY + 50;
           const heartSize = 10;
           const heartGap = 11;
           for (let hIdx = 0; hIdx < AQUARIUM_AFFECTION.thresholds.length; hIdx++) {
@@ -536,15 +617,39 @@ export function drawAquariumBar(ctx, opts) {
           }
 
           if (feedLabel) {
-            drawButton(ctx, fishFeedRect, feedLabel, {
+            const singleFeedPressed = pressedId === feedId || pressedId === `aq:ad:skip:${fish.uid}`;
+            const singleFeedDisabled = !feedCheck?.ok && !skipByAd;
+            drawButton(ctx, fishFeedRect, '', {
               variant: 'orange',
-              pressed: pressedId === feedId || pressedId === `aq:ad:skip:${fish.uid}`,
-              disabled: !feedCheck?.ok && !skipByAd,
+              pressed: singleFeedPressed,
+              disabled: singleFeedDisabled,
               radius: 9,
-              fontSize: 10.5,
+              fontSize: 10,
               shadowOffset: 1.5,
               lineWidth: 1.6,
             });
+            const { text: singleColor } = resolveButtonColors('orange', singleFeedPressed, singleFeedDisabled);
+            const pressDy = singleFeedPressed && !singleFeedDisabled ? 1.5 : 0;
+            ctx.save();
+            ctx.fillStyle = singleColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.font = font(10.5, 700);
+            ctx.fillText(
+              fitText(ctx, feedLabel, fishFeedRect.w - 6, 10.5),
+              fishFeedRect.x + fishFeedRect.w * 0.5,
+              fishFeedRect.y + 10.5 + pressDy + THEME.textYOffset
+            );
+            ctx.restore();
+            drawScopeSubPill(
+              ctx,
+              fishFeedRect.x + fishFeedRect.w * 0.5,
+              fishFeedRect.y + 24.5 + pressDy,
+              '单条',
+              singleFeedDisabled,
+              32,
+              12.5
+            );
           }
           if (showcaseOk) {
             drawButton(ctx, showcaseRect, '展出', {
@@ -785,7 +890,7 @@ export function drawAquariumBar(ctx, opts) {
  * @param {CanvasRenderingContext2D} ctx
  * @param {{
  *   fish: any | null,
- *   layout: import('./layout.js?v=677b0b85').UiLayout,
+ *   layout: import('./layout.js?v=e72585b2').UiLayout,
  *   pressedId: string | null,
  *   paint?: boolean,
  *   actions: {

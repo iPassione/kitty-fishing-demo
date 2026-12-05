@@ -3,11 +3,11 @@
  * 轻量说明弹窗：玩法、亲密度、双货币和图鉴收藏星。
  * 所有亲密度数值直接从 core/catfishData.js 的 AQUARIUM_AFFECTION 读取，不写死。
  */
-import { AQUARIUM_AFFECTION } from '../core/catfishData.js?v=677b0b85';
-import { THEME, font } from './theme.js?v=677b0b85';
-import { drawDashedLine, drawStickerRect, expandHitRect, wrapText } from './canvasUtils.js?v=677b0b85';
-import { drawUiIcon } from './icons.js?v=677b0b85';
-import { drawButton } from './widgets.js?v=677b0b85';
+import { AQUARIUM_AFFECTION } from '../core/catfishData.js?v=e72585b2';
+import { THEME, font } from './theme.js?v=e72585b2';
+import { drawDashedLine, drawStickerRect, expandHitRect, wrapText } from './canvasUtils.js?v=e72585b2';
+import { drawUiIcon } from './icons.js?v=e72585b2';
+import { drawButton } from './widgets.js?v=e72585b2';
 
 /** @typedef {'affection'|'currency'|'collection_stars'|'gameplay'} HelpTopic */
 
@@ -15,17 +15,17 @@ const GAMEPLAY_PAGES = [
   {
     tab: '钓具',
     sections: [
-      { heading: '鱼竿和鱼篓', lines: ['升级鱼竿会让遛鱼更轻松。Lv.5 起可以挂机，鱼篓要另外升级才能装更多鱼。'] },
+      { heading: '鱼竿和鱼篓', lines: ['升级鱼竿会让遛鱼更轻松。Lv.5 起停在垂钓页 20 秒不动就会自动挂机，鱼篓要另外升级才能装更多鱼。'] },
       { heading: '竿饰和运气', lines: ['挂上竿饰，稀有喵鱼更容易上钩。越精致的竿饰，稀有加成越高。'] },
-      { heading: '传说诱鱼香', lines: ['点香或看广告可暂时提高遇到传说的机会。传说喵鱼只会咬住有人在等它的鱼线。', '诱鱼香生效时，挂机只可能遇到已经见过的传说。挂机一直钓不到神话。'] },
+      { heading: '传说诱鱼香', lines: ['点香或看广告可暂时提高遇到传说的机会，重复购买可延长时长。传说喵鱼只会咬住有人在等它的鱼线。', '诱鱼香生效时，挂机只可能遇到已经见过的传说。挂机一直钓不到神话。'] },
     ],
   },
   {
     tab: '水边',
     sections: [
-      { heading: '天气偏好', lines: ['图鉴会写每种鱼喜欢的天气。挑它喜欢的天气去钓，更容易碰见它。'] },
+      { heading: '新海域与天气偏好', lines: ['解锁新海域后，点顶部海域胶囊或去工坊海域列表切换。图鉴会写每种鱼喜欢的天气，挑它喜欢的天气去钓，更容易碰见它。'] },
       { heading: '四种水边小事', lines: ['鱼群路过，等鱼的时间会缩短。雨后遇见彩虹，稀有喵鱼更容易上钩。', '漂流瓶可以捞起来读纸条。点一下流星许愿，下一竿会遇到稀有喵鱼。'] },
-      { heading: '喵鱼性格', lines: ['同种喵鱼的性格也可能不同。看看生态缸的鱼名旁边，摸一摸就能发现它们各自的反应。'] },
+      { heading: '生态缸互动与鱼粮', lines: ['生态缸右上拿出逗猫棒后，在水中长按并拖动即可挥动羽毛逗鱼。', '「撒鱼粮」让整缸产出 +35%，「喂大」只让单条鱼长大并加亲密度。同种喵鱼的性格也可能不同，摸一摸就能发现它们各自的反应。'] },
     ],
   },
   {
@@ -148,7 +148,7 @@ export function buildHelpContent(topic, page = 0) {
  *   topic: HelpTopic | null,
  *   page?: number,
  *   onPage?: (page: number) => void,
- *   layout: import('./layout.js?v=677b0b85').UiLayout,
+ *   layout: import('./layout.js?v=e72585b2').UiLayout,
  *   pressedId: string | null,
  *   paint?: boolean,
  *   onClose: () => void,

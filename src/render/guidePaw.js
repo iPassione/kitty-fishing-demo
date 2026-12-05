@@ -3,7 +3,7 @@
  * GEM-23 猫爪引导指示器与三段画面示范动画（撸鱼、首次抛竿、首次遛鱼）
  * 遵循 docs/design/GUIDANCE.md：肉垫朝外、悬停/按下/拖动三态、半透明白描边、慢节奏示范。
  */
-import { getUiImage } from './assetLoader.js?v=677b0b85';
+import { getUiImage } from './assetLoader.js?v=e72585b2';
 
 export const PET_GUIDE_DURATION = 3.35;
 export const PET_GUIDE_SHY_DURATION = 3.9;
@@ -11,6 +11,7 @@ export const PET_GUIDE_REPLAY_DELAY = 10.0;
 export const CAST_GUIDE_CYCLE = 4.6;
 export const REEL_GUIDE_CYCLE = 2.6;
 export const REEL_GUIDE_MAX_CYCLES = 2;
+export const TOY_GUIDE_CYCLE = 3.2;
 
 const INK = '#5c4636';
 
@@ -267,6 +268,111 @@ export function computeReelGuideFrame(elapsed, barCx, barCy, width, reelState = 
 }
 
 /**
+ * 计算首次拿出逗猫棒时的猫爪弧线拖动示范帧（GEM-24，无文字）：
+ * 落爪 -> 按下 -> 在缸内缓慢拖出一小段柔和弧线（带淡拖尾）-> 抬爪淡出
+ * @param {number} elapsed 累计秒数（循环直到玩家实际拖动一次）
+ * @param {number} centerX 示范中心 X
+ * @param {number} centerY 示范中心 Y
+ */
+export function computeToyGuideFrame(elapsed, centerX, centerY) {
+  const t = ((elapsed % TOY_GUIDE_CYCLE) + TOY_GUIDE_CYCLE) % TOY_GUIDE_CYCLE;
+  const arcHalfW = 44;
+  const arcRise = 26;
+  const baseY = centerY + 8;
+
+  /** @param {number} p 0..1 */
+  const arcPoint = (p) => {
+    const u = easeInOutSine(p);
+    return {
+      x: centerX - arcHalfW + arcHalfW * 2 * u,
+      y: baseY - Math.sin(u * Math.PI) * arcRise,
+    };
+  };
+
+  /** @type {'approach'|'press'|'drag'|'lift'|'pause'} */
+  let phase = 'approach';
+  let x = centerX - arcHalfW;
+  let y = baseY;
+  let pressed = false;
+  let alpha = 1;
+  let tilt = -0.14;
+  let ripple = 0;
+  /** @type {Array<{ x: number, y: number }>} */
+  const trail = [];
+
+  // 绳端金铃与三色羽毛位于猫爪外缘（猫爪 size=40，半径 ~20px），避免被爪体与白光晕遮挡
+  const FEATHER_OFFSET_X = 24;
+  const FEATHER_OFFSET_Y = -16;
+  let featherAlpha = 0;
+  let featherX = x + FEATHER_OFFSET_X;
+  let featherY = y + FEATHER_OFFSET_Y;
+
+  if (t < 0.4) {
+    phase = 'approach';
+    const p = easeOutCubic(t / 0.4);
+    y = baseY - 20 * (1 - p);
+    alpha = p;
+    featherAlpha = 0;
+  } else if (t < 0.7) {
+    phase = 'press';
+    const p = (t - 0.4) / 0.3;
+    y = baseY + 1.5 * Math.sin(p * Math.PI);
+    pressed = true;
+    ripple = p;
+    featherAlpha = clamp(0.45 + p * 0.75, 0, 1);
+    featherX = x + FEATHER_OFFSET_X;
+    featherY = y + FEATHER_OFFSET_Y;
+  } else if (t < 2.25) {
+    phase = 'drag';
+    const p = (t - 0.7) / 1.55;
+    const pt = arcPoint(p);
+    x = pt.x;
+    y = pt.y;
+    pressed = true;
+    tilt = 0.12 - 0.24 * p;
+    featherAlpha = 1;
+    featherX = x + FEATHER_OFFSET_X;
+    featherY = y + FEATHER_OFFSET_Y;
+    const samples = 12;
+    for (let i = samples; i >= 0; i--) {
+      const sp = Math.max(0, p - i * 0.032);
+      trail.push(arcPoint(sp));
+    }
+  } else if (t < 2.85) {
+    phase = 'lift';
+    const p = (t - 2.25) / 0.6;
+    const endPt = arcPoint(1);
+    x = endPt.x;
+    y = endPt.y - 18 * easeOutCubic(p);
+    pressed = false;
+    alpha = 1 - p;
+    tilt = -0.1 * (1 - p);
+    featherAlpha = 1 - p;
+    featherX = endPt.x + FEATHER_OFFSET_X;
+    featherY = endPt.y + FEATHER_OFFSET_Y - 6 * easeOutCubic(p);
+  } else {
+    phase = 'pause';
+    alpha = 0;
+    featherAlpha = 0;
+  }
+
+  return {
+    phase,
+    x,
+    y,
+    pressed,
+    alpha,
+    tilt,
+    ripple,
+    trail,
+    featherVisible: featherAlpha > 0.02,
+    featherAlpha,
+    featherX,
+    featherY,
+  };
+}
+
+/**
  * 绘制拖动时的柔和浅色拖尾
  * @param {CanvasRenderingContext2D} ctx
  * @param {Array<{ x: number, y: number }>} points
@@ -277,10 +383,19 @@ export function drawPawTrail(ctx, points, alpha = 1) {
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  // 先画一层淡深棕底边，再叠浅奶油细轨迹，浅色鱼身与深色水面均清晰且不发白吞没爪尖
   for (let i = 1; i < points.length; i++) {
     const t = i / (points.length - 1);
-    ctx.strokeStyle = `rgba(255, 250, 240, ${(t * 0.55 * alpha).toFixed(3)})`;
-    ctx.lineWidth = 3 + t * 8;
+    const w = 1.8 + t * 4.4;
+    ctx.strokeStyle = `rgba(78, 54, 38, ${(t * 0.24 * alpha).toFixed(3)})`;
+    ctx.lineWidth = w + 2;
+    ctx.beginPath();
+    ctx.moveTo(points[i - 1].x, points[i - 1].y);
+    ctx.lineTo(points[i].x, points[i].y);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(255, 248, 232, ${(t * 0.42 * alpha).toFixed(3)})`;
+    ctx.lineWidth = w;
     ctx.beginPath();
     ctx.moveTo(points[i - 1].x, points[i - 1].y);
     ctx.lineTo(points[i].x, points[i].y);
@@ -373,30 +488,41 @@ export function drawGuidePaw(ctx, opts) {
   ctx.save();
   ctx.globalAlpha = clamp(alpha, 0, 1);
 
-  // 按下/松开轻波纹反馈
+  // 按下/松开双色紧致波纹（深棕外缘 + 暖白内环，收住白亮范围，在浅色鱼身上清晰不吞没爪尖）
   if (ripple > 0.01 && ripple < 0.99) {
-    const r = size * (0.28 + ripple * 0.45);
-    ctx.strokeStyle = `rgba(255, 250, 240, ${((1 - ripple) * 0.72).toFixed(3)})`;
-    ctx.lineWidth = 2.2;
+    const r = size * (0.18 + ripple * 0.30);
+    const fade = 1 - ripple;
+    ctx.strokeStyle = `rgba(74, 50, 34, ${(fade * 0.56).toFixed(3)})`;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(opts.x, opts.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(255, 248, 224, ${(fade * 0.72).toFixed(3)})`;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.arc(opts.x, opts.y, r, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // 半透明白描边光晕（确保在任意水色/夜色背景上都清晰）
+  // 贴地深棕阴影（悬停下移更柔和，按下贴紧更浓重，让悬停 / 按下 / 拖动轮廓分明）
   ctx.save();
   ctx.translate(opts.x, opts.y);
   ctx.rotate(tilt);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+  ctx.fillStyle = pressed ? 'rgba(42, 26, 16, 0.38)' : 'rgba(42, 26, 16, 0.24)';
   ctx.beginPath();
-  ctx.arc(0, 0, size * 0.46, 0, Math.PI * 2);
+  ctx.ellipse(0, pressed ? size * 0.06 : size * 0.14, size * (pressed ? 0.33 : 0.30), size * (pressed ? 0.20 : 0.16), 0, 0, Math.PI * 2);
   ctx.fill();
 
   const img = getUiImage(pressed ? 'guide_paw_press' : 'guide_paw_open');
   if (img && img.width > 0) {
-    const sx = pressed ? 1.04 : 1.0;
-    const sy = pressed ? 0.93 : 1.0;
+    const sx = pressed ? 1.07 : 1.0;
+    const sy = pressed ? 0.90 : 1.0;
     ctx.scale(sx, sy);
+    ctx.shadowColor = 'rgba(42, 26, 16, 0.46)';
+    ctx.shadowBlur = pressed ? 3 : 6;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = pressed ? 1 : 3;
     ctx.drawImage(img, -size * 0.5, -size * 0.5, size, size);
   } else {
     drawFallbackPaw(ctx, size, pressed);
